@@ -529,6 +529,10 @@ public sealed class PcbDocument : IPcbDocument
     /// </summary>
     public void AddRule(PcbRule rule) => _rules.Add(rule);
 
+    /// <summary>Removes a rule from the document (for example one of a blank document's default rules).</summary>
+    /// <returns><see langword="true"/> if the rule was found and removed; otherwise <see langword="false"/>.</returns>
+    public bool RemoveRule(PcbRule rule) => _rules.Remove(rule);
+
     /// <summary>
     /// Adds an object class to the document.
     /// </summary>

@@ -272,4 +272,17 @@ public static class AltiumLibrary
     /// Creates a new empty PCB document.
     /// </summary>
     public static IPcbDocument CreatePcbDoc() => new PcbDocument();
+
+    /// <summary>
+    /// Creates a blank PCB document with Altium Designer's defaults, as Altium Designer saves a new PCB: its default
+    /// design rules (35, each with its kind's record leader), object classes, board record (layer stack, layer sets,
+    /// grids, view configuration and display settings; for 4 layers also the Layer Stack Manager's stack document, which
+    /// Altium saved with that blank and not with the 2-layer one; for 6 layers JLCPCB's JLC06161H-3313 stack, as set in
+    /// Altium with its published thicknesses, Dk and Df), and the settings storages Altium writes, with a 6000 × 4000 mil outline at (1000, 1000) mil and no nets or primitives. Unlike
+    /// <see cref="CreatePcbDoc"/>, whose document holds only what is added to it, this one opens in Altium Designer as
+    /// a new board does. Each call returns a new document.
+    /// </summary>
+    /// <param name="copperLayers">2, 4 or 6: the copper layer counts Altium Designer's blanks were saved for.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="copperLayers"/> is not 2, 4 or 6.</exception>
+    public static PcbDocument CreateBlankPcbDoc(int copperLayers = 2) => PcbBlankDocuments.Create(copperLayers);
 }
