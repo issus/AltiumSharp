@@ -339,8 +339,11 @@ public sealed class PcbDocWriter
 
             var textBytes = AltiumEncoding.Windows1252.GetBytes(text);
             var length = textBytes.Length + 1; // include the trailing null
-            ms.WriteByte((byte)(rule.RawLeader & 0xFF));
-            ms.WriteByte((byte)((rule.RawLeader >> 8) & 0xFF));
+            // The leader names the rule's kind; Altium crashes on one that names another kind. A rule read from a file
+            // keeps its own; one made through the API takes its kind's (0 for a kind with none known, as before).
+            var leader = rule.RawLeader ?? (PcbRuleLeaders.TryGet(rule.RuleKind, out var known) ? known : (ushort)0);
+            ms.WriteByte((byte)(leader & 0xFF));
+            ms.WriteByte((byte)((leader >> 8) & 0xFF));
             ms.WriteByte((byte)(length & 0xFF));
             ms.WriteByte((byte)((length >> 8) & 0xFF));
             ms.WriteByte((byte)((length >> 16) & 0xFF));

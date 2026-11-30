@@ -53,8 +53,11 @@ public class PcbRule
     /// <summary>All parameters (kept for compatibility / unmodeled keys).</summary>
     public Dictionary<string, string> Parameters { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The 2-byte record leader preceding this rule in the Rules6 stream; preserved per record.</summary>
-    internal ushort RawLeader { get; set; }
+    /// <summary>
+    /// The 2-byte record leader preceding this rule in the Rules6 stream, as read; preserved per record. Null for a rule
+    /// made through the API, which is written with its kind's leader (<see cref="PcbRuleLeaders"/>).
+    /// </summary>
+    internal ushort? RawLeader { get; set; }
 
     /// <summary>
     /// Ordered parameter list captured from the source; used to round-trip a rule kind not yet modeled
