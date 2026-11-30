@@ -4,6 +4,8 @@ using Xunit.Abstractions;
 
 namespace OriginalCircuit.Altium.Tests.RoundTrip;
 
+// It writes BODY_3D_STEP_CHECKSUM0.PcbLib, which FileComparisonTest reads: one collection, so they never run at once.
+[Collection("BODY_3D_STEP_CHECKSUM0.PcbLib")]
 public class RawDataPreservationTest
 {
     private readonly ITestOutputHelper _output;
