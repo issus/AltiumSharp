@@ -5,8 +5,24 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic text label.
 /// </summary>
-public sealed class SchLabel : ISchLabel
+public sealed class SchLabel : ISchLabel, ISchComponentChild
 {
+    /// <summary>
+    /// Creates a text label with the properties Altium Designer gives a new one: a navy label in font 1, owned by no part
+    /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
+    /// </summary>
+    public SchLabel()
+    {
+        Color = 8388608;
+        OwnerPartId = -1;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a text label with no defaults, for a reader to fill in from a file.</summary>
+    internal SchLabel(Loaded _)
+    {
+    }
+
     /// <inheritdoc />
     public string Text { get; set; } = string.Empty;
 

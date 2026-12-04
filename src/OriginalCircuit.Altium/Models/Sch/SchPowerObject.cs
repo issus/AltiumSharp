@@ -5,7 +5,7 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic power port/object (GND, VCC, etc.).
 /// </summary>
-public sealed class SchPowerObject : ISchPowerObject
+public sealed class SchPowerObject : ISchPowerObject, ISchComponentChild
 {
     /// <inheritdoc />
     public CoordPoint Location { get; set; }

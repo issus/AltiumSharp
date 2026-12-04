@@ -1,4 +1,5 @@
 using OriginalCircuit.Altium.Diagnostics;
+using OriginalCircuit.Altium.Models;
 using OriginalCircuit.Altium.Models.Sch;
 using OriginalCircuit.Eda.Primitives;
 using OriginalCircuit.Altium.Primitives;
@@ -266,6 +267,8 @@ public sealed class SchLibReader
         var parameters = ReadParameterBlock(reader, out var rawHeader);
         library.HeaderParameters = ParseParametersOrdered(rawHeader);
         library.Fonts = ParseFontTable(parameters);
+        if (parameters.TryGetValue("UNIQUEID", out var libraryUniqueId))
+            library.UniqueId = libraryUniqueId;
 
         // Check if there's more data after parameters (binary component list)
         if (reader.HasMore)
@@ -311,7 +314,7 @@ public sealed class SchLibReader
         if (storage == null)
             return null;
 
-        var component = new SchComponent();
+        var component = new SchComponent(Loaded.FromFile) { StorageClsid = storage.Clsid };
 
         // Read data stream containing primitives
         if (!storage.TryGetStream("Data", out var dataStream))
@@ -402,7 +405,7 @@ public sealed class SchLibReader
                     // Record type is not modelled for SchLib (e.g. Note/Hyperlink/Harness): preserve it
                     // as an opaque record at its original position so it still round-trips, and note it.
                     var opaque = new SchOpaqueRecord(parameters) { OrderedParameters = orderedParams };
-                    component.ReadOrderedPrimitives.Add(opaque);
+                    component.AddLoaded(opaque);
                     _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning,
                         $"Unsupported SchLib record type {recordType} preserved as an opaque record.", sectionKey));
                 }
@@ -1231,7 +1234,7 @@ public sealed class SchLibReader
         var paramCollection = ToParameterCollection(parameters);
         var dto = SchPinDto.FromParameters(paramCollection);
 
-        var pin = new SchPin
+        var pin = new SchPin(Loaded.FromFile)
         {
             Name = dto.Name,
             Designator = dto.Designator,
@@ -1302,7 +1305,7 @@ public sealed class SchLibReader
         var paramCollection = ToParameterCollection(parameters);
         var dto = SchLineDto.FromParameters(paramCollection);
 
-        return new SchLine
+        return new SchLine(Loaded.FromFile)
         {
             Start = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             End = new CoordPoint(CoordFromDxp(dto.CornerX, dto.CornerXFrac), CoordFromDxp(dto.CornerY, dto.CornerYFrac)),
@@ -1327,7 +1330,7 @@ public sealed class SchLibReader
         var paramCollection = ToParameterCollection(parameters);
         var dto = SchRectangleDto.FromParameters(paramCollection);
 
-        return new SchRectangle
+        return new SchRectangle(Loaded.FromFile)
         {
             Corner1 = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             Corner2 = new CoordPoint(CoordFromDxp(dto.CornerX, dto.CornerXFrac), CoordFromDxp(dto.CornerY, dto.CornerYFrac)),
@@ -1354,7 +1357,7 @@ public sealed class SchLibReader
         var paramCollection = ToParameterCollection(parameters);
         var dto = SchLabelDto.FromParameters(paramCollection);
 
-        return new SchLabel
+        return new SchLabel(Loaded.FromFile)
         {
             Text = dto.Text ?? string.Empty,
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
@@ -1392,8 +1395,8 @@ public sealed class SchLibReader
         for (var i = 1; i <= Math.Max(vertexCount, 10); i++)
         {
             Coord x = default, y = default;
-            var hasX = parameters.TryGetValue($"X{i}", out var xStr) && TryParseCoord(xStr, out x);
-            var hasY = parameters.TryGetValue($"Y{i}", out var yStr) && TryParseCoord(yStr, out y);
+            var hasX = TryGetVertexCoord(parameters, $"X{i}", out x);
+            var hasY = TryGetVertexCoord(parameters, $"Y{i}", out y);
             if (hasX || hasY || i <= vertexCount)
             {
                 if (i == 1)
@@ -1430,7 +1433,7 @@ public sealed class SchLibReader
         var paramCollection = ToParameterCollection(parameters);
         var dto = SchPolylineDto.FromParameters(paramCollection);
 
-        var polyline = SchPolyline.Create()
+        var polyline = SchPolyline.CreateLoaded()
             .LineWidth(dto.LineWidth)
             .Color(dto.Color)
             .Style((SchLineStyle)dto.LineStyle);
@@ -1440,8 +1443,8 @@ public sealed class SchLibReader
         for (var i = 1; i <= Math.Max(vertexCount, 50); i++)
         {
             Coord x = default, y = default;
-            var hasX = parameters.TryGetValue($"X{i}", out var xStr) && TryParseCoord(xStr, out x);
-            var hasY = parameters.TryGetValue($"Y{i}", out var yStr) && TryParseCoord(yStr, out y);
+            var hasX = TryGetVertexCoord(parameters, $"X{i}", out x);
+            var hasY = TryGetVertexCoord(parameters, $"Y{i}", out y);
             if (hasX || hasY || i <= vertexCount)
             {
                 if (i == 1)
@@ -1479,7 +1482,7 @@ public sealed class SchLibReader
         var paramCollection = ToParameterCollection(parameters);
         var dto = SchPolygonDto.FromParameters(paramCollection);
 
-        var polygon = SchPolygon.Create()
+        var polygon = SchPolygon.CreateLoaded()
             .LineWidth(dto.LineWidth)
             .Color(dto.Color)
             .FillColor(dto.AreaColor)
@@ -1493,8 +1496,8 @@ public sealed class SchLibReader
         for (var i = 1; i <= Math.Max(vertexCount, 50); i++)
         {
             Coord x = default, y = default;
-            var hasX = parameters.TryGetValue($"X{i}", out var xStr) && TryParseCoord(xStr, out x);
-            var hasY = parameters.TryGetValue($"Y{i}", out var yStr) && TryParseCoord(yStr, out y);
+            var hasX = TryGetVertexCoord(parameters, $"X{i}", out x);
+            var hasY = TryGetVertexCoord(parameters, $"Y{i}", out y);
             if (hasX || hasY || i <= vertexCount)
             {
                 polygon.AddVertex(hasX ? x : default, hasY ? y : default);
@@ -1523,7 +1526,7 @@ public sealed class SchLibReader
         var paramCollection = ToParameterCollection(parameters);
         var dto = SchArcDto.FromParameters(paramCollection);
 
-        return new SchArc
+        return new SchArc(Loaded.FromFile)
         {
             Center = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             Radius = CoordFromDxp(dto.Radius, dto.RadiusFrac),
@@ -1549,7 +1552,7 @@ public sealed class SchLibReader
         var paramCollection = ToParameterCollection(parameters);
         var dto = SchBezierDto.FromParameters(paramCollection);
 
-        var bezier = SchBezier.Create()
+        var bezier = SchBezier.CreateLoaded()
             .LineWidth(dto.LineWidth)
             .Color(dto.Color);
 
@@ -1558,8 +1561,8 @@ public sealed class SchLibReader
         for (var i = 1; i <= Math.Max(pointCount, 50); i++)
         {
             Coord x = default, y = default;
-            var hasX = parameters.TryGetValue($"X{i}", out var xStr) && TryParseCoord(xStr, out x);
-            var hasY = parameters.TryGetValue($"Y{i}", out var yStr) && TryParseCoord(yStr, out y);
+            var hasX = TryGetVertexCoord(parameters, $"X{i}", out x);
+            var hasY = TryGetVertexCoord(parameters, $"Y{i}", out y);
             if (hasX || hasY || i <= pointCount)
             {
                 bezier.AddPoint(hasX ? x : default, hasY ? y : default);
@@ -1589,7 +1592,7 @@ public sealed class SchLibReader
         var paramCollection = ToParameterCollection(parameters);
         var dto = SchEllipseDto.FromParameters(paramCollection);
 
-        return new SchEllipse
+        return new SchEllipse(Loaded.FromFile)
         {
             Center = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             RadiusX = CoordFromDxp(dto.Radius, dto.RadiusFrac),
@@ -1616,7 +1619,7 @@ public sealed class SchLibReader
         var paramCollection = ToParameterCollection(parameters);
         var dto = SchRoundedRectangleDto.FromParameters(paramCollection);
 
-        return new SchRoundedRectangle
+        return new SchRoundedRectangle(Loaded.FromFile)
         {
             Corner1 = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             Corner2 = new CoordPoint(CoordFromDxp(dto.CornerX, dto.CornerXFrac), CoordFromDxp(dto.CornerY, dto.CornerYFrac)),
@@ -1645,7 +1648,7 @@ public sealed class SchLibReader
         var paramCollection = ToParameterCollection(parameters);
         var dto = SchPieDto.FromParameters(paramCollection);
 
-        return new SchPie
+        return new SchPie(Loaded.FromFile)
         {
             Center = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             Radius = CoordFromDxp(dto.Radius, dto.RadiusFrac),
@@ -1728,7 +1731,7 @@ public sealed class SchLibReader
         var value = dto.Text ?? string.Empty;
         if (isUtf8) value = AltiumEncoding.DecodeUtf8ParameterValue(value);
 
-        return new SchParameter
+        return new SchParameter(Loaded.FromFile)
         {
             Name = dto.Name ?? string.Empty,
             Value = value,
@@ -1775,7 +1778,7 @@ public sealed class SchLibReader
         var paramCollection = ToParameterCollection(parameters);
         var dto = SchTextFrameDto.FromParameters(paramCollection);
 
-        return new SchTextFrame
+        return new SchTextFrame(Loaded.FromFile)
         {
             Text = dto.Text ?? string.Empty,
             Corner1 = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
@@ -1869,7 +1872,7 @@ public sealed class SchLibReader
         var paramCollection = ToParameterCollection(parameters);
         var dto = SchEllipticalArcDto.FromParameters(paramCollection);
 
-        return new SchEllipticalArc
+        return new SchEllipticalArc(Loaded.FromFile)
         {
             Center = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             PrimaryRadius = CoordFromDxp(dto.Radius, dto.RadiusFrac),
@@ -1999,8 +2002,8 @@ public sealed class SchLibReader
         for (var i = 1; i <= Math.Max(vertexCount, 10); i++)
         {
             Coord x = default, y = default;
-            var hasX = parameters.TryGetValue($"X{i}", out var xStr) && TryParseCoord(xStr, out x);
-            var hasY = parameters.TryGetValue($"Y{i}", out var yStr) && TryParseCoord(yStr, out y);
+            var hasX = TryGetVertexCoord(parameters, $"X{i}", out x);
+            var hasY = TryGetVertexCoord(parameters, $"Y{i}", out y);
             if (hasX || hasY || i <= vertexCount)
             {
                 bus.AddVertex(new CoordPoint(hasX ? x : default, hasY ? y : default));
@@ -2149,8 +2152,8 @@ public sealed class SchLibReader
         for (var i = 1; i <= Math.Max(vertexCount, 50); i++)
         {
             Coord x = default, y = default;
-            var hasX = parameters.TryGetValue($"X{i}", out var xStr) && TryParseCoord(xStr, out x);
-            var hasY = parameters.TryGetValue($"Y{i}", out var yStr) && TryParseCoord(yStr, out y);
+            var hasX = TryGetVertexCoord(parameters, $"X{i}", out x);
+            var hasY = TryGetVertexCoord(parameters, $"Y{i}", out y);
             if (hasX || hasY || i <= vertexCount)
             {
                 blanket.AddVertex(new CoordPoint(hasX ? x : default, hasY ? y : default));
@@ -2189,14 +2192,20 @@ public sealed class SchLibReader
         };
     }
 
-    private static SchImplementation CreateImplementation(Dictionary<string, string> parameters)
+    internal static SchImplementation CreateImplementation(Dictionary<string, string> parameters)
     {
-        var impl = new SchImplementation
+        var impl = new SchImplementation(Loaded.FromFile)
         {
             Description = TryGetString(parameters, "DESCRIPTION"),
+            UseComponentLibrary = TryGetBool(parameters, "USECOMPONENTLIBRARY"),
             ModelName = TryGetString(parameters, "MODELNAME"),
             ModelType = TryGetString(parameters, "MODELTYPE"),
+            ModelVaultGuid = TryGetString(parameters, "MODELVAULTGUID"),
+            ModelItemGuid = TryGetString(parameters, "MODELITEMGUID"),
+            ModelRevisionGuid = TryGetString(parameters, "MODELREVISIONGUID"),
             IsCurrent = TryGetBool(parameters, "ISCURRENT"),
+            DatalinksLocked = TryGetBool(parameters, "DATALINKSLOCKED"),
+            DatabaseDatalinksLocked = TryGetBool(parameters, "DATABASEDATALINKSLOCKED"),
             OwnerIndex = TryGetInt(parameters, "OWNERINDEX"),
             IsNotAccessible = TryGetBool(parameters, "ISNOTACCESIBLE"),
             IndexInSheet = TryGetInt(parameters, "INDEXINSHEET"),
@@ -2208,16 +2217,19 @@ public sealed class SchLibReader
             UniqueId = TryGetString(parameters, "UNIQUEID")
         };
 
+        // Altium numbers the data files from 0 (ModelDatafileEntity0, ModelDatafileKind0, ModelDatafile0 for the
+        // library); files written by earlier versions of this library numbered them from 1.
         var dataFileCount = TryGetInt(parameters, "DATAFILECOUNT");
-        for (var i = 1; i <= dataFileCount; i++)
+        var first = parameters.ContainsKey("MODELDATAFILEKIND0") || parameters.ContainsKey("MODELDATAFILEENTITY0")
+            || !(parameters.ContainsKey("MODELDATAFILEKIND1") || parameters.ContainsKey("MODELDATAFILEENTITY1")) ? 0 : 1;
+        for (var i = first; i < first + dataFileCount; i++)
         {
-            var kind = TryGetString(parameters, $"MODELDATAFILEKIND{i}");
-            if (kind != null)
-                impl.DataFileKinds.Add(kind);
-            var entity = TryGetString(parameters, $"MODELDATAFILEENTITY{i}");
-            if (entity != null)
-                impl.DataFileEntities.Add(entity);
+            impl.DataFileLocations.Add(TryGetString(parameters, $"MODELDATAFILE{i}") ?? string.Empty);
+            impl.DataFileEntities.Add(TryGetString(parameters, $"MODELDATAFILEENTITY{i}") ?? string.Empty);
+            impl.DataFileKinds.Add(TryGetString(parameters, $"MODELDATAFILEKIND{i}") ?? string.Empty);
         }
+        if (impl.DataFileLocations.TrueForAll(string.IsNullOrEmpty))
+            impl.DataFileLocations.Clear();
 
         return impl;
     }
@@ -2261,76 +2273,12 @@ public sealed class SchLibReader
 
     private static void AddPrimitiveToComponent(SchComponent component, object primitive)
     {
-        switch (primitive)
-        {
-            case SchPin pin:
-                component.AddPin(pin);
-                break;
-            case SchLine line:
-                component.AddLine(line);
-                break;
-            case SchRectangle rect:
-                component.AddRectangle(rect);
-                break;
-            case SchLabel label:
-                component.AddLabel(label);
-                break;
-            case SchWire wire:
-                component.AddWire(wire);
-                break;
-            case SchPolyline polyline:
-                component.AddPolyline(polyline);
-                break;
-            case SchPolygon polygon:
-                component.AddPolygon(polygon);
-                break;
-            case SchArc arc:
-                component.AddArc(arc);
-                break;
-            case SchBezier bezier:
-                component.AddBezier(bezier);
-                break;
-            case SchEllipse ellipse:
-                component.AddEllipse(ellipse);
-                break;
-            case SchRoundedRectangle roundedRect:
-                component.AddRoundedRectangle(roundedRect);
-                break;
-            case SchPie pie:
-                component.AddPie(pie);
-                break;
-            case SchNetLabel netLabel:
-                component.AddNetLabel(netLabel);
-                break;
-            case SchJunction junction:
-                component.AddJunction(junction);
-                break;
-            case SchParameter param:
-                component.AddParameter(param);
-                break;
-            case SchTextFrame textFrame:
-                component.AddTextFrame(textFrame);
-                break;
-            case SchImage image:
-                component.AddImage(image);
-                break;
-            case SchSymbol symbol:
-                component.AddSymbol(symbol);
-                break;
-            case SchEllipticalArc ellipticalArc:
-                component.AddEllipticalArc(ellipticalArc);
-                break;
-            case SchPowerObject powerObject:
-                component.AddPowerObject(powerObject);
-                break;
-            case SchImplementation implementation:
-                component.AddImplementation(implementation);
-                break;
-        }
-
-        // Record the on-disk order so the writer can reproduce the exact record sequence.
-        if (primitive is not SchImplementation)
-            component.ReadOrderedPrimitives.Add(primitive);
+        // Keeps the child in its typed collection and in on-disk record order, as stored (no API placement).
+        if (primitive is SchImplementation or SchPin or SchLine or SchRectangle or SchLabel or SchWire or SchPolyline
+            or SchPolygon or SchArc or SchBezier or SchEllipse or SchRoundedRectangle or SchPie or SchNetLabel
+            or SchJunction or SchParameter or SchTextFrame or SchImage or SchSymbol or SchEllipticalArc
+            or SchPowerObject)
+            component.AddLoaded(primitive);
     }
 
     /// <summary>
@@ -2357,21 +2305,30 @@ public sealed class SchLibReader
             : LineWidths[0];
     }
 
-    private static bool TryParseCoord(string value, out Coord result)
+    /// <summary>
+    /// Reads one vertex coordinate (X{n} or Y{n}) as Altium stores it: whole DXP units (10 mils) under the key and a
+    /// remainder in raw units under key_Frac, each left out when zero — the same scale as a location. Returns
+    /// <see langword="false"/> when neither is present.
+    /// </summary>
+    internal static bool TryGetVertexCoord(IReadOnlyDictionary<string, string> parameters, string key, out Coord value)
     {
-        result = default;
-
-        if (string.IsNullOrEmpty(value))
-            return false;
-
-        // Schematic uses 10 units per mil (different from PCB's 10000)
-        if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intValue))
+        long raw = 0;
+        var found = false;
+        if (parameters.TryGetValue(key, out var wholeText)
+            && int.TryParse(wholeText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var whole))
         {
-            // Convert from schematic units to internal units
-            result = Coord.FromRaw(intValue * 1000); // Scale up
-            return true;
+            raw += whole * 100_000L;
+            found = true;
         }
 
-        return false;
+        if (parameters.TryGetValue(key + "_Frac", out var fracText)
+            && int.TryParse(fracText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var frac))
+        {
+            raw += frac;
+            found = true;
+        }
+
+        value = found ? Coord.FromRaw(checked((int)raw)) : default;
+        return found;
     }
 }

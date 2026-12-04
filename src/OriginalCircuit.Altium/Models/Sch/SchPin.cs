@@ -20,8 +20,24 @@ public enum PinElectricalType
 /// <summary>
 /// Represents a schematic pin.
 /// </summary>
-public sealed class SchPin : ISchPin
+public sealed class SchPin : ISchPin, ISchComponentChild
 {
+    /// <summary>
+    /// Creates a pin with the properties Altium Designer gives a new one: a 300 mil passive pin showing its name and designator, owned by no part
+    /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
+    /// </summary>
+    public SchPin()
+    {
+        Length = Coord.FromMils(300);
+        FormalType = 1;
+        OwnerPartId = -1;
+    }
+
+    /// <summary>Creates a pin with no defaults, for a reader to fill in from a file.</summary>
+    internal SchPin(Loaded _)
+    {
+    }
+
     /// <inheritdoc />
     public string? Name { get; set; }
 

@@ -5,8 +5,27 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic arc primitive.
 /// </summary>
-public sealed class SchArc : ISchArc
+public sealed class SchArc : ISchArc, ISchComponentChild
 {
+    /// <summary>
+    /// Creates an arc with the properties Altium Designer gives a new one: a small blue arc from 30° to 330°, owned by no part
+    /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
+    /// </summary>
+    public SchArc()
+    {
+        LineWidth = 1;
+        StartAngle = 30;
+        EndAngle = 330;
+        Color = 0xFF0000;
+        OwnerPartId = -1;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates an arc with no defaults, for a reader to fill in from a file.</summary>
+    internal SchArc(Loaded _)
+    {
+    }
+
     /// <inheritdoc />
     public CoordPoint Center { get; set; }
 

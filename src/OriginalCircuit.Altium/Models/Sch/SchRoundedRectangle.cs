@@ -5,8 +5,28 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic rounded rectangle.
 /// </summary>
-public sealed class SchRoundedRectangle : ISchRoundedRectangle
+public sealed class SchRoundedRectangle : ISchRoundedRectangle, ISchComponentChild
 {
+    /// <summary>
+    /// Creates a rounded rectangle with the properties Altium Designer gives a new one: a solid rounded rectangle with 200 mil corner radii, a blue border and a grey fill, owned by no part
+    /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
+    /// </summary>
+    public SchRoundedRectangle()
+    {
+        CornerRadiusX = Coord.FromMils(200);
+        CornerRadiusY = Coord.FromMils(200);
+        Color = 0xFF0000;
+        FillColor = 12632256;
+        IsFilled = true;
+        OwnerPartId = -1;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a rounded rectangle with no defaults, for a reader to fill in from a file.</summary>
+    internal SchRoundedRectangle(Loaded _)
+    {
+    }
+
     /// <inheritdoc />
     public CoordPoint Corner1 { get; set; }
 

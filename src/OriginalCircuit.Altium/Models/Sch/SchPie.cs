@@ -5,8 +5,28 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic pie (filled arc segment).
 /// </summary>
-public sealed class SchPie : ISchPie
+public sealed class SchPie : ISchPie, ISchComponentChild
 {
+    /// <summary>
+    /// Creates a pie with the properties Altium Designer gives a new one: a solid pie from 30° to 330° with a small blue border and a grey fill (Altium gives a pie no UniqueID), owned by no part
+    /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
+    /// </summary>
+    public SchPie()
+    {
+        LineWidth = 1;
+        StartAngle = 30;
+        EndAngle = 330;
+        Color = 0xFF0000;
+        FillColor = 12632256;
+        IsFilled = true;
+        OwnerPartId = -1;
+    }
+
+    /// <summary>Creates a pie with no defaults, for a reader to fill in from a file.</summary>
+    internal SchPie(Loaded _)
+    {
+    }
+
     /// <inheritdoc />
     public CoordPoint Center { get; set; }
 

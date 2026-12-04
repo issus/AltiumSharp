@@ -31,6 +31,7 @@ public sealed class SchMultiPartRenderingTests
             Name = "Designator",
             Value = "U7",
             OwnerPartId = -1,
+            IsVisible = true,
             Location = new CoordPoint(Coord.FromMils(2000), Coord.FromMils(2600)),
         });
         for (var part = 1; part <= 2; part++)

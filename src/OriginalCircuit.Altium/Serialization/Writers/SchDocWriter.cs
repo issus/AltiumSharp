@@ -87,9 +87,9 @@ public sealed class SchDocWriter
             case SchRectangle rect: SchLibWriter.WriteRectangleRecord(writer, rect, ref index, ownerIndex); break;
             case SchLabel label: SchLibWriter.WriteLabelRecord(writer, label, ref index, ownerIndex); break;
             case SchArc arc: SchLibWriter.WriteArcRecord(writer, arc, ref index, ownerIndex); break;
-            case SchPolygon polygon: SchLibWriter.WritePolygonRecord(writer, polygon, ref index, ownerIndex, SchLibWriter.CoordToDxpUnits); break;
-            case SchPolyline polyline: SchLibWriter.WritePolylineRecord(writer, polyline, ref index, ownerIndex, SchLibWriter.CoordToDxpUnits); break;
-            case SchBezier bezier: SchLibWriter.WriteBezierRecord(writer, bezier, ref index, ownerIndex, SchLibWriter.CoordToDxpUnits); break;
+            case SchPolygon polygon: SchLibWriter.WritePolygonRecord(writer, polygon, ref index, ownerIndex); break;
+            case SchPolyline polyline: SchLibWriter.WritePolylineRecord(writer, polyline, ref index, ownerIndex); break;
+            case SchBezier bezier: SchLibWriter.WriteBezierRecord(writer, bezier, ref index, ownerIndex); break;
             case SchEllipse ellipse: SchLibWriter.WriteEllipseRecord(writer, ellipse, ref index, ownerIndex); break;
             case SchRoundedRectangle roundedRect: SchLibWriter.WriteRoundedRectangleRecord(writer, roundedRect, ref index, ownerIndex); break;
             case SchPie pie: SchLibWriter.WritePieRecord(writer, pie, ref index, ownerIndex); break;
@@ -114,8 +114,7 @@ public sealed class SchDocWriter
         if (harness.OwnerIndex >= 0) parameters["OWNERINDEX"] = harness.OwnerIndex.ToString(CultureInfo.InvariantCulture);
         for (var i = 0; i < harness.Vertices.Count; i++)
         {
-            parameters[$"X{i + 1}"] = SchLibWriter.CoordToDxpUnits(harness.Vertices[i].X);
-            parameters[$"Y{i + 1}"] = SchLibWriter.CoordToDxpUnits(harness.Vertices[i].Y);
+            SchLibWriter.AddSchVertex(parameters, i + 1, harness.Vertices[i].X, harness.Vertices[i].Y, omitZero: false);
         }
         if (harness.Color != 0) parameters["Color"] = harness.Color.ToString(CultureInfo.InvariantCulture);
         if (harness.LineWidth != 0) parameters["LineWidth"] = harness.LineWidth.ToString(CultureInfo.InvariantCulture);
@@ -361,13 +360,13 @@ public sealed class SchDocWriter
             SchLibWriter.WriteArcRecord(writer, (SchArc)arc, ref index, ownerIndex);
 
         foreach (var polygon in component.Polygons)
-            SchLibWriter.WritePolygonRecord(writer, (SchPolygon)polygon, ref index, ownerIndex, SchLibWriter.CoordToDxpUnits);
+            SchLibWriter.WritePolygonRecord(writer, (SchPolygon)polygon, ref index, ownerIndex);
 
         foreach (var polyline in component.Polylines)
-            SchLibWriter.WritePolylineRecord(writer, (SchPolyline)polyline, ref index, ownerIndex, SchLibWriter.CoordToDxpUnits);
+            SchLibWriter.WritePolylineRecord(writer, (SchPolyline)polyline, ref index, ownerIndex);
 
         foreach (var bezier in component.Beziers)
-            SchLibWriter.WriteBezierRecord(writer, (SchBezier)bezier, ref index, ownerIndex, SchLibWriter.CoordToDxpUnits);
+            SchLibWriter.WriteBezierRecord(writer, (SchBezier)bezier, ref index, ownerIndex);
 
         foreach (var ellipse in component.Ellipses)
             SchLibWriter.WriteEllipseRecord(writer, (SchEllipse)ellipse, ref index, ownerIndex);
@@ -403,67 +402,7 @@ public sealed class SchDocWriter
             SchLibWriter.WritePowerObjectRecord(writer, (SchPowerObject)powerObj, ref index, ownerIndex);
 
         // Write implementation records (records 44-48) with proper OWNERINDEX chain
-        WriteImplementationRecords(writer, component, ownerIndex, ref index);
-    }
-
-    private static void WriteImplementationRecords(BinaryFormatWriter writer, SchComponent component,
-        int componentIndex, ref int index)
-    {
-        if (component.Implementations.Count == 0)
-        {
-            // Write empty ImplementationList container (Altium always writes record 44)
-            var emptyParams = new Dictionary<string, string>
-            {
-                ["RECORD"] = "44",
-                ["OWNERINDEX"] = componentIndex.ToString(CultureInfo.InvariantCulture)
-            };
-            writer.WriteCStringParameterBlock(emptyParams);
-            index++;
-            return;
-        }
-
-        // Record 44: ImplementationList container, owned by component
-        var implListIndex = index;
-        var implListParams = new Dictionary<string, string>
-        {
-            ["RECORD"] = "44",
-            ["OWNERINDEX"] = componentIndex.ToString(CultureInfo.InvariantCulture)
-        };
-        writer.WriteCStringParameterBlock(implListParams);
-        index++;
-
-        foreach (var impl in component.Implementations.Cast<SchImplementation>())
-        {
-            // Record 45: Implementation, owned by ImplementationList
-            var implIndex = index;
-            SchLibWriter.WriteImplementationRecord(writer, impl, ref index, implListIndex);
-
-            // Record 46: MapDefinerList container, owned by Implementation
-            // Always write even when empty — Altium expects this container
-            var mdlIndex = index;
-            var mdlParams = new Dictionary<string, string>
-            {
-                ["RECORD"] = "46",
-                ["OWNERINDEX"] = implIndex.ToString(CultureInfo.InvariantCulture)
-            };
-            writer.WriteCStringParameterBlock(mdlParams);
-            index++;
-
-            foreach (var mapDefiner in impl.MapDefiners.Cast<SchMapDefiner>())
-            {
-                // Record 47: MapDefiner, owned by MapDefinerList
-                SchLibWriter.WriteMapDefinerRecord(writer, mapDefiner, ref index, mdlIndex);
-            }
-
-            // Record 48: ImplementationParameters, owned by Implementation
-            var ipParams = new Dictionary<string, string>
-            {
-                ["RECORD"] = "48",
-                ["OWNERINDEX"] = implIndex.ToString(CultureInfo.InvariantCulture)
-            };
-            writer.WriteCStringParameterBlock(ipParams);
-            index++;
-        }
+        SchLibWriter.WriteImplementationRecords(writer, component, ref index, ownerIndex);
     }
 
     private static void WriteDocumentPrimitives(BinaryFormatWriter writer, SchDocument document,
@@ -498,16 +437,16 @@ public sealed class SchDocWriter
             SchLibWriter.WritePowerObjectRecord(writer, (SchPowerObject)powerObj, ref index);
 
         foreach (var polygon in document.Polygons)
-            SchLibWriter.WritePolygonRecord(writer, (SchPolygon)polygon, ref index, vertexUnits: SchLibWriter.CoordToDxpUnits);
+            SchLibWriter.WritePolygonRecord(writer, (SchPolygon)polygon, ref index);
 
         foreach (var polyline in document.Polylines)
-            SchLibWriter.WritePolylineRecord(writer, (SchPolyline)polyline, ref index, vertexUnits: SchLibWriter.CoordToDxpUnits);
+            SchLibWriter.WritePolylineRecord(writer, (SchPolyline)polyline, ref index);
 
         foreach (var arc in document.Arcs)
             SchLibWriter.WriteArcRecord(writer, (SchArc)arc, ref index);
 
         foreach (var bezier in document.Beziers)
-            SchLibWriter.WriteBezierRecord(writer, (SchBezier)bezier, ref index, vertexUnits: SchLibWriter.CoordToDxpUnits);
+            SchLibWriter.WriteBezierRecord(writer, (SchBezier)bezier, ref index);
 
         foreach (var ellipse in document.Ellipses)
             SchLibWriter.WriteEllipseRecord(writer, (SchEllipse)ellipse, ref index);
@@ -534,7 +473,7 @@ public sealed class SchDocWriter
             SchLibWriter.WriteNoErcRecord(writer, noErc, ref index);
 
         foreach (var bus in document.Buses)
-            SchLibWriter.WriteBusRecord(writer, bus, ref index, vertexUnits: SchLibWriter.CoordToDxpUnits);
+            SchLibWriter.WriteBusRecord(writer, bus, ref index);
 
         foreach (var busEntry in document.BusEntries)
             SchLibWriter.WriteBusEntryRecord(writer, busEntry, ref index);
@@ -564,7 +503,7 @@ public sealed class SchDocWriter
         foreach (var blanket in document.Blankets)
         {
             var blanketIndex = index;
-            SchLibWriter.WriteBlanketRecord(writer, blanket, ref index, vertexUnits: SchLibWriter.CoordToDxpUnits);
+            SchLibWriter.WriteBlanketRecord(writer, blanket, ref index);
             foreach (var param in blanket.Parameters)
                 SchLibWriter.WriteParameterRecord(writer, param, ref index, blanketIndex);
         }
@@ -710,8 +649,7 @@ public sealed class SchDocWriter
 
         for (var i = 0; i < wire.Vertices.Count; i++)
         {
-            parameters[$"X{i + 1}"] = SchLibWriter.CoordToDxpUnits(wire.Vertices[i].X);
-            parameters[$"Y{i + 1}"] = SchLibWriter.CoordToDxpUnits(wire.Vertices[i].Y);
+            SchLibWriter.AddSchVertex(parameters, i + 1, wire.Vertices[i].X, wire.Vertices[i].Y, omitZero: false);
         }
 
         AddNonZero(parameters, "LINEWIDTH", wire.LineWidth);

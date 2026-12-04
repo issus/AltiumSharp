@@ -5,8 +5,26 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic parameter (key-value annotation).
 /// </summary>
-public sealed class SchParameter : ISchParameter
+public sealed class SchParameter : ISchParameter, ISchComponentChild
 {
+    /// <summary>
+    /// Creates a parameter with the properties Altium Designer gives a new one: a hidden navy parameter in font 1, as Altium adds one to a component, owned by no part
+    /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
+    /// </summary>
+    public SchParameter()
+    {
+        Color = 8388608;
+        FontId = 1;
+        IsVisible = false;
+        OwnerPartId = -1;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a parameter with no defaults, for a reader to fill in from a file.</summary>
+    internal SchParameter(Loaded _)
+    {
+    }
+
     /// <inheritdoc />
     public CoordPoint Location { get; set; }
 

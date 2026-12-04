@@ -5,7 +5,7 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic image primitive.
 /// </summary>
-public sealed class SchImage : ISchImage
+public sealed class SchImage : ISchImage, ISchComponentChild
 {
     /// <inheritdoc />
     public CoordPoint Corner1 { get; set; }

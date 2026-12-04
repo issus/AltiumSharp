@@ -193,24 +193,36 @@ var schLib = new SchLibrary();
 // SchComponent is created with direct construction (not a builder).
 // PartCount = 1 means this is a single-part component (vs multi-part ICs
 // where PartCount might be 4 for a quad op-amp, etc.).
+//
+// Every object created with `new` starts with the properties Altium Designer
+// gives a new object of its kind (colours, line widths, fill, a fresh
+// UniqueID...), so you only set what differs. Added to a component, a graphic
+// or pin belongs to part 1 unless you set OwnerPartId. When the library is
+// written, the component also gets Altium's Designator and Comment parameters,
+// made from DesignatorPrefix ("R" is written as "R?") and Comment.
 
 var resistorSym = new SchComponent
 {
     Name = "RES",
     Description = "Generic Resistor",
+    DesignatorPrefix = "R",
+    Comment = "RES",
     PartCount = 1                       // Single-part component
 };
 
 // Graphical body: a filled rectangle. Corner1/Corner2 are opposite corners.
-// Color is a 24-bit BGR value (Altium convention). 128 = dark green.
+// Colors are 24-bit BGR values (Altium convention): 128 = dark red, Altium's
+// default outline; a new rectangle is already filled pale yellow.
 resistorSym.AddRectangle(new SchRectangle
 {
     Corner1 = new CoordPoint(Coord.FromMm(-1.0), Coord.FromMm(-2.54)),
     Corner2 = new CoordPoint(Coord.FromMm(1.0), Coord.FromMm(2.54)),
-    Color = 128,                        // Line color (BGR: dark green)
-    IsFilled = true,
-    FillColor = 0xFFFFFF                // Fill color (white)
+    FillColor = 0xFFFFFF                // Fill color (white instead of the default)
 });
+
+// Link the symbol to its PCB footprint (the PcbLib component name), as the
+// Models list in Altium's component properties does.
+resistorSym.AddFootprint("RESC1608X55N", description: "0603 resistor");
 
 // Pin positions are relative to the component origin (0,0).
 // Orient specifies which direction the pin "points" - i.e. which direction

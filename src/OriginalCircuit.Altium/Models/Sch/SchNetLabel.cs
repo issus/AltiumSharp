@@ -5,7 +5,7 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic net label (names a net/wire).
 /// </summary>
-public sealed class SchNetLabel : ISchNetLabel
+public sealed class SchNetLabel : ISchNetLabel, ISchComponentChild
 {
     /// <inheritdoc />
     public CoordPoint Location { get; set; }

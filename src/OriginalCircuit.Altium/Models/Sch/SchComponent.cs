@@ -8,11 +8,62 @@ namespace OriginalCircuit.Altium.Models.Sch;
 public sealed class SchComponent : ISchComponent
 {
     /// <summary>
-    /// All child records in their original on-disk order (pins, graphics, parameters, etc.),
-    /// captured on read so the writer can reproduce the exact record sequence instead of grouping
-    /// by type. Empty for components built from scratch (the writer then emits by type).
+    /// Creates a component with the properties Altium Designer gives a new one: one part, a pale yellow body
+    /// colour with a dark red outline, the part id locked, and a fresh <see cref="UniqueId"/>. Its designator and
+    /// comment are written as Altium's two standard parameters (see <see cref="DesignatorPrefix"/> and
+    /// <see cref="Comment"/>).
     /// </summary>
-    internal List<object> ReadOrderedPrimitives { get; } = new();
+    public SchComponent()
+    {
+        AreaColor = 11599871;
+        Color = 128;
+        PartIdLocked = true;
+        UniqueId = AltiumUniqueId.New();
+        StorageClsid = Guid.NewGuid();
+        DesignatorUniqueId = AltiumUniqueId.New();
+        CommentUniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a component with no defaults, for a reader to fill in from a file.</summary>
+    internal SchComponent(Loaded _)
+    {
+        IsLoaded = true;
+    }
+
+    /// <summary>
+    /// Whether this component was read from a file. The writer reproduces a loaded component's records as they were
+    /// stored, and gives one built in code the records Altium would write for it (its designator and comment
+    /// parameters, the drawing order of its children...).
+    /// </summary>
+    internal bool IsLoaded { get; }
+
+    /// <summary>
+    /// The class id of the storage the component is written to in a library: random for each component Altium
+    /// creates, and kept as read for a loaded one.
+    /// </summary>
+    internal Guid StorageClsid { get; set; }
+
+    /// <summary>
+    /// The UniqueIDs given to the Designator and Comment parameters the writer makes for a component built in code
+    /// (which has no parameters of its own for them), so they stay the same each time the component is saved.
+    /// </summary>
+    internal string? DesignatorUniqueId { get; }
+
+    /// <inheritdoc cref="DesignatorUniqueId"/>
+    internal string? CommentUniqueId { get; }
+
+    /// <summary>
+    /// Every child record in order: for a loaded component its records in their on-disk order (pins, graphics,
+    /// parameters and any record kept opaque), then each child added through the API in the order it was added.
+    /// The writer emits the children in this order, so the order they are added in is their drawing (z-) order.
+    /// </summary>
+    internal List<object> OrderedChildren { get; } = new();
+
+    // The children that were read from a file, whose stored bookkeeping (IndexInSheet...) is written back as read.
+    private readonly HashSet<object> _loadedChildren = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Whether <paramref name="child"/> was read from a file rather than added through the API.</summary>
+    internal bool IsLoadedChild(object child) => _loadedChildren.Contains(child);
 
     /// <summary>
     /// Counts modeled child primitives plus captured opaque records — the records that follow the
@@ -23,7 +74,7 @@ public sealed class SchComponent : ISchComponent
          + _polygons.Count + _polylines.Count + _wires.Count + _beziers.Count + _ellipses.Count
          + _roundedRectangles.Count + _pies.Count + _ellipticalArcs.Count + _parameters.Count
          + _netLabels.Count + _junctions.Count + _textFrames.Count + _images.Count + _symbols.Count
-         + _powerObjects.Count + ReadOrderedPrimitives.OfType<SchOpaqueRecord>().Count();
+         + _powerObjects.Count + OrderedChildren.OfType<SchOpaqueRecord>().Count();
 
     private readonly List<SchPin> _pins = new();
     private readonly List<SchLine> _lines = new();
@@ -67,7 +118,12 @@ public sealed class SchComponent : ISchComponent
     /// </summary>
     public string? Designator => GetParameterValue("Designator") is { Length: > 0 } designator ? designator : null;
 
-    /// <inheritdoc />
+    /// <summary>
+    /// The designator a library symbol carries before annotation, such as <c>U?</c> — the text of its Designator
+    /// parameter when it was read from a file. When a component built in code is written without a Designator
+    /// parameter of its own, this becomes that parameter's text; a bare prefix made only of letters (such as
+    /// <c>U</c>) is written in Altium's unannotated form, <c>U?</c>.
+    /// </summary>
     public string? DesignatorPrefix { get; set; }
 
     /// <inheritdoc />
@@ -452,7 +508,29 @@ public sealed class SchComponent : ISchComponent
     /// <summary>
     /// Adds an implementation link (e.g. a <c>PCBLIB</c> footprint model) to the component.
     /// </summary>
-    public void AddImplementation(SchImplementation implementation) => _implementations.Add(implementation);
+    public void AddImplementation(SchImplementation implementation)
+    {
+        ArgumentNullException.ThrowIfNull(implementation);
+        _implementations.Add(implementation);
+    }
+
+    /// <summary>
+    /// Links the component to a PCB footprint, as Altium's library editor does when a footprint is added in the
+    /// component's properties: the link becomes the current footprint unless the component already has one.
+    /// </summary>
+    /// <param name="footprintName">The footprint's name in its PCB library.</param>
+    /// <param name="libraryPath">The PcbLib to take it from (for example <c>MyFootprints.PcbLib</c>), or <c>null</c> for
+    /// any library Altium has available.</param>
+    /// <param name="description">An optional description of the link.</param>
+    /// <returns>The new link.</returns>
+    public SchImplementation AddFootprint(string footprintName, string? libraryPath = null, string? description = null)
+    {
+        var footprint = SchImplementation.Footprint(footprintName, libraryPath, description);
+        footprint.IsCurrent = !_implementations.Exists(i =>
+            i.IsCurrent && string.Equals(i.ModelType, "PCBLIB", StringComparison.OrdinalIgnoreCase));
+        AddImplementation(footprint);
+        return footprint;
+    }
 
     /// <inheritdoc />
     public CoordRect Bounds
@@ -485,169 +563,276 @@ public sealed class SchComponent : ISchComponent
     }
 
     /// <summary>
-    /// Adds a pin to the component.
+    /// Adds a child read from a file: kept in its typed collection and in record order, with none of the placement
+    /// an API add applies, so its stored values are written back unchanged.
     /// </summary>
-    public void AddPin(SchPin pin) => _pins.Add(pin);
+    internal void AddLoaded(object child)
+    {
+        switch (child)
+        {
+            case SchPin pin: _pins.Add(pin); break;
+            case SchLine line: _lines.Add(line); break;
+            case SchRectangle rect: _rectangles.Add(rect); break;
+            case SchLabel label: _labels.Add(label); break;
+            case SchWire wire: _wires.Add(wire); break;
+            case SchPolyline polyline: _polylines.Add(polyline); break;
+            case SchPolygon polygon: _polygons.Add(polygon); break;
+            case SchArc arc: _arcs.Add(arc); break;
+            case SchBezier bezier: _beziers.Add(bezier); break;
+            case SchEllipse ellipse: _ellipses.Add(ellipse); break;
+            case SchRoundedRectangle roundedRect: _roundedRectangles.Add(roundedRect); break;
+            case SchPie pie: _pies.Add(pie); break;
+            case SchNetLabel netLabel: _netLabels.Add(netLabel); break;
+            case SchJunction junction: _junctions.Add(junction); break;
+            case SchParameter param: _parameters.Add(param); break;
+            case SchTextFrame textFrame: _textFrames.Add(textFrame); break;
+            case SchImage image: _images.Add(image); break;
+            case SchSymbol symbol: _symbols.Add(symbol); break;
+            case SchEllipticalArc ellipticalArc: _ellipticalArcs.Add(ellipticalArc); break;
+            case SchPowerObject powerObject: _powerObjects.Add(powerObject); break;
+            case SchImplementation implementation: _implementations.Add(implementation); return;
+            case SchOpaqueRecord: break;
+            default: throw new ArgumentException($"Unsupported component child {child.GetType().Name}.", nameof(child));
+        }
+
+        OrderedChildren.Add(child);
+        _loadedChildren.Add(child);
+    }
+
+    private void AddChild<T>(T child, List<T> list) where T : class, ISchComponentChild
+    {
+        ArgumentNullException.ThrowIfNull(child);
+        Place(child);
+        list.Add(child);
+        OrderedChildren.Add(child);
+    }
+
+    private bool RemoveChild<T>(T child, List<T> list) where T : class
+    {
+        if (!list.Remove(child))
+            return false;
+        OrderedChildren.Remove(child);
+        _loadedChildren.Remove(child);
+        return true;
+    }
+
+    /// <summary>
+    /// Places a child the way Altium's library editor does when it is drawn into a component: a pin or graphic
+    /// belongs to a part (part 1 unless it already names one) and cannot be selected apart from the component; a
+    /// parameter belongs to the whole component and is left as it is.
+    /// </summary>
+    private static void Place(ISchComponentChild child)
+    {
+        if (child is SchParameter)
+            return;
+        if (child.OwnerPartId <= 0)
+            child.OwnerPartId = 1;
+        child.IsNotAccessible = true;
+    }
+
+    /// <summary>
+    /// Adds a pin to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
+    /// </summary>
+    public void AddPin(SchPin pin) => AddChild(pin, _pins);
 
     /// <summary>
     /// Adds a line to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddLine(SchLine line) => _lines.Add(line);
+    public void AddLine(SchLine line) => AddChild(line, _lines);
 
     /// <summary>
     /// Adds a rectangle to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddRectangle(SchRectangle rectangle) => _rectangles.Add(rectangle);
+    public void AddRectangle(SchRectangle rectangle) => AddChild(rectangle, _rectangles);
 
     /// <summary>
     /// Adds a label to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddLabel(SchLabel label) => _labels.Add(label);
+    public void AddLabel(SchLabel label) => AddChild(label, _labels);
 
     /// <summary>
     /// Adds a wire to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddWire(SchWire wire) => _wires.Add(wire);
+    public void AddWire(SchWire wire) => AddChild(wire, _wires);
 
     /// <summary>
     /// Adds a polyline to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddPolyline(SchPolyline polyline) => _polylines.Add(polyline);
+    public void AddPolyline(SchPolyline polyline) => AddChild(polyline, _polylines);
 
     /// <summary>
     /// Adds a polygon to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddPolygon(SchPolygon polygon) => _polygons.Add(polygon);
+    public void AddPolygon(SchPolygon polygon) => AddChild(polygon, _polygons);
 
     /// <summary>
     /// Adds an arc to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddArc(SchArc arc) => _arcs.Add(arc);
+    public void AddArc(SchArc arc) => AddChild(arc, _arcs);
 
     /// <summary>
     /// Adds a bezier curve to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddBezier(SchBezier bezier) => _beziers.Add(bezier);
+    public void AddBezier(SchBezier bezier) => AddChild(bezier, _beziers);
 
     /// <summary>
     /// Adds an ellipse to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddEllipse(SchEllipse ellipse) => _ellipses.Add(ellipse);
+    public void AddEllipse(SchEllipse ellipse) => AddChild(ellipse, _ellipses);
 
     /// <summary>
     /// Adds a rounded rectangle to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddRoundedRectangle(SchRoundedRectangle roundedRect) => _roundedRectangles.Add(roundedRect);
+    public void AddRoundedRectangle(SchRoundedRectangle roundedRect) => AddChild(roundedRect, _roundedRectangles);
 
     /// <summary>
     /// Adds a pie to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddPie(SchPie pie) => _pies.Add(pie);
+    public void AddPie(SchPie pie) => AddChild(pie, _pies);
 
     /// <summary>
     /// Adds a net label to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddNetLabel(SchNetLabel netLabel) => _netLabels.Add(netLabel);
+    public void AddNetLabel(SchNetLabel netLabel) => AddChild(netLabel, _netLabels);
 
     /// <summary>
     /// Adds a junction to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddJunction(SchJunction junction) => _junctions.Add(junction);
+    public void AddJunction(SchJunction junction) => AddChild(junction, _junctions);
 
     /// <summary>
     /// Adds a parameter to the component.
+    /// It is added after the component's other children, so it is drawn on top of them.
     /// </summary>
-    public void AddParameter(SchParameter parameter) => _parameters.Add(parameter);
+    public void AddParameter(SchParameter parameter) => AddChild(parameter, _parameters);
 
     /// <summary>
     /// Adds a text frame to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddTextFrame(SchTextFrame textFrame) => _textFrames.Add(textFrame);
+    public void AddTextFrame(SchTextFrame textFrame) => AddChild(textFrame, _textFrames);
 
     /// <summary>
     /// Adds an image to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddImage(SchImage image) => _images.Add(image);
+    public void AddImage(SchImage image) => AddChild(image, _images);
 
     /// <summary>
     /// Adds a symbol reference to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddSymbol(SchSymbol symbol) => _symbols.Add(symbol);
+    public void AddSymbol(SchSymbol symbol) => AddChild(symbol, _symbols);
 
     /// <summary>
     /// Adds an elliptical arc to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddEllipticalArc(SchEllipticalArc ellipticalArc) => _ellipticalArcs.Add(ellipticalArc);
+    public void AddEllipticalArc(SchEllipticalArc ellipticalArc) => AddChild(ellipticalArc, _ellipticalArcs);
 
     /// <summary>
     /// Adds a power object to the component.
+    /// It is placed as Altium's library editor places one: in part 1 unless its <c>OwnerPartId</c> already names a
+    /// part, not selectable apart from the component, and drawn on top of the children added before it.
     /// </summary>
-    public void AddPowerObject(SchPowerObject powerObject) => _powerObjects.Add(powerObject);
+    public void AddPowerObject(SchPowerObject powerObject) => AddChild(powerObject, _powerObjects);
 
     // Explicit interface implementations for ISchComponent
     void ISchComponent.AddPin(ISchPin pin)
     {
         if (pin is not SchPin p) throw new ArgumentException($"Expected {nameof(SchPin)}", nameof(pin));
-        _pins.Add(p);
+        AddChild(p, _pins);
     }
 
-    bool ISchComponent.RemovePin(ISchPin pin) => pin is SchPin p && _pins.Remove(p);
+    bool ISchComponent.RemovePin(ISchPin pin) => pin is SchPin p && RemoveChild(p, _pins);
 
     void ISchComponent.AddLine(ISchLine line)
     {
         if (line is not SchLine l) throw new ArgumentException($"Expected {nameof(SchLine)}", nameof(line));
-        _lines.Add(l);
+        AddChild(l, _lines);
     }
 
-    bool ISchComponent.RemoveLine(ISchLine line) => line is SchLine l && _lines.Remove(l);
+    bool ISchComponent.RemoveLine(ISchLine line) => line is SchLine l && RemoveChild(l, _lines);
 
     void ISchComponent.AddRectangle(ISchRectangle rectangle)
     {
         if (rectangle is not SchRectangle r) throw new ArgumentException($"Expected {nameof(SchRectangle)}", nameof(rectangle));
-        _rectangles.Add(r);
+        AddChild(r, _rectangles);
     }
 
-    bool ISchComponent.RemoveRectangle(ISchRectangle rectangle) => rectangle is SchRectangle r && _rectangles.Remove(r);
+    bool ISchComponent.RemoveRectangle(ISchRectangle rectangle) => rectangle is SchRectangle r && RemoveChild(r, _rectangles);
 
     void ISchComponent.AddLabel(ISchLabel label)
     {
         if (label is not SchLabel l) throw new ArgumentException($"Expected {nameof(SchLabel)}", nameof(label));
-        _labels.Add(l);
+        AddChild(l, _labels);
     }
 
-    bool ISchComponent.RemoveLabel(ISchLabel label) => label is SchLabel l && _labels.Remove(l);
+    bool ISchComponent.RemoveLabel(ISchLabel label) => label is SchLabel l && RemoveChild(l, _labels);
 
     void ISchComponent.AddWire(ISchWire wire)
     {
         if (wire is not SchWire w) throw new ArgumentException($"Expected {nameof(SchWire)}", nameof(wire));
-        _wires.Add(w);
+        AddChild(w, _wires);
     }
 
-    bool ISchComponent.RemoveWire(ISchWire wire) => wire is SchWire w && _wires.Remove(w);
+    bool ISchComponent.RemoveWire(ISchWire wire) => wire is SchWire w && RemoveChild(w, _wires);
 
     void ISchComponent.AddPolyline(ISchPolyline polyline)
     {
         if (polyline is not SchPolyline p) throw new ArgumentException($"Expected {nameof(SchPolyline)}", nameof(polyline));
-        _polylines.Add(p);
+        AddChild(p, _polylines);
     }
 
-    bool ISchComponent.RemovePolyline(ISchPolyline polyline) => polyline is SchPolyline p && _polylines.Remove(p);
+    bool ISchComponent.RemovePolyline(ISchPolyline polyline) => polyline is SchPolyline p && RemoveChild(p, _polylines);
 
     void ISchComponent.AddPolygon(ISchPolygon polygon)
     {
         if (polygon is not SchPolygon p) throw new ArgumentException($"Expected {nameof(SchPolygon)}", nameof(polygon));
-        _polygons.Add(p);
+        AddChild(p, _polygons);
     }
 
-    bool ISchComponent.RemovePolygon(ISchPolygon polygon) => polygon is SchPolygon p && _polygons.Remove(p);
+    bool ISchComponent.RemovePolygon(ISchPolygon polygon) => polygon is SchPolygon p && RemoveChild(p, _polygons);
 
     void ISchComponent.AddArc(ISchArc arc)
     {
         if (arc is not SchArc a) throw new ArgumentException($"Expected {nameof(SchArc)}", nameof(arc));
-        _arcs.Add(a);
+        AddChild(a, _arcs);
     }
 
-    bool ISchComponent.RemoveArc(ISchArc arc) => arc is SchArc a && _arcs.Remove(a);
+    bool ISchComponent.RemoveArc(ISchArc arc) => arc is SchArc a && RemoveChild(a, _arcs);
 
     void ISchComponent.AddCircle(ISchCircle circle) => throw new NotSupportedException("Altium schematic components do not support circles. Use ellipses instead.");
 
@@ -656,42 +841,42 @@ public sealed class SchComponent : ISchComponent
     void ISchComponent.AddBezier(ISchBezier bezier)
     {
         if (bezier is not SchBezier b) throw new ArgumentException($"Expected {nameof(SchBezier)}", nameof(bezier));
-        _beziers.Add(b);
+        AddChild(b, _beziers);
     }
 
-    bool ISchComponent.RemoveBezier(ISchBezier bezier) => bezier is SchBezier b && _beziers.Remove(b);
+    bool ISchComponent.RemoveBezier(ISchBezier bezier) => bezier is SchBezier b && RemoveChild(b, _beziers);
 
     void ISchComponent.AddNetLabel(ISchNetLabel netLabel)
     {
         if (netLabel is not SchNetLabel nl) throw new ArgumentException($"Expected {nameof(SchNetLabel)}", nameof(netLabel));
-        _netLabels.Add(nl);
+        AddChild(nl, _netLabels);
     }
 
-    bool ISchComponent.RemoveNetLabel(ISchNetLabel netLabel) => netLabel is SchNetLabel nl && _netLabels.Remove(nl);
+    bool ISchComponent.RemoveNetLabel(ISchNetLabel netLabel) => netLabel is SchNetLabel nl && RemoveChild(nl, _netLabels);
 
     void ISchComponent.AddJunction(ISchJunction junction)
     {
         if (junction is not SchJunction j) throw new ArgumentException($"Expected {nameof(SchJunction)}", nameof(junction));
-        _junctions.Add(j);
+        AddChild(j, _junctions);
     }
 
-    bool ISchComponent.RemoveJunction(ISchJunction junction) => junction is SchJunction j && _junctions.Remove(j);
+    bool ISchComponent.RemoveJunction(ISchJunction junction) => junction is SchJunction j && RemoveChild(j, _junctions);
 
     void ISchComponent.AddImage(ISchImage image)
     {
         if (image is not SchImage i) throw new ArgumentException($"Expected {nameof(SchImage)}", nameof(image));
-        _images.Add(i);
+        AddChild(i, _images);
     }
 
-    bool ISchComponent.RemoveImage(ISchImage image) => image is SchImage i && _images.Remove(i);
+    bool ISchComponent.RemoveImage(ISchImage image) => image is SchImage i && RemoveChild(i, _images);
 
     void ISchComponent.AddParameter(ISchParameter parameter)
     {
         if (parameter is not SchParameter p) throw new ArgumentException($"Expected {nameof(SchParameter)}", nameof(parameter));
-        _parameters.Add(p);
+        AddChild(p, _parameters);
     }
 
-    bool ISchComponent.RemoveParameter(ISchParameter parameter) => parameter is SchParameter p && _parameters.Remove(p);
+    bool ISchComponent.RemoveParameter(ISchParameter parameter) => parameter is SchParameter p && RemoveChild(p, _parameters);
 
     /// <summary>
     /// Returns the first parameter with the given name (compared case-insensitively, as Altium

@@ -5,8 +5,25 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic polyline (multi-segment line, not closed).
 /// </summary>
-public sealed class SchPolyline : ISchPolyline
+public sealed class SchPolyline : ISchPolyline, ISchComponentChild
 {
+    /// <summary>
+    /// Creates a polyline with the properties Altium Designer gives a new one: a small blue line, as Altium's Place Line tool draws one, owned by no part
+    /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
+    /// </summary>
+    public SchPolyline()
+    {
+        LineWidth = 1;
+        Color = 0xFF0000;
+        OwnerPartId = -1;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a polyline with no defaults, for a reader to fill in from a file.</summary>
+    internal SchPolyline(Loaded _)
+    {
+    }
+
     private readonly List<CoordPoint> _vertices = new();
 
     /// <inheritdoc />
@@ -146,6 +163,9 @@ public sealed class SchPolyline : ISchPolyline
     /// Creates a fluent builder for a new polyline.
     /// </summary>
     public static PolylineBuilder Create() => new();
+
+    /// <summary>Creates a builder over a polyline with no defaults, for a reader to fill in from a file.</summary>
+    internal static PolylineBuilder CreateLoaded() => new(new SchPolyline(Loaded.FromFile));
 }
 
 /// <summary>
@@ -153,9 +173,11 @@ public sealed class SchPolyline : ISchPolyline
 /// </summary>
 public sealed class PolylineBuilder
 {
-    private readonly SchPolyline _polyline = new();
+    private readonly SchPolyline _polyline;
 
-    internal PolylineBuilder() { }
+    internal PolylineBuilder() : this(new SchPolyline()) { }
+
+    internal PolylineBuilder(SchPolyline target) { _polyline = target; }
 
     /// <summary>
     /// Adds a vertex to the polyline.

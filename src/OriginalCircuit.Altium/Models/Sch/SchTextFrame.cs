@@ -20,8 +20,31 @@ public enum SchTextFrameAlignment
 /// <summary>
 /// Represents a schematic text frame (multiline text with border).
 /// </summary>
-public sealed class SchTextFrame : ISchTextFrame
+public sealed class SchTextFrame : ISchTextFrame, ISchComponentChild
 {
+    /// <summary>
+    /// Creates a text frame with the properties Altium Designer gives a new one: a solid white, borderless frame of left-aligned, word-wrapped and clipped text in font 1, owned by no part
+    /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
+    /// </summary>
+    public SchTextFrame()
+    {
+        FillColor = 16777215;
+        FontId = 1;
+        IsFilled = true;
+        ShowBorder = false;
+        Alignment = SchTextFrameAlignment.Left;
+        WordWrap = true;
+        ClipToRect = true;
+        TextMarginFrac = 5;
+        OwnerPartId = -1;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a text frame with no defaults, for a reader to fill in from a file.</summary>
+    internal SchTextFrame(Loaded _)
+    {
+    }
+
     /// <inheritdoc />
     public CoordPoint Corner1 { get; set; }
 

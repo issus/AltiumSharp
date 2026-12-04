@@ -259,7 +259,8 @@ public sealed class SvgRenderingDetailedTests
             Center = new CoordPoint(Coord.FromMils(0), Coord.FromMils(0)),
             RadiusX = Coord.FromMils(50),
             RadiusY = Coord.FromMils(30),
-            Color = 0x0000FF00
+            Color = 0x0000FF00,
+            IsFilled = false
         });
 
         var doc = await RenderSchToSvg(c);
@@ -607,6 +608,7 @@ public sealed class SvgRenderingDetailedTests
             .AddVertex(Coord.FromMils(-50), Coord.FromMils(-50))
             .AddVertex(Coord.FromMils(50), Coord.FromMils(-50))
             .AddVertex(Coord.FromMils(0), Coord.FromMils(50))
+            .Filled(false)
             .Build());
 
         var doc = await RenderSchToSvg(c);
@@ -879,7 +881,9 @@ public sealed class SvgRenderingDetailedTests
             Name = "Value",
             Value = "10k",
             IsVisible = true,
-            Color = 0x00000000
+            Color = 0x00000000,
+            // Owned by the part, not the whole component (-1): a library preview draws only part-owned text.
+            OwnerPartId = 1
         });
 
         var doc = await RenderSchToSvg(c);
@@ -919,6 +923,7 @@ public sealed class SvgRenderingDetailedTests
             Text = "Frame Text",
             ShowBorder = true,
             IsFilled = true,
+            ClipToRect = false,
             FillColor = 0x00FFFFFF,
             BorderColor = 0x00000000,
             TextColor = 0x00000000
@@ -946,6 +951,7 @@ public sealed class SvgRenderingDetailedTests
             Text = "Simple Text",
             ShowBorder = false,
             IsFilled = false,
+            ClipToRect = false,
             TextColor = 0x00000000
         });
 

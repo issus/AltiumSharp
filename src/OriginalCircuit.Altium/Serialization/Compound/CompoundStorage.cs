@@ -25,6 +25,27 @@ internal sealed class CompoundStorage
     /// <summary>Gets the entry name of this storage.</summary>
     public string Name => _storage.EntryInfo.Name;
 
+    /// <summary>Gets or sets the class id (CLSID) recorded in this storage's directory entry.</summary>
+    public Guid Clsid
+    {
+        get => _storage.CLSID;
+        set => _storage.CLSID = value;
+    }
+
+    /// <summary>Gets or sets the creation time recorded in this storage's directory entry (UTC).</summary>
+    public DateTime CreationTime
+    {
+        get => _storage.CreationTime;
+        set => _storage.CreationTime = value;
+    }
+
+    /// <summary>Gets or sets the modification time recorded in this storage's directory entry (UTC).</summary>
+    public DateTime ModifiedTime
+    {
+        get => _storage.ModifiedTime;
+        set => _storage.ModifiedTime = value;
+    }
+
     /// <summary>
     /// Tries to get a child stream by name.
     /// </summary>

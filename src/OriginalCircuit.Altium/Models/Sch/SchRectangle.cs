@@ -5,8 +5,27 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic rectangle.
 /// </summary>
-public sealed class SchRectangle : ISchRectangle
+public sealed class SchRectangle : ISchRectangle, ISchComponentChild
 {
+    /// <summary>
+    /// Creates a rectangle with the properties Altium Designer gives a new one: a solid rectangle with Altium's dark red border and pale yellow fill and the smallest line width, owned by no part
+    /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
+    /// </summary>
+    public SchRectangle()
+    {
+        LineWidth = Coord.FromMils(1);
+        Color = 128;
+        FillColor = 11599871;
+        IsFilled = true;
+        OwnerPartId = -1;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a rectangle with no defaults, for a reader to fill in from a file.</summary>
+    internal SchRectangle(Loaded _)
+    {
+    }
+
     /// <inheritdoc />
     public CoordPoint Corner1 { get; set; }
 

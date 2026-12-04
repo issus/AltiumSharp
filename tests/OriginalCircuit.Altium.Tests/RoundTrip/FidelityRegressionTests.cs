@@ -86,7 +86,7 @@ public sealed class FidelityRegressionTests
         var loaded = (SchLibrary)new SchLibReader().Read(ms1);
 
         var loadedComp = (SchComponent)loaded.Components.First();
-        Assert.NotEmpty(loadedComp.ReadOrderedPrimitives); // it is a "loaded" component
+        Assert.True(loadedComp.IsLoaded); // it is a "loaded" component
         var originalLabelCount = loadedComp.Labels.Count;
         loadedComp.AddLabel(new SchLabel { Text = "R", FontId = 1, Color = 128 });
 
@@ -190,7 +190,7 @@ public sealed class FidelityRegressionTests
         var component = new SchComponent { Name = "U1", PartCount = 1 };
         // RECORD=209 (Note) is not modelled by the SchLib reader. Place it on the ordered-record list
         // so the writer's byte-fidelity path emits it; the reader must read it back as an opaque record.
-        component.ReadOrderedPrimitives.Add(new SchOpaqueRecord(new Dictionary<string, string>
+        component.AddLoaded(new SchOpaqueRecord(new Dictionary<string, string>
         {
             ["RECORD"] = "209",
             ["OWNERINDEX"] = "0",
@@ -206,7 +206,7 @@ public sealed class FidelityRegressionTests
         var readBack = (SchLibrary)new SchLibReader().Read(ms);
 
         var comp = (SchComponent)readBack.Components.First();
-        var opaque = comp.ReadOrderedPrimitives.OfType<SchOpaqueRecord>().FirstOrDefault();
+        var opaque = comp.OrderedChildren.OfType<SchOpaqueRecord>().FirstOrDefault();
         Assert.NotNull(opaque);
         Assert.Equal("209", opaque!.Parameters["RECORD"]);
         Assert.Equal("hello", opaque.Parameters["TEXT"]);

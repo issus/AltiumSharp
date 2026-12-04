@@ -169,14 +169,5 @@ public sealed class PcbLibrary : IPcbLibrary
     /// Generates a fresh 8-character library identifier (8 uniformly random uppercase ASCII letters),
     /// matching Altium's generation. Used for the FileHeader Identity field on new libraries.
     /// </summary>
-    internal static string GenerateUniqueId()
-    {
-        const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        var random = Random.Shared;
-        return string.Create(8, random, (span, rng) =>
-        {
-            for (var i = 0; i < span.Length; i++)
-                span[i] = chars[rng.Next(chars.Length)];
-        });
-    }
+    internal static string GenerateUniqueId() => AltiumUniqueId.New();
 }

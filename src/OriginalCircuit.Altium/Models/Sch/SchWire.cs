@@ -5,7 +5,7 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic wire segment (electrical connection).
 /// </summary>
-public sealed class SchWire : ISchWire
+public sealed class SchWire : ISchWire, ISchComponentChild
 {
     private readonly List<CoordPoint> _vertices = new();
 

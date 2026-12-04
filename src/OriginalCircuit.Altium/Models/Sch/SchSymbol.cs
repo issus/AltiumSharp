@@ -5,7 +5,7 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic symbol reference (built-in symbol like GND, VCC, etc.).
 /// </summary>
-public sealed class SchSymbol : ISchSymbol
+public sealed class SchSymbol : ISchSymbol, ISchComponentChild
 {
     /// <inheritdoc />
     public CoordPoint Location { get; set; }

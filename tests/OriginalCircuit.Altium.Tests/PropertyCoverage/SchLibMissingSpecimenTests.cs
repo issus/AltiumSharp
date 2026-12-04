@@ -101,8 +101,8 @@ public sealed class SchLibMissingSpecimenTests
 
         var readBack = RoundTrip(lib);
         var readComp = (SchComponent)readBack.Components[0];
-        Assert.Single(readComp.Parameters);
-        var p = (SchParameter)readComp.Parameters[0];
+        // The written component also carries the Designator and Comment parameters Altium gives every component.
+        var p = Assert.Single(readComp.Parameters.Cast<SchParameter>(), x => x.Name == param.Name);
 
         Assert.Equal(100, p.Location.X.ToMils(), 1);
         Assert.Equal(200, p.Location.Y.ToMils(), 1);
@@ -737,8 +737,8 @@ public sealed class SchLibMissingSpecimenTests
 
         var readBack = RoundTrip(lib);
         var readComp = (SchComponent)readBack.Components[0];
-        Assert.Single(readComp.Parameters);
-        var p = (SchParameter)readComp.Parameters[0];
+        // The written component also carries the Designator and Comment parameters Altium gives every component.
+        var p = Assert.Single(readComp.Parameters.Cast<SchParameter>(), x => x.Name == param.Name);
 
         Assert.Equal(100, p.Location.X.ToMils(), 1);
         Assert.Equal(200, p.Location.Y.ToMils(), 1);

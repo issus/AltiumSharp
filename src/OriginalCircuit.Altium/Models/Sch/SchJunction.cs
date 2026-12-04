@@ -5,7 +5,7 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic junction (connection point for wires).
 /// </summary>
-public sealed class SchJunction : ISchJunction
+public sealed class SchJunction : ISchJunction, ISchComponentChild
 {
     /// <inheritdoc />
     public CoordPoint Location { get; set; }

@@ -5,8 +5,26 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic ellipse.
 /// </summary>
-public sealed class SchEllipse : ISchEllipse
+public sealed class SchEllipse : ISchEllipse, ISchComponentChild
 {
+    /// <summary>
+    /// Creates an ellipse with the properties Altium Designer gives a new one: a solid ellipse with a blue border and a grey fill, owned by no part
+    /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
+    /// </summary>
+    public SchEllipse()
+    {
+        Color = 0xFF0000;
+        FillColor = 12632256;
+        IsFilled = true;
+        OwnerPartId = -1;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates an ellipse with no defaults, for a reader to fill in from a file.</summary>
+    internal SchEllipse(Loaded _)
+    {
+    }
+
     /// <inheritdoc />
     public CoordPoint Center { get; set; }
 

@@ -5,8 +5,27 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic polygon (closed shape with fill).
 /// </summary>
-public sealed class SchPolygon : ISchPolygon
+public sealed class SchPolygon : ISchPolygon, ISchComponentChild
 {
+    /// <summary>
+    /// Creates a polygon with the properties Altium Designer gives a new one: a solid polygon with a large blue border and a grey fill, owned by no part
+    /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
+    /// </summary>
+    public SchPolygon()
+    {
+        LineWidth = 3;
+        Color = 0xFF0000;
+        FillColor = 12632256;
+        IsFilled = true;
+        OwnerPartId = -1;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a polygon with no defaults, for a reader to fill in from a file.</summary>
+    internal SchPolygon(Loaded _)
+    {
+    }
+
     private readonly List<CoordPoint> _vertices = new();
 
     /// <inheritdoc />
@@ -126,6 +145,9 @@ public sealed class SchPolygon : ISchPolygon
     /// Creates a fluent builder for a new polygon.
     /// </summary>
     public static PolygonBuilder Create() => new();
+
+    /// <summary>Creates a builder over a polygon with no defaults, for a reader to fill in from a file.</summary>
+    internal static PolygonBuilder CreateLoaded() => new(new SchPolygon(Loaded.FromFile));
 }
 
 /// <summary>
@@ -133,9 +155,11 @@ public sealed class SchPolygon : ISchPolygon
 /// </summary>
 public sealed class PolygonBuilder
 {
-    private readonly SchPolygon _polygon = new();
+    private readonly SchPolygon _polygon;
 
-    internal PolygonBuilder() { }
+    internal PolygonBuilder() : this(new SchPolygon()) { }
+
+    internal PolygonBuilder(SchPolygon target) { _polygon = target; }
 
     /// <summary>
     /// Adds a vertex to the polygon.

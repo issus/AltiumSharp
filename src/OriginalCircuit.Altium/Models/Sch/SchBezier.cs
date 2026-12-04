@@ -5,8 +5,25 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic Bezier curve.
 /// </summary>
-public sealed class SchBezier : ISchBezier
+public sealed class SchBezier : ISchBezier, ISchComponentChild
 {
+    /// <summary>
+    /// Creates a Bezier curve with the properties Altium Designer gives a new one: a small red curve, owned by no part
+    /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
+    /// </summary>
+    public SchBezier()
+    {
+        LineWidth = 1;
+        Color = 255;
+        OwnerPartId = -1;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a Bezier curve with no defaults, for a reader to fill in from a file.</summary>
+    internal SchBezier(Loaded _)
+    {
+    }
+
     private readonly List<CoordPoint> _controlPoints = new();
 
     /// <inheritdoc />
@@ -113,6 +130,9 @@ public sealed class SchBezier : ISchBezier
     /// Creates a fluent builder for a new bezier curve.
     /// </summary>
     public static BezierBuilder Create() => new();
+
+    /// <summary>Creates a builder over a bezier with no defaults, for a reader to fill in from a file.</summary>
+    internal static BezierBuilder CreateLoaded() => new(new SchBezier(Loaded.FromFile));
 }
 
 /// <summary>
@@ -120,9 +140,11 @@ public sealed class SchBezier : ISchBezier
 /// </summary>
 public sealed class BezierBuilder
 {
-    private readonly SchBezier _bezier = new();
+    private readonly SchBezier _bezier;
 
-    internal BezierBuilder() { }
+    internal BezierBuilder() : this(new SchBezier()) { }
+
+    internal BezierBuilder(SchBezier target) { _bezier = target; }
 
     /// <summary>
     /// Adds a control point to the bezier curve.

@@ -25,15 +25,57 @@ public sealed class SchLibrary : ISchLibrary
     /// <summary>
     /// FileHeader parameters as an ordered, authorable key/value list (HEADER, MinorVersion, UniqueID,
     /// the font table, UseMBCS, SheetStyle, etc.) — the canonical representation of the library header.
-    /// Emitted verbatim (only Weight is updated to the current component count); null falls back to a
-    /// minimal header. The font table is also surfaced typed via <see cref="Fonts"/>.
+    /// Emitted verbatim, except that the component listing (CompCount, LibRef, CompDescr, PartCount) and Weight
+    /// are brought up to date when components were added, removed or renamed, and fonts added with
+    /// <see cref="AddFont"/> are appended to the font table; null (a library built in code) gets the header Altium
+    /// Designer writes for a new library. The font table is also surfaced typed via <see cref="Fonts"/>.
     /// </summary>
     public List<KeyValuePair<string, string>>? HeaderParameters { get; set; }
 
     /// <summary>
-    /// Font table parsed from the FileHeader FontID table, shared by all components for rendering.
+    /// The library's identifier (its FileHeader <c>UniqueID</c>): eight uppercase letters, fresh for a new library.
     /// </summary>
-    public IReadOnlyList<SchFontDefinition> Fonts { get; internal set; } = Array.Empty<SchFontDefinition>();
+    public string UniqueId { get; set; } = AltiumUniqueId.New();
+
+    /// <summary>
+    /// The library's font table (the FileHeader FontID table), shared by all components: text records refer to a
+    /// font by its 1-based <see cref="SchFontDefinition.FontId"/>. A new library has Altium's single default font,
+    /// Times New Roman 10 (FontId 1); <see cref="AddFont"/> adds more.
+    /// </summary>
+    public IReadOnlyList<SchFontDefinition> Fonts { get; internal set; } =
+        new List<SchFontDefinition> { new(1, "Times New Roman", 10, false, false, false) };
+
+    /// <summary>
+    /// Returns the id of a font in the library's font table, adding it when the table does not have it yet, for use as
+    /// the <c>FontId</c> of a label, parameter, text frame or pin.
+    /// </summary>
+    /// <param name="name">The font family, for example <c>Arial</c>.</param>
+    /// <param name="size">The size in points.</param>
+    /// <param name="bold">Whether the font is bold.</param>
+    /// <param name="italic">Whether the font is italic.</param>
+    /// <param name="underline">Whether the font is underlined.</param>
+    /// <returns>The font's 1-based id.</returns>
+    public int AddFont(string name, double size, bool bold = false, bool italic = false, bool underline = false)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        foreach (var font in Fonts)
+        {
+            if (string.Equals(font.Name, name, StringComparison.OrdinalIgnoreCase) && font.Size == size
+                && font.Bold == bold && font.Italic == italic && font.Underline == underline)
+                return font.FontId;
+        }
+
+        var fonts = Fonts as List<SchFontDefinition> ?? new List<SchFontDefinition>(Fonts);
+        var id = fonts.Count + 1;
+        fonts.Add(new SchFontDefinition(id, name, size, bold, italic, underline));
+        if (!ReferenceEquals(fonts, Fonts))
+        {
+            Fonts = fonts;
+            foreach (var component in _components.OfType<SchComponent>())
+                component.Fonts = fonts;
+        }
+        return id;
+    }
 
     /// <inheritdoc />
     public IReadOnlyList<ISchComponent> Components => _components;
@@ -66,6 +108,8 @@ public sealed class SchLibrary : ISchLibrary
         _components.Add(component);
         _componentsByName[component.Name] = component;
         _allComponentsCache = null; // Invalidate cache
+        if (component is SchComponent { Fonts.Count: 0 } schComponent)
+            schComponent.Fonts = Fonts;
     }
 
     /// <inheritdoc />

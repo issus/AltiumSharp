@@ -5,8 +5,25 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// <summary>
 /// Represents a schematic line.
 /// </summary>
-public sealed class SchLine : ISchLine
+public sealed class SchLine : ISchLine, ISchComponentChild
 {
+    /// <summary>
+    /// Creates a line with the properties Altium Designer gives a new one: a small (2 mil) blue line, owned by no part
+    /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
+    /// </summary>
+    public SchLine()
+    {
+        Width = Coord.FromMils(2);
+        Color = 0xFF0000;
+        OwnerPartId = -1;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a line with no defaults, for a reader to fill in from a file.</summary>
+    internal SchLine(Loaded _)
+    {
+    }
+
     /// <inheritdoc />
     public CoordPoint Start { get; set; }
 
