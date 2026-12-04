@@ -73,6 +73,7 @@ public sealed class SchLibWriter
             WriteComponentStorage(cf, components[i], storageNames[i], payloads[i]);
         }
 
+        WriteAliases(cf, library, components, storageNames);
         WriteStorage(cf, library);
 
         cf.Save(stream);
@@ -103,7 +104,7 @@ public sealed class SchLibWriter
             var hasCompCount = headerParams.Exists(kvp => string.Equals(kvp.Key, "COMPCOUNT", StringComparison.OrdinalIgnoreCase));
             var parameters = AppendAddedFonts(headerParams, library.Fonts);
             if (hasCompCount)
-                parameters = ReconcileComponentListing(parameters, components, recordCount);
+                parameters = ReconcileComponentListing(parameters, components, recordCount, library.Aliases);
             writer.WriteCStringParameterBlockRaw(BuildOrderedParamString(parameters));
 
             // A library originally written from scratch by an earlier version of this library and reloaded has a
@@ -160,29 +161,123 @@ public sealed class SchLibWriter
         Add("UseCustomSheet", "T");
         Add("ReferenceZonesOn", "T");
         Add("Display_Unit", "0");
-        header.AddRange(BuildComponentListing(components, upperCase: false));
+        header.AddRange(BuildComponentListing(components, upperCase: false, library.Aliases));
         return header;
     }
 
     /// <summary>
-    /// Appends one font-table entry in Altium's key order: Size, then Italic, Bold and Underline when set, then
+    /// The FileHeader Altium Designer writes when it saves a library it read from the older format, built from the
+    /// header read (<see cref="SchLibrary.HeaderParameters"/>) when the library is read: the header it writes for any
+    /// library (<see cref="BuildNewFileHeader"/>) with the library's UniqueID, font table and sheet settings. Of the
+    /// settings it keeps the sheet style, area colour and grid sizes (none when 0) and the switches that are on; it
+    /// always writes UseMBCS, IsBOC, SheetNumberSpaceSize 12 and an 18000 × 18000 custom sheet, and the unit only as
+    /// imperial (0) or metric (1).
+    /// </summary>
+    internal static List<KeyValuePair<string, string>> ConvertedFileHeader(SchLibrary library)
+    {
+        var components = library.Components.Cast<SchComponent>().ToList();
+        var recordCount = components.Sum(c => SerializeComponent(c).RecordCount);
+        var stored = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kvp in library.HeaderParameters!)
+            stored.TryAdd(kvp.Key, kvp.Value);
+        string? Stored(string key) => stored.TryGetValue(key, out var value) ? value : null;
+        int Number(string key) =>
+            int.TryParse(Stored(key), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : 0;
+
+        var header = new List<KeyValuePair<string, string>>();
+        void Add(string key, string value) => header.Add(new(key, value));
+        void AddNumber(string key, int value)
+        {
+            if (value != 0) Add(key, value.ToString(CultureInfo.InvariantCulture));
+        }
+        void AddSwitch(string key, string storedKey)
+        {
+            if (string.Equals(Stored(storedKey), "T", StringComparison.OrdinalIgnoreCase)) Add(key, "T");
+        }
+
+        Add("HEADER", FileHeaderText);
+        Add("Weight", (recordCount + 1).ToString(CultureInfo.InvariantCulture));
+        Add("MinorVersion", "9");
+        Add("UniqueID", string.IsNullOrEmpty(library.UniqueId) ? GenerateUniqueId() : library.UniqueId);
+        AppendStoredFonts(header, Stored, Number("FONTIDCOUNT"));
+        Add("UseMBCS", "T");
+        Add("IsBOC", "T");
+        AddNumber("SheetStyle", Number("SHEETSTYLE"));
+        AddSwitch("BorderOn", "BORDERON");
+        Add("SheetNumberSpaceSize", "12");
+        AddNumber("AreaColor", Number("AREACOLOR"));
+        AddSwitch("SnapGridOn", "SNAPGRIDON");
+        AddNumber("SnapGridSize", Number("SNAPGRIDSIZE"));
+        AddSwitch("VisibleGridOn", "VISIBLEGRIDON");
+        AddNumber("VisibleGridSize", Number("VISIBLEGRIDSIZE"));
+        Add("CustomX", "18000");
+        Add("CustomY", "18000");
+        AddSwitch("UseCustomSheet", "USECUSTOMSHEET");
+        AddSwitch("ReferenceZonesOn", "REFERENCEZONESON");
+        // The stored unit is one of mil, mm, in, cm, DXP, m, auto-imperial, auto-metric (0-7); it is kept only as
+        // imperial (even) or metric (odd).
+        Add("Display_Unit", (Number("DISPLAY_UNIT") & 1).ToString(CultureInfo.InvariantCulture));
+        header.AddRange(BuildComponentListing(components, upperCase: false, library.Aliases));
+        return header;
+    }
+
+    /// <summary>
+    /// The stored font table in the current format: each entry's keys in Altium's order, a rotation of 0 and switches
+    /// that are off left out. A library without fonts gets Altium's default font, Times New Roman 10.
+    /// </summary>
+    private static void AppendStoredFonts(List<KeyValuePair<string, string>> header, Func<string, string?> stored,
+        int storedCount)
+    {
+        if (storedCount <= 0)
+        {
+            header.Add(new("FontIdCount", "1"));
+            AppendFont(header, 1, new SchFontDefinition(1, "Times New Roman", 10, false, false, false));
+            return;
+        }
+
+        header.Add(new("FontIdCount", storedCount.ToString(CultureInfo.InvariantCulture)));
+        for (var id = 1; id <= storedCount; id++)
+        {
+            var n = id.ToString(CultureInfo.InvariantCulture);
+            void Copy(string key, string storedKey, bool isSwitch = false)
+            {
+                var value = stored(storedKey + n);
+                if (value == null || (isSwitch ? !string.Equals(value, "T", StringComparison.OrdinalIgnoreCase) : value == "0"))
+                    return;
+                header.Add(new(key + n, isSwitch ? "T" : value));
+            }
+
+            Copy("Size", "SIZE");
+            Copy("Rotation", "ROTATION");
+            Copy("Underline", "UNDERLINE", isSwitch: true);
+            Copy("Italic", "ITALIC", isSwitch: true);
+            Copy("Bold", "BOLD", isSwitch: true);
+            Copy("StrikeOut", "STRIKEOUT", isSwitch: true);
+            header.Add(new("FontName" + n, stored("FONTNAME" + n) ?? string.Empty));
+        }
+    }
+
+    /// <summary>
+    /// Appends one font-table entry in Altium's key order: Size, then Underline, Italic and Bold when set, then
     /// FontName.
     /// </summary>
     private static void AppendFont(List<KeyValuePair<string, string>> header, int id, SchFontDefinition font)
     {
         var n = id.ToString(CultureInfo.InvariantCulture);
         header.Add(new("Size" + n, ((int)Math.Round(font.Size)).ToString(CultureInfo.InvariantCulture)));
+        if (font.Underline) header.Add(new("Underline" + n, "T"));
         if (font.Italic) header.Add(new("Italic" + n, "T"));
         if (font.Bold) header.Add(new("Bold" + n, "T"));
-        if (font.Underline) header.Add(new("Underline" + n, "T"));
         header.Add(new("FontName" + n, font.Name));
     }
 
     /// <summary>
     /// The component listing: CompCount, then for each component LibRef{i}, CompDescr{i} (when it has a
-    /// description) and PartCount{i} (the stored part count, one more than the number of parts).
+    /// description), PartCount{i} (the stored part count, one more than the number of parts) and, when it has
+    /// aliases, AliasCount{i} and Comp{i}Alias{j}.
     /// </summary>
-    private static List<KeyValuePair<string, string>> BuildComponentListing(List<SchComponent> components, bool upperCase)
+    private static List<KeyValuePair<string, string>> BuildComponentListing(List<SchComponent> components, bool upperCase,
+        IReadOnlyList<SchLibAlias>? aliases)
     {
         string Key(string key) => upperCase ? key.ToUpperInvariant() : key;
         var listing = new List<KeyValuePair<string, string>>
@@ -195,14 +290,30 @@ public sealed class SchLibWriter
             var component = components[i];
             listing.Add(new(Key("LibRef") + n, component.Name));
             if (!string.IsNullOrEmpty(component.Description))
-                listing.Add(new(Key("CompDescr") + n, component.Description));
+            {
+                var description = new Dictionary<string, string>();
+                AddText(description, Key("CompDescr") + n, component.Description);
+                listing.AddRange(description);
+            }
             listing.Add(new(Key("PartCount") + n, (component.PartCount + 1).ToString(CultureInfo.InvariantCulture)));
+            var names = AliasesOf(component, aliases);
+            if (names.Count > 0)
+            {
+                listing.Add(new(Key("AliasCount") + n, names.Count.ToString(CultureInfo.InvariantCulture)));
+                for (var j = 0; j < names.Count; j++)
+                    listing.Add(new(Key("Comp") + n + Key("Alias") + j.ToString(CultureInfo.InvariantCulture), names[j]));
+            }
         }
         return listing;
     }
 
+    /// <summary>The names of a component's aliases, in the order the library holds them.</summary>
+    private static List<string> AliasesOf(SchComponent component, IReadOnlyList<SchLibAlias>? aliases) =>
+        aliases?.Where(a => string.Equals(a.ComponentName, component.Name, StringComparison.OrdinalIgnoreCase))
+            .Select(a => a.Name).ToList() ?? new List<string>();
+
     private static readonly System.Text.RegularExpressions.Regex ListingKey =
-        new(@"^(CompCount|LibRef\d+|CompDescr\d+|PartCount\d+)$",
+        new(@"^(CompCount|LibRef\d+|(%UTF8%|\|\|)?CompDescr\d+|PartCount\d+|AliasCount\d+|Comp\d+Alias\d+)$",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>
@@ -211,7 +322,8 @@ public sealed class SchLibWriter
     /// to date, so the components added, removed or renamed since loading are found when the library is read again.
     /// </summary>
     private static List<KeyValuePair<string, string>> ReconcileComponentListing(
-        List<KeyValuePair<string, string>> header, List<SchComponent> components, int recordCount)
+        List<KeyValuePair<string, string>> header, List<SchComponent> components, int recordCount,
+        IReadOnlyList<SchLibAlias>? aliases)
     {
         var listed = header
             .Where(kvp => kvp.Key.StartsWith("LibRef", StringComparison.OrdinalIgnoreCase) && ListingKey.IsMatch(kvp.Key))
@@ -223,7 +335,7 @@ public sealed class SchLibWriter
         var start = header.FindIndex(kvp => ListingKey.IsMatch(kvp.Key));
         var upperCase = header[start].Key == header[start].Key.ToUpperInvariant();
         var result = header.Where(kvp => !ListingKey.IsMatch(kvp.Key)).ToList();
-        result.InsertRange(Math.Min(start, result.Count), BuildComponentListing(components, upperCase));
+        result.InsertRange(Math.Min(start, result.Count), BuildComponentListing(components, upperCase, aliases));
         var weight = result.FindIndex(kvp => string.Equals(kvp.Key, "WEIGHT", StringComparison.OrdinalIgnoreCase));
         if (weight >= 0)
             result[weight] = new(result[weight].Key, (recordCount + 1).ToString(CultureInfo.InvariantCulture));
@@ -261,10 +373,11 @@ public sealed class SchLibWriter
     }
 
     /// <summary>
-    /// The storage that holds each component: the one a loaded library recorded for it in SectionKeys, else
-    /// Altium's choice: the component's name when it fits a storage name (31 characters), else its first 31
-    /// characters; when another component's storage already has that name, the end is replaced with a counter
-    /// (<c>…1</c>, <c>…2</c>).
+    /// The storage that holds each component: the one a loaded library recorded for it in SectionKeys (unless it was
+    /// read from the older format, which Altium Designer names afresh), else Altium's choice: the component's name
+    /// when it fits a storage name (31 characters), else its first 31 characters; when another component's storage
+    /// already has that name, or the name would end with a space, the end is replaced with a counter (<c>…1</c>,
+    /// <c>…2</c>).
     /// </summary>
     private static List<string> AssignStorageNames(SchLibrary library, List<SchComponent> components)
     {
@@ -273,7 +386,8 @@ public sealed class SchLibWriter
         foreach (var component in components)
         {
             string name;
-            if (library.SectionKeys != null && library.SectionKeys.TryGetValue(component.Name, out var captured))
+            if (!library.IsOlderFormat && library.SectionKeys != null
+                && library.SectionKeys.TryGetValue(component.Name, out var captured))
             {
                 name = captured;
             }
@@ -281,7 +395,7 @@ public sealed class SchLibWriter
             {
                 var basis = GetSectionKeyFromName(component.Name);
                 name = basis;
-                for (var n = 1; used.Contains(name); n++)
+                for (var n = 1; used.Contains(name) || name.EndsWith(' '); n++)
                 {
                     var suffix = n.ToString(CultureInfo.InvariantCulture);
                     name = basis[..Math.Min(basis.Length, 31 - suffix.Length)] + suffix;
@@ -297,18 +411,19 @@ public sealed class SchLibWriter
 
     /// <summary>
     /// Writes the SectionKeys stream mapping component names to their storage names. Altium lists every component
-    /// whose name is 31 characters or longer; a loaded library keeps the entries it had; and any component whose
-    /// storage name is not its own name needs one for the reader to find it.
+    /// whose name is 31 characters or longer; a loaded library keeps the entries it had (one read from the older
+    /// format gets Altium's entries instead); and any component whose storage name is not its own name needs one for
+    /// the reader to find it.
     /// </summary>
     private static void WriteSectionKeys(CompoundFileAccessor cf, SchLibrary library, List<SchComponent> components, List<string> storageNames)
     {
-        var authored = library.HeaderParameters is not { Count: > 0 };
+        var authored = library.HeaderParameters is not { Count: > 0 } || library.IsOlderFormat;
         var entries = new List<(string Name, string Key)>();
         for (var i = 0; i < components.Count; i++)
         {
             var name = components[i].Name;
             var key = storageNames[i];
-            if (library.SectionKeys?.ContainsKey(name) == true
+            if ((!library.IsOlderFormat && library.SectionKeys?.ContainsKey(name) == true)
                 || !string.Equals(key, name, StringComparison.Ordinal)
                 || (authored && name.Length >= 31))
                 entries.Add((name, key));
@@ -336,6 +451,40 @@ public sealed class SchLibWriter
     }
 
     private static string GenerateUniqueId() => Models.AltiumUniqueId.New();
+
+    /// <summary>
+    /// Writes the component aliases: for each, a root storage named after the alias holding a <c>Redirection</c>
+    /// stream that names the component it stands for (<c>SectionName</c>). A loaded library's aliases are written as
+    /// read (one read from the older format with the current format's key); an alias whose component is no longer in
+    /// the library is left out.
+    /// </summary>
+    private static void WriteAliases(CompoundFileAccessor cf, SchLibrary library, List<SchComponent> components, List<string> storageNames)
+    {
+        if (library.Aliases is not { Count: > 0 } aliases)
+            return;
+
+        var used = new HashSet<string>(storageNames, StringComparer.OrdinalIgnoreCase) { "FileHeader", "SectionKeys", "Storage" };
+        foreach (var alias in aliases)
+        {
+            if (!components.Exists(c => string.Equals(c.Name, alias.ComponentName, StringComparison.OrdinalIgnoreCase))
+                || !used.Add(alias.Name))
+                continue;
+
+            var parameters = library.IsOlderFormat
+                ? alias.RedirectionParameters.Select(kvp => string.Equals(kvp.Key, "SECTIONNAME", StringComparison.OrdinalIgnoreCase)
+                    ? new KeyValuePair<string, string>("SectionName", kvp.Value) : kvp).ToList()
+                : alias.RedirectionParameters;
+            using var ms = new MemoryStream();
+            using (var writer = new BinaryFormatWriter(ms, leaveOpen: true))
+                writer.WriteCStringParameterBlockRaw(BuildOrderedParamString(parameters));
+
+            var storage = cf.RootStorage.AddStorage(alias.Name);
+            storage.Clsid = alias.Clsid;
+            storage.CreationTime = DateTime.UtcNow;
+            storage.ModifiedTime = DateTime.FromFileTimeUtc(0);
+            storage.AddStream("Redirection").SetData(ms.ToArray());
+        }
+    }
 
     /// <summary>Rebuilds a record's pipe-delimited parameter string from its captured ordered list.</summary>
     private static string BuildOrderedParamString(List<KeyValuePair<string, string>> ordered)
@@ -541,7 +690,7 @@ public sealed class SchLibWriter
         // empty value perturbs the byte-faithful record and reads back as "" instead of null, so only
         // emit it (in its original position) when a description is actually present.
         if (component.Description != null)
-            parameters["ComponentDescription"] = component.Description;
+            AddText(parameters, "ComponentDescription", component.Description);
         parameters["PartCount"] = (component.PartCount + 1).ToString(CultureInfo.InvariantCulture);
         parameters["DisplayModeCount"] = "1";
         parameters["IndexInSheet"] = "-1";
@@ -579,7 +728,9 @@ public sealed class SchLibWriter
             AddNonZero(parameters, "Color", schComp.Color);
             AddBool(parameters, "DesignatorLocked", schComp.DesignatorLocked);
             AddBool(parameters, "PartIDLocked", schComp.PartIdLocked);
-            // Altium emits DesignItemId after PartIDLocked (before SymbolReference).
+            // Altium emits AliasList, then DesignItemId, after PartIDLocked (before SymbolReference).
+            if (!string.IsNullOrEmpty(schComp.AliasList))
+                parameters["AliasList"] = schComp.AliasList;
             if (!string.IsNullOrEmpty(schComp.DesignItemId))
                 parameters["DesignItemId"] = schComp.DesignItemId;
             if (!string.IsNullOrEmpty(schComp.SymbolReference))
@@ -588,8 +739,6 @@ public sealed class SchLibWriter
                 parameters["SheetPartFileName"] = schComp.SheetPartFileName;
             if (!string.IsNullOrEmpty(schComp.TargetFileName) && schComp.TargetFileName != "*")
                 parameters["TargetFileName"] = schComp.TargetFileName;
-            if (!string.IsNullOrEmpty(schComp.AliasList))
-                parameters["AliasList"] = schComp.AliasList;
             // A component built in code counts its pins, as Altium does; a loaded one keeps the count it was stored with.
             AddNonZero(parameters, "AllPinCount",
                 !schComp.IsLoaded && schComp.AllPinCount == 0 ? schComp.Pins.Count : schComp.AllPinCount);
@@ -821,7 +970,7 @@ public sealed class SchLibWriter
         AddNonZero(parameters, "Justification", (int)label.Justification);
         AddNonZero(parameters, "Color", label.Color); // Color precedes FontID
         parameters["FontID"] = label.FontId.ToString(CultureInfo.InvariantCulture);
-        parameters["Text"] = label.Text;
+        AddText(parameters, "Text", label.Text);
         AddNonZero(parameters, "AreaColor", label.AreaColor);
         AddBool(parameters, "IsHidden", label.IsHidden);
         AddBool(parameters, "IsMirrored", label.IsMirrored);
@@ -1080,17 +1229,11 @@ public sealed class SchLibWriter
         AddNonZero(parameters, "Color", param.Color);
         parameters["FontID"] = param.FontId.ToString(CultureInfo.InvariantCulture);
         if (!param.IsVisible) parameters["IsHidden"] = "T"; // Altium emits IsHidden right after FontID
-        // Preserve the %UTF8% prefix for round-trip fidelity, and auto-promote any value that
-        // Windows-1252 cannot represent (otherwise the block encoder would replace those chars
-        // with '?'). When UTF-8, the value is encoded so the block emits its UTF-8 byte sequence.
-        // Altium omits the Text key entirely when the value is empty (e.g. a power port's designator).
+        // Altium omits the Text key entirely when the value is empty (e.g. a power port's designator). A value read
+        // with the %UTF8% prefix keeps it.
         if (!string.IsNullOrEmpty(param.Value))
-        {
-            var useUtf8 = param.TextIsUtf8 || RequiresUtf8(param.Value);
-            parameters[useUtf8 ? "%UTF8%Text" : "Text"] =
-                useUtf8 ? AltiumEncoding.EncodeUtf8ParameterValue(param.Value) : param.Value;
-        }
-        parameters["Name"] = param.Name;
+            AddText(parameters, "Text", param.Value, forceUtf8: param.TextIsUtf8);
+        AddText(parameters, "Name", param.Name);
         if (param.IsReadOnly) parameters["ReadOnlyState"] = "1";
         AddNonZero(parameters, "ParamType", param.ParamType);
         AddNonZero(parameters, "Orientation", param.Orientation);
@@ -1967,6 +2110,23 @@ public sealed class SchLibWriter
     private static void AddNonZero(Dictionary<string, string> parameters, string key, int value)
     {
         if (value != 0) parameters[key] = value.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Adds a text value as Altium Designer stores one: plain ASCII as it is; anything else (even a character ANSI
+    /// has, such as µ or °) as UTF-8 under a <c>%UTF8%</c> key, followed by its ANSI form (best fit, '?' where there
+    /// is none) under the plain key after an empty field: <c>|%UTF8%Text=…|||Text=…</c>.
+    /// </summary>
+    internal static void AddText(Dictionary<string, string> parameters, string key, string value, bool forceUtf8 = false)
+    {
+        if (!forceUtf8 && System.Text.Ascii.IsValid(value))
+        {
+            parameters[key] = value;
+            return;
+        }
+
+        parameters["%UTF8%" + key] = AltiumEncoding.EncodeUtf8ParameterValue(value);
+        parameters["||" + key] = value; // the block encoder writes Windows-1252 with Windows' best-fit mapping
     }
 
     /// <summary>

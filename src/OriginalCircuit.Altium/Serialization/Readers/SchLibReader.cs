@@ -6,6 +6,7 @@ using OriginalCircuit.Altium.Primitives;
 using OriginalCircuit.Altium.Serialization.Binary;
 using OriginalCircuit.Altium.Serialization.Compound;
 using OriginalCircuit.Altium.Serialization.Dto.Sch;
+using OriginalCircuit.Altium.Serialization.Writers;
 using System.Buffers;
 using System.Globalization;
 using System.IO.Compression;
@@ -165,9 +166,15 @@ public sealed class SchLibReader
             if (component != null)
             {
                 component.Fonts = library.Fonts;
+                if (library.IsOlderFormat)
+                    HoldAsCurrentFormat(component);
                 library.Add(component);
             }
         }
+
+        ReadAliases(accessor, library);
+        if (library.IsOlderFormat)
+            HoldHeaderAsCurrentFormat(library);
 
         // Read embedded image data from Storage stream
         ReadStorageImageData(accessor, library);
@@ -267,9 +274,13 @@ public sealed class SchLibReader
         var parameters = ReadParameterBlock(reader, out var rawHeader);
         library.HeaderParameters = ParseParametersOrdered(rawHeader);
         library.Fonts = ParseFontTable(parameters);
-        // Libraries saved by older Altium versions have no UniqueID; the library then has none rather than a made-up
-        // one that saving cannot keep.
-        library.UniqueId = parameters.TryGetValue("UNIQUEID", out var libraryUniqueId) ? libraryUniqueId : string.Empty;
+        // Earlier Altium Designer versions wrote every key in upper case (WEIGHT, MINORVERSION=2...); the current
+        // format writes them in mixed case (Weight).
+        library.IsOlderFormat = library.HeaderParameters.Exists(kvp => kvp.Key == "WEIGHT");
+        // Most libraries in the older format have no UniqueID: Altium Designer gives such a library a fresh one when it
+        // opens it. A current-format library without one has none.
+        library.UniqueId = parameters.TryGetValue("UNIQUEID", out var libraryUniqueId) ? libraryUniqueId
+            : library.IsOlderFormat ? AltiumUniqueId.New() : string.Empty;
 
         // Check if there's more data after parameters (binary component list)
         if (reader.HasMore)
@@ -297,6 +308,169 @@ public sealed class SchLibReader
         }
 
         return componentNames;
+    }
+
+    /// <summary>
+    /// Reads the library's component aliases: root storages named after an alias, each holding a <c>Redirection</c>
+    /// stream whose <c>SectionName</c> names the component the alias stands for. They are kept in the order the header
+    /// lists them (<c>AliasCount{i}</c>, <c>Comp{i}Alias{j}</c> after component <c>i</c>), then any it does not list.
+    /// </summary>
+    private void ReadAliases(CompoundFileAccessor accessor, SchLibrary library)
+    {
+        var found = new Dictionary<string, (CompoundStorage Storage, List<KeyValuePair<string, string>> Parameters, string SectionName)>(
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var storage in accessor.RootStorage.EnumerateStorages())
+        {
+            if (!storage.TryGetStream("Redirection", out var stream))
+                continue;
+            using var ms = new MemoryStream(stream.GetData());
+            using var reader = new BinaryFormatReader(ms, leaveOpen: true);
+            try
+            {
+                var parameters = ReadParameterBlock(reader, out var raw);
+                found[storage.Name] = (storage, ParseParametersOrdered(raw),
+                    parameters.TryGetValue("SECTIONNAME", out var sectionName) ? sectionName : string.Empty);
+            }
+            catch (EndOfStreamException)
+            {
+                _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning,
+                    "Unexpected end of stream while reading a component alias", storage.Name + "/Redirection"));
+            }
+        }
+
+        if (found.Count == 0)
+            return;
+
+        var header = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kvp in library.HeaderParameters ?? new List<KeyValuePair<string, string>>())
+            header.TryAdd(kvp.Key, kvp.Value);
+        var aliases = new List<SchLibAlias>();
+        void Take(string name, string componentName)
+        {
+            // Like a component's storage, an alias's storage read from the older format (class id 0) gets a class id of
+            // its own, as Altium Designer gives it when it opens the library.
+            if (found.Remove(name, out var alias))
+                aliases.Add(new SchLibAlias(alias.Storage.Name, componentName, alias.Parameters,
+                    library.IsOlderFormat && alias.Storage.Clsid == Guid.Empty ? Guid.NewGuid() : alias.Storage.Clsid));
+        }
+
+        for (var i = 0; header.TryGetValue($"LIBREF{i}", out var componentName); i++)
+        {
+            if (!header.TryGetValue($"ALIASCOUNT{i}", out var countText)
+                || !int.TryParse(countText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count))
+                continue;
+            for (var j = 0; j < count; j++)
+            {
+                if (header.TryGetValue($"COMP{i}ALIAS{j}", out var name))
+                    Take(name, componentName);
+            }
+        }
+
+        foreach (var name in found.Keys.ToList())
+            Take(name, found[name].SectionName);
+
+        library.Aliases = aliases;
+    }
+
+    /// <summary>
+    /// Holds the header of a library read from the older format as Altium Designer holds it once it has opened the
+    /// library: the header it writes when it saves the library, in the current format. A library without fonts gets
+    /// the default font that header gives it.
+    /// </summary>
+    private static void HoldHeaderAsCurrentFormat(SchLibrary library)
+    {
+        library.HeaderParameters = SchLibWriter.ConvertedFileHeader(library);
+        if (library.Fonts.Count > 0)
+            return;
+
+        var header = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kvp in library.HeaderParameters)
+            header.TryAdd(kvp.Key, kvp.Value);
+        library.Fonts = ParseFontTable(header);
+        foreach (var component in library.Components.Cast<SchComponent>())
+            component.Fonts = library.Fonts;
+    }
+
+    /// <summary>
+    /// Holds a component read from the older format as Altium Designer holds one once it has opened the library, so
+    /// that saving it writes what Altium Designer writes when it saves the library. Its storage, and each of its
+    /// records but the pins, gets an identity when it has none (a fresh class id, a fresh UniqueID). The children of
+    /// the part that was shown when the library was saved (<see cref="SchComponent.CurrentPartId"/>, in the
+    /// component's display mode) are drawn last, each keeping its own parameters (a pin's HiddenNetName...) right
+    /// after it, before the designator and comment. IndexInSheet then numbers the children in that order (-1 for the
+    /// designator and comment; a pin's parameters have none, and a pin, whose record does not hold it, keeps its own),
+    /// and a pin's parameters name their pin's new record.
+    /// </summary>
+    private static void HoldAsCurrentFormat(SchComponent component)
+    {
+        if (component.StorageClsid == Guid.Empty)
+            component.StorageClsid = Guid.NewGuid();
+
+        // Each child with the parameters it owns: a parameter's OwnerIndex is its owner's record index (the
+        // component's record is 0, so child i is record i + 1).
+        var children = component.OrderedChildren;
+        var units = new List<List<object>>();
+        var unitAtRecord = new Dictionary<int, List<object>>();
+        for (var i = 0; i < children.Count; i++)
+        {
+            if (children[i] is SchParameter { OwnerIndex: > 0 } owned
+                && unitAtRecord.TryGetValue(owned.OwnerIndex, out var ownerUnit))
+            {
+                ownerUnit.Add(owned);
+                continue;
+            }
+
+            var unit = new List<object> { children[i] };
+            units.Add(unit);
+            unitAtRecord[i + 1] = unit;
+        }
+
+        static bool IsDesignatorOrComment(object child) =>
+            child is SchParameter { OwnerIndex: <= 0 } p
+            && (string.Equals(p.Name, "Designator", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(p.Name, "Comment", StringComparison.OrdinalIgnoreCase));
+        bool IsShown(object child) =>
+            component.CurrentPartId >= 1
+            && child is ISchComponentChild c
+            && c.OwnerPartId == component.CurrentPartId && c.OwnerPartDisplayMode == component.DisplayMode;
+
+        var ordered = units.Where(u => !IsDesignatorOrComment(u[0]) && !IsShown(u[0]))
+            .Concat(units.Where(u => !IsDesignatorOrComment(u[0]) && IsShown(u[0])))
+            .Concat(units.Where(u => IsDesignatorOrComment(u[0])))
+            .ToList();
+        var order = ordered.SelectMany(u => u).ToList();
+        component.ReorderChildren(order);
+
+        var record = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < order.Count; i++)
+            record[order[i]] = i + 1;
+        var position = 0;
+        foreach (var unit in ordered)
+        {
+            var head = unit[0];
+            if (IsDesignatorOrComment(head))
+            {
+                ((SchParameter)head).IndexInSheet = -1;
+            }
+            else
+            {
+                if (head is ISchComponentChild child and not SchPin)
+                    child.IndexInSheet = position;
+                position++;
+            }
+
+            foreach (var owned in unit.Skip(1).Cast<SchParameter>())
+            {
+                owned.IndexInSheet = 0;
+                owned.OwnerIndex = record[head];
+            }
+        }
+
+        foreach (var child in order)
+        {
+            if (child is ISchComponentChild { UniqueId: null or "" } identified and not SchPin)
+                identified.UniqueId = AltiumUniqueId.New();
+        }
     }
 
     private string GetSectionKeyFromRefName(string refName)
@@ -795,13 +969,20 @@ public sealed class SchLibReader
         return result;
     }
 
+    /// <summary>
+    /// A text value as Altium stored it: a value that is not plain ASCII is stored as UTF-8 under a <c>%UTF8%</c> key
+    /// (followed by its ANSI form under the plain key), and is decoded from it here.
+    /// </summary>
+    internal static string? DecodeText(Dictionary<string, string> parameters, string key, string? value) =>
+        value != null && parameters.ContainsKey("%UTF8%" + key) ? AltiumEncoding.DecodeUtf8ParameterValue(value) : value;
+
     private static void ApplyComponentParameters(SchComponent component, Dictionary<string, string> parameters)
     {
         var paramCollection = ToParameterCollection(parameters);
         var dto = SchComponentDto.FromParameters(paramCollection);
 
         component.Name = dto.LibReference ?? dto.DesignItemId ?? string.Empty;
-        component.Description = dto.ComponentDescription;
+        component.Description = DecodeText(parameters, "ComponentDescription", dto.ComponentDescription);
         component.DesignatorPrefix = dto.DesignatorPrefix;
         // PARTCOUNT in binary includes part 0 (common part); user-facing count is PARTCOUNT - 1
         component.PartCount = Math.Max(0, dto.PartCount - 1);
@@ -1405,7 +1586,7 @@ public sealed class SchLibReader
 
         return new SchLabel(Loaded.FromFile)
         {
-            Text = dto.Text ?? string.Empty,
+            Text = DecodeText(parameters, "Text", dto.Text) ?? string.Empty,
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             FontId = dto.FontId,
             Justification = (TextJustification)dto.Justification,
@@ -1779,7 +1960,7 @@ public sealed class SchLibReader
 
         return new SchParameter(Loaded.FromFile)
         {
-            Name = dto.Name ?? string.Empty,
+            Name = DecodeText(parameters, "Name", dto.Name) ?? string.Empty,
             Value = value,
             TextIsUtf8 = isUtf8,
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),

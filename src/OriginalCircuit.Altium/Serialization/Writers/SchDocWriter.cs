@@ -641,10 +641,7 @@ public sealed class SchDocWriter
             for (var i = 0; i < functions.Count; i++)
             {
                 var key = "PinDefinedFunction" + (i + 1).ToString(CultureInfo.InvariantCulture);
-                var function = functions[i] ?? string.Empty;
-                if (SchLibWriter.RequiresUtf8(function))
-                    parameters["%UTF8%" + key] = AltiumEncoding.EncodeUtf8ParameterValue(function);
-                parameters[key] = function;
+                SchLibWriter.AddText(parameters, key, functions[i] ?? string.Empty);
             }
         }
 

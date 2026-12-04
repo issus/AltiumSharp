@@ -11,7 +11,9 @@ namespace OriginalCircuit.Altium.Tests.RoundTrip;
 /// (read → write) byte-for-byte, EXCEPT the zlib-compressed embedded-blob streams (STEP 3D models,
 /// embedded images, and the pin auxiliary streams). Those differ only because .NET's deflate is not
 /// byte-identical to Altium's madler zlib; their decompressed content is preserved. Any NEW non-zlib
-/// stream difference is a fidelity regression and fails the test.
+/// stream difference is a fidelity regression and fails the test. A schematic library in the older format is
+/// instead saved in the current format, as Altium Designer saves it (compared with Altium Designer's own save of it
+/// where the test data has one), and that save must then round-trip byte-for-byte.
 /// </summary>
 public sealed class ByteFidelityCorpusTests
 {
@@ -55,11 +57,24 @@ public sealed class ByteFidelityCorpusTests
         foreach (var file in files)
         {
             var orig = File.ReadAllBytes(file);
-            if (ext == "SchLib" && McdfTestExtensions.IsOlderUppercaseSchLib(orig))
-                continue;
             byte[] rt;
             try { rt = roundTrip(orig); }
             catch (Exception ex) { failures.Add($"{Path.GetFileName(file)}: EXCEPTION {ex.GetType().Name}: {ex.Message}"); continue; }
+
+            if (ext == "SchLib" && McdfTestExtensions.IsOlderUppercaseSchLib(orig))
+            {
+                // A library in the older format is saved in the current format, as Altium Designer saves it: what we
+                // write must be what Altium Designer wrote when it saved the same file, where it has been asked to;
+                // and in any case it must then round-trip byte for byte like any current-format library.
+                if (OlderFormatFixtures.AltiumResaveOf(file) is { } altium)
+                {
+                    failures.AddRange(AltiumResaveComparison.Differences(File.ReadAllBytes(altium), rt)
+                        .Select(d => $"{Path.GetFileName(file)} (vs Altium's save): {d}"));
+                }
+                orig = rt;
+                try { rt = roundTrip(orig); }
+                catch (Exception ex) { failures.Add($"{Path.GetFileName(file)} (saved): EXCEPTION {ex.GetType().Name}: {ex.Message}"); continue; }
+            }
 
             var o = Collect(orig);
             var r = Collect(rt);

@@ -1116,7 +1116,20 @@ public sealed class BinaryComparisonTests
             var isSch = name.EndsWith(".SchLib", StringComparison.OrdinalIgnoreCase);
             var originalBytes = File.ReadAllBytes(file);
             if (isSch && McdfTestExtensions.IsOlderUppercaseSchLib(originalBytes))
+            {
+                // A library in the older format is saved in the current format, as Altium Designer saves it: compare
+                // with Altium Designer's own save of it (see OlderFormatSchLibTests).
+                if (OlderFormatFixtures.AltiumResaveOf(file) is not { } altium)
+                {
+                    divergences.Add($"{name}::older format, with no copy saved by Altium Designer to compare with");
+                    continue;
+                }
+                using var saved = new MemoryStream();
+                new SchLibWriter().Write(new SchLibReader().Read(new MemoryStream(originalBytes)), saved);
+                divergences.AddRange(AltiumResaveComparison.Differences(File.ReadAllBytes(altium), saved.ToArray())
+                    .Select(d => $"{name}::vs Altium's save::{d}"));
                 continue;
+            }
 
             var originalStreams = new Dictionary<string, byte[]>();
             using (var ocf = RootStorage.Open(new MemoryStream(originalBytes), StorageModeFlags.LeaveOpen))

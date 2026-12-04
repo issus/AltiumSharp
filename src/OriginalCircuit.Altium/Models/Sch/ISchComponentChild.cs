@@ -15,4 +15,10 @@ internal interface ISchComponentChild
 
     /// <summary>The record's position in the drawing order of the component's children.</summary>
     int IndexInSheet { get; set; }
+
+    /// <summary>The display mode (view) of the component the record is drawn in.</summary>
+    int OwnerPartDisplayMode { get; set; }
+
+    /// <summary>The record's identifier (eight uppercase letters); null or empty when it has none.</summary>
+    string? UniqueId { get; set; }
 }

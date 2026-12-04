@@ -599,6 +599,29 @@ public sealed class SchComponent : ISchComponent
         _loadedChildren.Add(child);
     }
 
+    /// <summary>
+    /// Puts the children in a new order: <paramref name="order"/> must hold every child of
+    /// <see cref="OrderedChildren"/> exactly once. The typed collections (<see cref="Pins"/>...) follow the same order.
+    /// </summary>
+    internal void ReorderChildren(IReadOnlyList<object> order)
+    {
+        if (order.Count != OrderedChildren.Count)
+            throw new ArgumentException("The new order must hold every child exactly once.", nameof(order));
+        var position = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < order.Count; i++)
+            position.Add(order[i], i);
+        if (!OrderedChildren.TrueForAll(position.ContainsKey))
+            throw new ArgumentException("The new order must hold every child exactly once.", nameof(order));
+
+        OrderedChildren.Clear();
+        OrderedChildren.AddRange(order);
+        void Sort<T>(List<T> list) where T : class => list.Sort((a, b) => position[a].CompareTo(position[b]));
+        Sort(_pins); Sort(_lines); Sort(_rectangles); Sort(_labels); Sort(_wires); Sort(_polylines);
+        Sort(_polygons); Sort(_arcs); Sort(_beziers); Sort(_ellipses); Sort(_roundedRectangles); Sort(_pies);
+        Sort(_netLabels); Sort(_junctions); Sort(_parameters); Sort(_textFrames); Sort(_images); Sort(_symbols);
+        Sort(_ellipticalArcs); Sort(_powerObjects);
+    }
+
     private void AddChild<T>(T child, List<T> list) where T : class, ISchComponentChild
     {
         ArgumentNullException.ThrowIfNull(child);

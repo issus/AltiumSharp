@@ -23,18 +23,34 @@ public sealed class SchLibrary : ISchLibrary
     internal Dictionary<string, string>? SectionKeys { get; set; }
 
     /// <summary>
+    /// Whether the library was read from the format earlier Altium Designer versions wrote (upper-case keys,
+    /// <c>MINORVERSION=2</c>). Such a library is held as Altium Designer holds it once it has opened it (its header
+    /// in the current format, and its own bookkeeping on every record), so saving it writes the current format, as
+    /// Altium Designer does when it saves such a library.
+    /// </summary>
+    internal bool IsOlderFormat { get; set; }
+
+    /// <summary>
+    /// The component aliases a loaded library holds, in the order its header lists them: each is a root storage
+    /// named after the alias whose <c>Redirection</c> stream names the component it stands for.
+    /// </summary>
+    internal List<SchLibAlias>? Aliases { get; set; }
+
+    /// <summary>
     /// FileHeader parameters as an ordered, authorable key/value list (HEADER, MinorVersion, UniqueID,
     /// the font table, UseMBCS, SheetStyle, etc.) — the canonical representation of the library header.
     /// Emitted verbatim, except that the component listing (CompCount, LibRef, CompDescr, PartCount) and Weight
     /// are brought up to date when components were added, removed or renamed, and fonts added with
     /// <see cref="AddFont"/> are appended to the font table; null (a library built in code) gets the header Altium
-    /// Designer writes for a new library. The font table is also surfaced typed via <see cref="Fonts"/>.
+    /// Designer writes for a new library. A library read from the older format holds the header Altium Designer writes
+    /// when it saves such a library, not the one read. The font table is also surfaced typed via <see cref="Fonts"/>.
     /// </summary>
     public List<KeyValuePair<string, string>>? HeaderParameters { get; set; }
 
     /// <summary>
     /// The library's identifier (its FileHeader <c>UniqueID</c>): eight uppercase letters, fresh for a new library.
-    /// Empty for a library read from a file that has none (saved by an older Altium Designer).
+    /// A library read from a file in the older format without one is given a fresh one, as Altium Designer gives it
+    /// one when it opens such a library; one read from a current-format file without one has none (empty).
     /// </summary>
     public string UniqueId { get; set; } = AltiumUniqueId.New();
 
@@ -146,3 +162,14 @@ public sealed class SchLibrary : ISchLibrary
         return ValueTask.CompletedTask;
     }
 }
+
+/// <summary>
+/// A component alias in a library: another name the component can be placed by, stored as a root storage named
+/// after the alias whose <c>Redirection</c> stream holds the component's name (<c>SectionName</c>).
+/// </summary>
+/// <param name="Name">The alias, which is also the name of its storage.</param>
+/// <param name="ComponentName">The name of the component the alias stands for.</param>
+/// <param name="RedirectionParameters">The Redirection stream's parameters as read, in order.</param>
+/// <param name="Clsid">The class id of the alias's storage.</param>
+internal sealed record SchLibAlias(
+    string Name, string ComponentName, List<KeyValuePair<string, string>> RedirectionParameters, Guid Clsid);

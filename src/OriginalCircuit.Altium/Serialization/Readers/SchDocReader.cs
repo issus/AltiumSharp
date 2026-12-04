@@ -379,7 +379,7 @@ public sealed class SchDocReader
         var component = new SchComponent(Loaded.FromFile)
         {
             Name = dto.LibReference ?? dto.DesignItemId ?? string.Empty,
-            Description = dto.ComponentDescription,
+            Description = SchLibReader.DecodeText(parameters, "ComponentDescription", dto.ComponentDescription),
             PartCount = Math.Max(0, dto.PartCount - 1),
             UniqueId = dto.UniqueId,
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
@@ -458,7 +458,7 @@ public sealed class SchDocReader
             SchRecordType.Pin => CreatePin(parameters, paramCollection),
             SchRecordType.Line => CreateLine(paramCollection),
             SchRecordType.Rectangle => CreateRectangle(paramCollection),
-            SchRecordType.Label => CreateLabel(paramCollection),
+            SchRecordType.Label => CreateLabel(paramCollection, parameters),
             SchRecordType.Wire => CreateWire(parameters, paramCollection),
             SchRecordType.Polyline => CreatePolyline(parameters, paramCollection),
             SchRecordType.Polygon => CreatePolygon(parameters, paramCollection),
@@ -482,8 +482,8 @@ public sealed class SchDocReader
             SchRecordType.Port => CreatePort(paramCollection),
             SchRecordType.SheetSymbol => CreateSheetSymbol(paramCollection),
             SchRecordType.SheetEntry => CreateSheetEntry(paramCollection),
-            SchRecordType.SheetName => CreateSheetSymbolLabel(paramCollection, isFileName: false),
-            SchRecordType.SheetFileName => CreateSheetSymbolLabel(paramCollection, isFileName: true),
+            SchRecordType.SheetName => CreateSheetSymbolLabel(paramCollection, parameters, isFileName: false),
+            SchRecordType.SheetFileName => CreateSheetSymbolLabel(paramCollection, parameters, isFileName: true),
             SchRecordType.Blanket => CreateBlanket(parameters, paramCollection),
             SchRecordType.ParameterSet => CreateParameterSet(paramCollection),
             SchRecordType.ImplementationList => "ImplementationList", // Container marker
@@ -768,12 +768,12 @@ public sealed class SchDocReader
         };
     }
 
-    private static SchLabel CreateLabel(ParameterCollection p)
+    private static SchLabel CreateLabel(ParameterCollection p, Dictionary<string, string> parameters)
     {
         var dto = Dto.Sch.SchLabelDto.FromParameters(p);
         return new SchLabel(Loaded.FromFile)
         {
-            Text = dto.Text ?? string.Empty,
+            Text = SchLibReader.DecodeText(parameters, "Text", dto.Text) ?? string.Empty,
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             FontId = dto.FontId,
             Justification = (TextJustification)dto.Justification,
@@ -1094,7 +1094,7 @@ public sealed class SchDocReader
         if (isUtf8) value = AltiumEncoding.DecodeUtf8ParameterValue(value);
         return new SchParameter(Loaded.FromFile)
         {
-            Name = dto.Name ?? string.Empty,
+            Name = (rawParameters != null ? SchLibReader.DecodeText(rawParameters, "Name", dto.Name) : dto.Name) ?? string.Empty,
             Value = value,
             TextIsUtf8 = isUtf8,
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
@@ -1471,8 +1471,8 @@ public sealed class SchDocReader
         public required bool IsFileName { get; init; }
     }
 
-    private static SheetLabelMarker CreateSheetSymbolLabel(ParameterCollection p, bool isFileName) =>
-        new() { Label = CreateLabel(p), IsFileName = isFileName };
+    private static SheetLabelMarker CreateSheetSymbolLabel(ParameterCollection p, Dictionary<string, string> parameters, bool isFileName) =>
+        new() { Label = CreateLabel(p, parameters), IsFileName = isFileName };
 
     private static SchBlanket CreateBlanket(Dictionary<string, string> parameters, ParameterCollection p)
     {
