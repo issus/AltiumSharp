@@ -389,16 +389,11 @@ public sealed class SchDocReader
             }
             else if (ownerIndex >= 0 && sheetSymbols.TryGetValue(ownerIndex, out var labelOwnerSymbol) && primitive is SheetLabelMarker sheetLabel)
             {
+                // The symbol's sheet and file names are its labels' text.
                 if (sheetLabel.IsFileName)
-                {
                     labelOwnerSymbol.FileNameLabel = sheetLabel.Label;
-                    labelOwnerSymbol.FileName ??= sheetLabel.Label.Text;
-                }
                 else
-                {
                     labelOwnerSymbol.NameLabel = sheetLabel.Label;
-                    labelOwnerSymbol.SheetName ??= sheetLabel.Label.Text;
-                }
             }
             else if (ownerIndex >= 0 && templates.TryGetValue(ownerIndex, out var ownerTemplate))
             {

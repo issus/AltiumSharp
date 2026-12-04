@@ -585,6 +585,9 @@ public sealed partial class SchDocAuthoringTests
         symbol.Color = 255;
         symbol.Entries[0].Name = "CS_N";
         symbol.Entries[0].ArrowKind = 2;
+        // The sheet and file names are what its labels show: renaming the symbol renames them.
+        symbol.SheetName = "DAC_B";
+        symbol.FileName = "DAC_B.SchDoc";
 
         var before = Records(reference, maskIds: false);
         var after = Records(Write(document), maskIds: false);
@@ -592,7 +595,16 @@ public sealed partial class SchDocAuthoringTests
         Assert.Equal(before[172].Replace("|Color=128|", "|Color=255|"), after[172]);
         Assert.Equal(before[173].Replace("|Name=CS|", "|Name=CS_N|").Replace("|ArrowKind=Block & Triangle", "|ArrowKind=Arrow"),
             after[173]);
-        Assert.Equal(2, Enumerable.Range(0, before.Count).Count(i => before[i] != after[i]));
+        var nameAt = before.FindIndex(r => r.Contains($"|UniqueID={symbol.NameLabel!.UniqueId}"));
+        var fileNameAt = before.FindIndex(r => r.Contains($"|UniqueID={symbol.FileNameLabel!.UniqueId}"));
+        Assert.StartsWith("|RECORD=32|", before[nameAt]);
+        Assert.Equal(before[nameAt].Replace("|Text=DAC|", "|Text=DAC_B|"), after[nameAt]);
+        Assert.StartsWith("|RECORD=33|", before[fileNameAt]);
+        Assert.Equal(before[fileNameAt].Replace("|Text=DAC.SchDoc|", "|Text=DAC_B.SchDoc|"), after[fileNameAt]);
+        Assert.Equal(4, Enumerable.Range(0, before.Count).Count(i => before[i] != after[i]));
+
+        var read = Read(Write(document)).SheetSymbols.Cast<SchSheetSymbol>().Single(s => s.UniqueId == "QTLUSBIY");
+        Assert.Equal(("DAC_B", "DAC_B.SchDoc"), (read.SheetName, read.FileName));
     }
 
     [Fact]

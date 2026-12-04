@@ -54,14 +54,38 @@ public sealed class SchSheetSymbol : ISchSheet
     public bool IsMirrored { get; set; }
 
     /// <summary>
-    /// Referenced sheet file name.
+    /// Referenced sheet file name: the text of <see cref="FileNameLabel"/>, which is what Altium stores, when the symbol
+    /// has one. Setting it sets that label's text.
     /// </summary>
-    public string? FileName { get; set; }
+    public string? FileName
+    {
+        get => FileNameLabel?.Text ?? _fileName;
+        set
+        {
+            _fileName = value;
+            if (FileNameLabel != null)
+                FileNameLabel.Text = value ?? string.Empty;
+        }
+    }
+
+    private string? _fileName;
 
     /// <summary>
-    /// Display name of the sheet.
+    /// Display name of the sheet: the text of <see cref="NameLabel"/>, which is what Altium stores, when the symbol has
+    /// one. Setting it sets that label's text.
     /// </summary>
-    public string? SheetName { get; set; }
+    public string? SheetName
+    {
+        get => NameLabel?.Text ?? _sheetName;
+        set
+        {
+            _sheetName = value;
+            if (NameLabel != null)
+                NameLabel.Text = value ?? string.Empty;
+        }
+    }
+
+    private string? _sheetName;
 
     /// <summary>
     /// The positioned label that draws the sheet name (designator). In Altium this is a separate
