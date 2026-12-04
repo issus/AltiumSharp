@@ -8,6 +8,24 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchNoErc : ISchNoConnect
 {
+    /// <summary>
+    /// Creates a No-ERC marker with the properties Altium Designer gives one placed on a sheet: a thin cross turned
+    /// 90 degrees, in the directive colour (red), active and suppressing every violation, with a fresh UniqueID, owned by no
+    /// part (<see cref="OwnerPartId"/> -1).
+    /// </summary>
+    public SchNoErc()
+    {
+        Orientation = 1;
+        Color = 0x0000FF;
+        SuppressAll = true;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a No-ERC marker with no defaults, for a reader to fill in from a file.</summary>
+    internal SchNoErc(Loaded _)
+    {
+    }
+
     /// <inheritdoc />
     public CoordPoint Location { get; set; }
 
@@ -30,24 +48,32 @@ public sealed class SchNoErc : ISchNoConnect
     public bool IsActive { get; set; } = true;
 
     /// <summary>
-    /// Symbol style (0=small cross, 1=large cross).
+    /// The symbol drawn (0=Thin Cross, 1=Thick Cross, 2=Small Cross, 3=Checkbox, 4=Triangle). Altium stores it by
+    /// name.
     /// </summary>
     public int Symbol { get; set; }
 
     /// <summary>
-    /// Area/background color (RGB).
+    /// Area/background color (RGB). Not one Altium Designer stores for a No-ERC marker: kept for one read with it.
     /// </summary>
     public int AreaColor { get; set; }
 
     /// <summary>
-    /// Whether all errors are suppressed at this location.
+    /// Whether every violation is suppressed at this location. When false, only the kinds in
+    /// <see cref="ErrorKindSetToSuppress"/> and the pairs in <see cref="ConnectionPairsToSuppress"/> are.
     /// </summary>
     public bool SuppressAll { get; set; }
 
     /// <summary>
-    /// Set of error kinds to suppress (comma-separated string).
+    /// The violation kinds suppressed when <see cref="SuppressAll"/> is false: Altium's names for them, separated by
+    /// commas.
     /// </summary>
     public string? ErrorKindSetToSuppress { get; set; }
+
+    /// <summary>
+    /// The connection-matrix pairs suppressed when <see cref="SuppressAll"/> is false, in the form Altium stores them.
+    /// </summary>
+    public string? ConnectionPairsToSuppress { get; set; }
 
     /// <summary>
     /// Index of the owning record in the schematic hierarchy.

@@ -214,18 +214,15 @@ loadedSchDoc.AddPrimitive(new SchNetLabel
     Color = 128
 });
 
-// Ports are connection points for hierarchical designs (sheet-to-sheet).
-// IoType: 0=Unspecified, 1=Output, 2=Input, 3=Bidirectional
-// Style controls the graphical shape of the port arrow.
+// Ports are connection points for hierarchical designs (sheet-to-sheet). A new port gets the
+// properties Altium Designer gives one placed on a sheet: 100 mil high, sized to its name, in
+// Altium's port colours. IoType (0=Unspecified, 1=Output, 2=Input, 3=Bidirectional) sets which
+// ends Altium draws as arrows.
 loadedSchDoc.AddPrimitive(new SchPort
 {
     Name = "CLK_IN",
     Location = new CoordPoint(Coord.FromMm(38.1), Coord.FromMm(55.88)),
     IoType = 1,                          // Output
-    Style = 3,                           // Arrow style
-    Width = Coord.FromMm(5.08),
-    Height = Coord.FromMm(0.76),
-    Color = 128
 });
 
 Console.WriteLine($"  After modification: {loadedSchDoc.Wires.Count} wires, " +

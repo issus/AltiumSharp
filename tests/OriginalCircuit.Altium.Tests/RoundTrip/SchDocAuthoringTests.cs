@@ -170,6 +170,8 @@ public sealed partial class SchDocAuthoringTests
         Assert.Equal(-1, new SchBusEntry().OwnerPartId);
         Assert.Equal(-1, new SchNoErc().OwnerPartId);
         Assert.Equal(-1, new SchPort().OwnerPartId);
+        Assert.NotEqual(new SchPort().UniqueId, new SchPort().UniqueId);
+        Assert.NotEqual(new SchNoErc().UniqueId, new SchNoErc().UniqueId);
         Assert.Equal(-1, new SchSheetSymbol().OwnerPartId);
         Assert.Equal(-1, new SchSheetEntry().OwnerPartId);
         Assert.Equal(-1, new SchBlanket().OwnerPartId);
@@ -286,6 +288,89 @@ public sealed partial class SchDocAuthoringTests
     }
 
     [Fact]
+    public void PortsAndNoErcMarkersBuiltInCode_AreWrittenAsAltiumWritesThem()
+    {
+        // As Altium Designer writes them: its re-save of this sheet has the same records, and the port and No-ERC marker
+        // it places itself, left as they are, get the first port's and first marker's. A port is 100 mil high, 500 mil
+        // wide and sized to its name, its name aligned left and shown unless hidden (PortNameIsHidden). A No-ERC marker
+        // is a thin cross turned 90 degrees, in red, suppressing everything unless told what to suppress; its symbol is
+        // stored by name, and whether it is active and suppresses everything are always written.
+        Assert.Equal("Port", new SchPort().Name);
+        var document = new SchDocument();
+        document.AddPrimitive(new SchPort { Name = "DATA", Location = P(1000, 3000) });
+        document.AddPrimitive(new SchPort
+        {
+            Name = "NRESET", Location = P(1000, 2700), IoType = 2, Alignment = 2, AutoSize = false,
+            Width = Coord.FromMils(700), ShowNetName = false,
+        });
+        document.AddPrimitive(new SchPort
+        {
+            Name = "BIDIR", Location = P(1000, 2400), IoType = 3, AutoSize = false, Width = Coord.FromMils(625),
+        });
+        document.AddPrimitive(new SchPort { Name = "VERT", Location = P(2000, 2400), Style = 4, IoType = 1, AutoSize = false });
+        document.AddPrimitive(new SchPort { Name = "µC_EN", Location = P(1000, 2100), IoType = 1 });
+        document.AddPrimitive(new SchNoErc { Location = P(3000, 3000) });
+        document.AddPrimitive(new SchNoErc
+        {
+            Location = P(3000, 2700), Symbol = 1, Orientation = 0, SuppressAll = false, ConnectionPairsToSuppress = "PNP_UNC",
+        });
+        document.AddPrimitive(new SchNoErc
+        {
+            Location = P(3000, 2400), Symbol = 4, SuppressAll = false,
+            ErrorKindSetToSuppress = "Unconnected objects in net,Nets with no driving source",
+        });
+        document.AddPrimitive(new SchNoErc { Location = P(3000, 2100), Symbol = 3, IsActive = false });
+
+        var file = Write(document);
+
+        Assert.Equal(
+            [
+                "|RECORD=18|IndexInSheet=27|OwnerPartId=-1|Alignment=1|Width=50|Location.X=100|Location.Y=300|Color=128" +
+                "|FontID=1|AreaColor=8454143|TextColor=128|Name=DATA|UniqueID=X|Height=10|AutoSize=T",
+                "|RECORD=18|IndexInSheet=28|OwnerPartId=-1|IOType=2|Alignment=2|Width=70|Location.X=100|Location.Y=270" +
+                "|Color=128|FontID=1|AreaColor=8454143|TextColor=128|Name=NRESET|UniqueID=X|Height=10|PortNameIsHidden=T",
+                "|RECORD=18|IndexInSheet=29|OwnerPartId=-1|IOType=3|Alignment=1|Width=62|Width_Frac=50000|Location.X=100" +
+                "|Location.Y=240|Color=128|FontID=1|AreaColor=8454143|TextColor=128|Name=BIDIR|UniqueID=X|Height=10",
+                "|RECORD=18|IndexInSheet=30|OwnerPartId=-1|Style=4|IOType=1|Alignment=1|Width=50|Location.X=200" +
+                "|Location.Y=240|Color=128|FontID=1|AreaColor=8454143|TextColor=128|Name=VERT|UniqueID=X|Height=10",
+                // The name's UTF-8 form, then its Windows-1252 form (both shown here as Latin-1).
+                "|RECORD=18|IndexInSheet=31|OwnerPartId=-1|IOType=1|Alignment=1|Width=50|Location.X=100|Location.Y=210" +
+                "|Color=128|FontID=1|AreaColor=8454143|TextColor=128|%UTF8%Name=ÂµC_EN|||Name=µC_EN" +
+                "|UniqueID=X|Height=10|AutoSize=T",
+                "|RECORD=22|IndexInSheet=32|OwnerPartId=-1|Location.X=300|Location.Y=300|Color=255|Orientation=1" +
+                "|Symbol=Thin Cross|IsActive=T|SuppressAll=T|UniqueID=X",
+                "|RECORD=22|IndexInSheet=33|OwnerPartId=-1|Location.X=300|Location.Y=270|Color=255|Symbol=Thick Cross" +
+                "|IsActive=T|SuppressAll=F|ConnectionPairsToSuppress=PNP_UNC|UniqueID=X",
+                "|RECORD=22|IndexInSheet=34|OwnerPartId=-1|Location.X=300|Location.Y=240|Color=255|Orientation=1" +
+                "|Symbol=Triangle|IsActive=T|SuppressAll=F" +
+                "|ErrorKindSetToSuppress=Unconnected objects in net,Nets with no driving source|UniqueID=X",
+                "|RECORD=22|IndexInSheet=35|OwnerPartId=-1|Location.X=300|Location.Y=210|Color=255|Orientation=1" +
+                "|Symbol=Checkbox|IsActive=F|SuppressAll=T|UniqueID=X",
+            ],
+            Records(file).Skip(29));
+
+        var read = Read(file);
+        var ports = read.Ports;
+        Assert.Equal([true, false, true, true, true], ports.Select(p => p.ShowNetName));
+        Assert.Equal(625, ports[2].Width.ToMils(), 3);
+        Assert.Equal(100, ports[2].Height.ToMils(), 3);
+        Assert.Equal(4, ports[3].Style);
+        Assert.Equal("µC_EN", ports[4].Name);
+        Assert.Equal(document.Ports[0].UniqueId, ports[0].UniqueId);
+        var markers = read.NoErcs;
+        Assert.Equal([0, 1, 4, 3], markers.Select(m => m.Symbol));
+        Assert.Equal([1, 0, 1, 1], markers.Select(m => m.Orientation));
+        Assert.Equal([true, false, false, true], markers.Select(m => m.SuppressAll));
+        Assert.Equal([true, true, true, false], markers.Select(m => m.IsActive));
+        Assert.Equal("PNP_UNC", markers[1].ConnectionPairsToSuppress);
+        Assert.Equal("Unconnected objects in net,Nets with no driving source", markers[2].ErrorKindSetToSuppress);
+
+        // Saved again, and read and saved, it is the same file.
+        Assert.Equal(Records(file, maskIds: false), Records(Write(document), maskIds: false));
+        Assert.Equal(Records(file, maskIds: false), Records(Write(read), maskIds: false));
+    }
+
+    [Fact]
     public void LoadedSheet_SheetSymbolEdits_AreWrittenOverTheirRecords()
     {
         var path = Path.Combine(Path.GetDirectoryName(FixturePath())!, "Overview.SchDoc");
@@ -310,6 +395,62 @@ public sealed partial class SchDocAuthoringTests
         Assert.Equal(before[173].Replace("|Name=CS|", "|Name=CS_N|").Replace("|ArrowKind=Block & Triangle", "|ArrowKind=Arrow"),
             after[173]);
         Assert.Equal(2, Enumerable.Range(0, before.Count).Count(i => before[i] != after[i]));
+    }
+
+    [Fact]
+    public void PortAndSheetEntryNames_NotInAnsi_AreReadBackFromTheirUtf8Form()
+    {
+        // Altium stores a name with characters Windows-1252 lacks twice: as UTF-8 under %UTF8%Name, then as ANSI.
+        var document = new SchDocument();
+        document.AddPrimitive(new SchPort { Name = "Ω_SENSE", HarnessType = "µBUS", Location = P(1000, 1000) });
+        var symbol = new SchSheetSymbol { Location = P(2000, 2000), XSize = Coord.FromMils(500), YSize = Coord.FromMils(300) };
+        symbol.AddEntry(new SchSheetEntry { Name = "Ω_SENSE", HarnessType = "µBUS", DistanceFromTop = Coord.FromMils(100) });
+        document.AddPrimitive(symbol);
+
+        var read = Read(Write(document));
+
+        var port = Assert.Single(read.Ports);
+        Assert.Equal(("Ω_SENSE", "µBUS"), (port.Name, port.HarnessType));
+        var entry = Assert.Single(Assert.Single(read.SheetSymbols).Entries);
+        Assert.Equal(("Ω_SENSE", "µBUS"), (entry.Name, entry.HarnessType));
+    }
+
+    [Fact]
+    public void LoadedSheet_PortAndNoErcEdits_AreWrittenOverTheirRecords()
+    {
+        var directory = Path.GetDirectoryName(FixturePath())!;
+
+        // DAC.SchDoc's ports are read with their names shown: Altium stores only a hidden one (PortNameIsHidden).
+        var dac = File.ReadAllBytes(Path.Combine(directory, "DAC.SchDoc"));
+        var sheet = Read(dac);
+        Assert.All(sheet.Ports, p => Assert.True(p.ShowNetName));
+        var port = sheet.Ports.Single(p => p.UniqueId == "USWWMRNI");
+        port.Name = "CS_N";
+        port.ShowNetName = false;
+        port.IoType = 3;
+
+        var before = Records(dac, maskIds: false);
+        var after = Records(Write(sheet), maskIds: false);
+        Assert.Equal(before[180].Replace("|IOType=2|", "|IOType=3|").Replace("|Name=CS|", "|Name=CS_N|") + "|PortNameIsHidden=T",
+            after[180]);
+        Assert.Equal(1, Enumerable.Range(0, before.Count).Count(i => before[i] != after[i]));
+
+        // Overview.SchDoc's No-ERC markers are read as Altium stores them: thin crosses turned 90 degrees, active and
+        // suppressing everything. What a marker suppresses goes after SuppressAll, as Altium writes it.
+        var overview = File.ReadAllBytes(Path.Combine(directory, "Overview.SchDoc"));
+        sheet = Read(overview);
+        Assert.All(sheet.NoErcs, n => Assert.Equal((0, 1, true, true), (n.Symbol, n.Orientation, n.IsActive, n.SuppressAll)));
+        var marker = sheet.NoErcs.Single(n => n.UniqueId == "ZWQXRJBM");
+        marker.Symbol = 2;
+        marker.SuppressAll = false;
+        marker.ConnectionPairsToSuppress = "PNP_UNC";
+
+        before = Records(overview, maskIds: false);
+        after = Records(Write(sheet), maskIds: false);
+        Assert.Equal(before[362].Replace("|Symbol=Thin Cross|", "|Symbol=Small Cross|")
+                .Replace("|SuppressAll=T|", "|SuppressAll=F|ConnectionPairsToSuppress=PNP_UNC|"),
+            after[362]);
+        Assert.Equal(1, Enumerable.Range(0, before.Count).Count(i => before[i] != after[i]));
     }
 
     [Fact]

@@ -438,6 +438,9 @@ internal static class SchDocRecords
     private static readonly string[] TextStyles = ["Full", "Prefix"];
     private static readonly string[] SheetSymbolTypes = ["Normal", "Device Sheet", "Design Item"];
 
+    // The text Altium Designer stores for a No-ERC marker's symbol (SchDataSerializer.NoERCSymbolStrings).
+    private static readonly string[] NoErcSymbols = ["Thin Cross", "Thick Cross", "Small Cross", "Checkbox", "Triangle"];
+
     /// <summary>A sheet entry's arrow kind as read from its record: Altium's name for it, or a number.</summary>
     internal static int ArrowKind(ParameterCollection p) => Named(p["ARROWKIND"].AsStringOrDefault(), ArrowKinds);
 
@@ -446,6 +449,9 @@ internal static class SchDocRecords
 
     /// <summary>A sheet symbol's type as read from its record: Altium's name for it, or a number.</summary>
     internal static int SheetSymbolType(ParameterCollection p) => Named(p["SYMBOLTYPE"].AsStringOrDefault(), SheetSymbolTypes);
+
+    /// <summary>A No-ERC marker's symbol as read from its record: Altium's name for it, or a number.</summary>
+    internal static int NoErcSymbol(ParameterCollection p) => Named(p["SYMBOL"].AsStringOrDefault(), NoErcSymbols);
 
     private static int Named(string? value, string[] names)
     {
@@ -521,6 +527,66 @@ internal static class SchDocRecords
         return r.Items;
     }
 
+    /// <summary>A port's record (RECORD=18), in the order Altium writes one.</summary>
+    private static List<KeyValuePair<string, string>> Port(SchPort p, int? ownerIndex, int indexInSheet)
+    {
+        var r = new Record("18");
+        r.Placement(ownerIndex, p.IsNotAccessible, indexInSheet, p.OwnerPartId, p.OwnerPartDisplayMode, p.GraphicallyLocked);
+        r.Int("Style", p.Style);
+        r.Int("IOType", p.IoType);
+        r.Int("Alignment", p.Alignment);
+        r.Coord("Width", p.Width);
+        r.Coord("Location.X", p.Location.X);
+        r.Coord("Location.Y", p.Location.Y);
+        r.Int("Color", p.Color);
+        r.Int("FontID", p.FontId);
+        r.Int("AreaColor", p.AreaColor);
+        r.Int("TextColor", p.TextColor);
+        r.Text("Name", p.Name);
+        r.Text("HarnessType", p.HarnessType);
+        r.String("UniqueID", p.UniqueId);
+        r.Coord("Height", p.Height);
+        r.Int("BorderWidth", p.BorderWidth);
+        r.Bool("AutoSize", p.AutoSize);
+        r.Bool("PortNameIsHidden", !p.ShowNetName);
+        // Kept by the model but not by Altium Designer's own records.
+        r.Int("ConnectedEnd", p.ConnectedEnd);
+        r.Text("CrossReference", p.CrossReference);
+        r.Int("HarnessColor", p.HarnessColor);
+        r.Bool("IsCustomStyle", p.IsCustomStyle);
+        r.Bool("Disabled", p.Disabled);
+        r.Bool("Dimmed", p.Dimmed);
+        return r.Items;
+    }
+
+    /// <summary>
+    /// A No-ERC marker's record (RECORD=22), in the order Altium writes one: whether it is active and whether it
+    /// suppresses everything are always written, and what it suppresses only when it does not suppress everything.
+    /// </summary>
+    private static List<KeyValuePair<string, string>> NoErc(SchNoErc n, int? ownerIndex, int indexInSheet)
+    {
+        var r = new Record("22");
+        r.Placement(ownerIndex, n.IsNotAccessible, indexInSheet, n.OwnerPartId, n.OwnerPartDisplayMode, n.GraphicallyLocked);
+        r.Coord("Location.X", n.Location.X);
+        r.Coord("Location.Y", n.Location.Y);
+        r.Int("Color", n.Color);
+        r.Int("Orientation", n.Orientation);
+        r.Add("Symbol", Name(n.Symbol, NoErcSymbols));
+        r.Add("IsActive", n.IsActive ? "T" : "F");
+        r.Add("SuppressAll", n.SuppressAll ? "T" : "F");
+        if (!n.SuppressAll)
+        {
+            r.String("ErrorKindSetToSuppress", n.ErrorKindSetToSuppress);
+            r.String("ConnectionPairsToSuppress", n.ConnectionPairsToSuppress);
+        }
+        r.String("UniqueID", n.UniqueId);
+        // Kept by the model but not by Altium Designer's own records.
+        r.Int("AreaColor", n.AreaColor);
+        r.Bool("Disabled", n.Disabled);
+        r.Bool("Dimmed", n.Dimmed);
+        return r.Items;
+    }
+
     /// <summary>
     /// The label that shows a sheet symbol's name (RECORD=32) or the file name of the sheet it stands for (RECORD=33),
     /// owned by the sheet symbol at <paramref name="ownerIndex"/>, in the order Altium writes one.
@@ -583,10 +649,10 @@ internal static class SchDocRecords
             case SchTextFrame p: return Captured(w => SchLibWriter.WriteTextFrameRecord(w, p, ref index), ownerIndex, indexInSheet);
             case SchImage p: return Captured(w => SchLibWriter.WriteImageRecord(w, p, ref index), ownerIndex, indexInSheet);
             case SchSymbol p: return Captured(w => SchLibWriter.WriteSymbolRecord(w, p, ref index), ownerIndex, indexInSheet);
-            case SchNoErc p: return Captured(w => SchLibWriter.WriteNoErcRecord(w, p, ref index), ownerIndex, indexInSheet);
+            case SchNoErc p: return NoErc(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
             case SchBus p: return Bus(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
             case SchBusEntry p: return BusEntry(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
-            case SchPort p: return Captured(w => SchLibWriter.WritePortRecord(w, p, ref index), ownerIndex, indexInSheet);
+            case SchPort p: return Port(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
             case SchSheetSymbol p: return SheetSymbol(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
             case SchSheetEntry p: return SheetEntry(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
             case SchParameterSet p: return Captured(w => SchLibWriter.WriteParameterSetRecord(w, p, ref index), ownerIndex, indexInSheet);

@@ -529,9 +529,9 @@ public sealed class SchDocReader
             SchRecordType.NoErc => CreateNoErc(paramCollection),
             SchRecordType.BusEntry => CreateBusEntry(paramCollection),
             SchRecordType.Bus => CreateBus(parameters, paramCollection),
-            SchRecordType.Port => CreatePort(paramCollection),
+            SchRecordType.Port => CreatePort(paramCollection, parameters),
             SchRecordType.SheetSymbol => CreateSheetSymbol(paramCollection),
-            SchRecordType.SheetEntry => CreateSheetEntry(paramCollection),
+            SchRecordType.SheetEntry => CreateSheetEntry(paramCollection, parameters),
             SchRecordType.SheetName => CreateSheetSymbolLabel(paramCollection, parameters, isFileName: false),
             SchRecordType.SheetFileName => CreateSheetSymbolLabel(paramCollection, parameters, isFileName: true),
             SchRecordType.Blanket => CreateBlanket(parameters, paramCollection),
@@ -1325,16 +1325,18 @@ public sealed class SchDocReader
     private static SchNoErc CreateNoErc(ParameterCollection p)
     {
         var dto = Dto.Sch.SchNoErcDto.FromParameters(p);
-        return new SchNoErc
+        return new SchNoErc(Loaded.FromFile)
         {
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             Orientation = dto.Orientation,
             Color = dto.Color,
-            IsActive = dto.IsActive,
-            Symbol = dto.Symbol,
+            // Both are true when a record leaves them out, as Altium Designer reads them.
+            IsActive = p["ISACTIVE"].AsStringOrDefault() is null || dto.IsActive,
+            Symbol = SchDocRecords.NoErcSymbol(p),
             AreaColor = dto.AreaColor,
-            SuppressAll = dto.SuppressAll,
-            ErrorKindSetToSuppress = dto.ErrorKindSetToSuppress,
+            SuppressAll = p["SUPPRESSALL"].AsStringOrDefault() is null || dto.SuppressAll,
+            ErrorKindSetToSuppress = p["ERRORKINDSETTOSUPPRESS"].AsStringOrDefault() ?? dto.ErrorKindSetToSuppress,
+            ConnectionPairsToSuppress = p["CONNECTIONPAIRSTOSUPPRESS"].AsStringOrDefault(),
             OwnerIndex = dto.OwnerIndex,
             IsNotAccessible = dto.IsNotAccessible,
             IndexInSheet = dto.IndexInSheet,
@@ -1403,24 +1405,26 @@ public sealed class SchDocReader
         return bus;
     }
 
-    private static SchPort CreatePort(ParameterCollection p)
+    private static SchPort CreatePort(ParameterCollection p, Dictionary<string, string> parameters)
     {
         var dto = Dto.Sch.SchPortDto.FromParameters(p);
-        return new SchPort
+        return new SchPort(Loaded.FromFile)
         {
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
-            Name = dto.Name ?? string.Empty,
+            // A port without a name or a height is read as Altium Designer reads one: named "Port", 100 mil high.
+            Name = SchLibReader.DecodeText(parameters, "Name", dto.Name) ?? "Port",
             IoType = dto.IoType,
             Style = dto.Style,
             Alignment = dto.Alignment,
-            Width = CoordFromDxp(dto.Width),
-            Height = CoordFromDxp(dto.Height),
+            Width = CoordFromDxp(dto.Width, p["WIDTH_FRAC"].AsIntOrDefault()),
+            Height = CoordFromDxp(dto.Height, p["HEIGHT_FRAC"].AsIntOrDefault()) is { } height && height > Coord.Zero
+                ? height : Coord.FromMils(100),
             BorderWidth = dto.BorderWidth,
             AutoSize = dto.AutoSize,
             ConnectedEnd = dto.ConnectedEnd,
-            CrossReference = dto.CrossReference,
-            ShowNetName = dto.ShowNetName,
-            HarnessType = dto.HarnessType,
+            CrossReference = SchLibReader.DecodeText(parameters, "CrossReference", dto.CrossReference),
+            ShowNetName = !p["PORTNAMEISHIDDEN"].AsBool(),
+            HarnessType = SchLibReader.DecodeText(parameters, "HarnessType", dto.HarnessType),
             HarnessColor = dto.HarnessColor,
             IsCustomStyle = dto.IsCustomStyle,
             FontId = dto.FontId,
@@ -1475,7 +1479,7 @@ public sealed class SchDocReader
         };
     }
 
-    private static SchSheetEntry CreateSheetEntry(ParameterCollection p)
+    private static SchSheetEntry CreateSheetEntry(ParameterCollection p, Dictionary<string, string> parameters)
     {
         var dto = Dto.Sch.SchSheetEntryDto.FromParameters(p);
         return new SchSheetEntry(Loaded.FromFile)
@@ -1484,11 +1488,11 @@ public sealed class SchDocReader
             // DistanceFromTop is stored in 100-mil steps (1 = 100 mils, = 10 DXP), NOT DXP — using DXP
             // here clustered every entry against the top edge. The _Frac1 remainder is raw coord units.
             DistanceFromTop = CoordFromDxp(dto.DistanceFromTop * 10, dto.DistanceFromTopFrac1),
-            Name = dto.Name ?? string.Empty,
+            Name = SchLibReader.DecodeText(parameters, "Name", dto.Name) ?? string.Empty,
             IoType = dto.IoType,
             Style = dto.Style,
             ArrowKind = SchDocRecords.ArrowKind(p),
-            HarnessType = dto.HarnessType,
+            HarnessType = SchLibReader.DecodeText(parameters, "HarnessType", dto.HarnessType),
             HarnessColor = dto.HarnessColor,
             FontId = p["TEXTFONTID"].AsIntOrDefault(dto.FontId),
             Color = dto.Color,
