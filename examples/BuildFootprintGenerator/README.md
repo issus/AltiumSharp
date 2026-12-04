@@ -60,7 +60,7 @@ The library is saved and read back to confirm the round-trip.
 
 ## Notes
 
-- Silkscreen is drawn on layer 21 (Top Overlay). The geometry here is illustrative —
+- Silkscreen is drawn on layer 33 (Top Overlay). The geometry here is illustrative —
   match a real datasheet's pad dimensions for production footprints.
 
 See the [guides index](../../guides/README.md) for the full set of examples.

@@ -234,9 +234,9 @@ static void CreateTestFiles(string dir)
             .Size(Coord.FromMm(0.6), Coord.FromMm(0.8))
             .HoleSize(Coord.FromMm(0)).WithDesignator("2").Layer(1))
         .AddTrack(t => t.From(Coord.FromMm(-0.75), Coord.FromMm(-0.5))
-            .To(Coord.FromMm(0.75), Coord.FromMm(-0.5)).Width(Coord.FromMm(0.12)).Layer(21))
+            .To(Coord.FromMm(0.75), Coord.FromMm(-0.5)).Width(Coord.FromMm(0.12)).Layer(33))
         .AddArc(a => a.At(Coord.FromMm(-0.75), Coord.FromMm(0))
-            .Radius(Coord.FromMm(0.12)).Angles(0, 360).Width(Coord.FromMm(0.08)).Layer(21))
+            .Radius(Coord.FromMm(0.12)).Angles(0, 360).Width(Coord.FromMm(0.08)).Layer(33))
         .Build();
     pcbLib.Add(comp);
     using (var fs = File.Create(Path.Combine(dir, "Test.PcbLib")))

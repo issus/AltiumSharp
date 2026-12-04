@@ -51,6 +51,10 @@ Console.WriteLine($"Output directory: {outputDir}");
 // ║  A PcbLib contains one or more "footprints" - the physical copper       ║
 // ║  patterns on a PCB that components are soldered onto. Each footprint    ║
 // ║  is a PcbComponent containing pads, tracks (lines), arcs, and text.    ║
+// ║                                                                         ║
+// ║  A library built in code is written the way Altium Designer writes a    ║
+// ║  library it creates (header, default properties, identity tables), so   ║
+// ║  it opens in Altium just like one made there - no template file needed. ║
 // ╚═══════════════════════════════════════════════════════════════════════════╝
 
 Console.WriteLine("\n=== Creating PcbLib ===");
@@ -64,7 +68,7 @@ var pcbLib = new PcbLibrary();
 //
 // This creates an 0402-size SMD resistor footprint with:
 //   - Two surface-mount pads (no hole, Layer 1 = Top Layer)
-//   - A silkscreen courtyard outline (four tracks on Layer 21 = Top Overlay)
+//   - A silkscreen courtyard outline (four tracks on Layer 33 = Top Overlay)
 //   - A designator text label (".Designator" is a special token that Altium
 //     replaces with the actual reference designator like "R1", "R2", etc.)
 
@@ -90,34 +94,34 @@ var resistorFp = PcbComponent.Create("R0402")
         .Layer(1))
 
     // Silkscreen courtyard: four tracks forming a rectangle on the overlay layer.
-    // Layer 21 = Top Overlay (silkscreen). Width = line thickness.
+    // Layer 33 = Top Overlay (silkscreen). Width = line thickness.
     .AddTrack(track => track
         .From(Coord.FromMm(-0.75), Coord.FromMm(-0.5))
         .To(Coord.FromMm(0.75), Coord.FromMm(-0.5))
         .Width(Coord.FromMm(0.12))
-        .Layer(21))                                     // 21 = Top Overlay
+        .Layer(33))                                     // 33 = Top Overlay
     .AddTrack(track => track
         .From(Coord.FromMm(0.75), Coord.FromMm(-0.5))
         .To(Coord.FromMm(0.75), Coord.FromMm(0.5))
         .Width(Coord.FromMm(0.12))
-        .Layer(21))
+        .Layer(33))
     .AddTrack(track => track
         .From(Coord.FromMm(0.75), Coord.FromMm(0.5))
         .To(Coord.FromMm(-0.75), Coord.FromMm(0.5))
         .Width(Coord.FromMm(0.12))
-        .Layer(21))
+        .Layer(33))
     .AddTrack(track => track
         .From(Coord.FromMm(-0.75), Coord.FromMm(0.5))
         .To(Coord.FromMm(-0.75), Coord.FromMm(-0.5))
         .Width(Coord.FromMm(0.12))
-        .Layer(21))
+        .Layer(33))
 
     // ".Designator" is a special string: Altium shows the component's reference
     // designator (e.g. "R1") in its place on the PCB.
     .AddText(".Designator", text => text
         .At(Coord.FromMm(0), Coord.FromMm(1.0))
         .Height(Coord.FromMm(0.8))
-        .Layer(21))
+        .Layer(33))
 
     .Build();
 
@@ -182,6 +186,9 @@ foreach (var comp in pcbLib.Components)
 // ║                                                                         ║
 // ║  Schematic coordinates use the same Coord system but values are         ║
 // ║  typically on a 2.54mm (100-mil) grid, the standard schematic grid.    ║
+// ║                                                                         ║
+// ║  As with the PcbLib, a library built in code is written the way Altium  ║
+// ║  Designer writes a library it creates.                                  ║
 // ╚═══════════════════════════════════════════════════════════════════════════╝
 
 Console.WriteLine("\n=== Creating SchLib ===");
@@ -436,8 +443,8 @@ Console.WriteLine($"  Power objects: {schDoc.PowerObjects.Count}");
 // ║                                                                         ║
 // ║  Common layer IDs:                                                      ║
 // ║    1  = Top Copper       32 = Bottom Copper                             ║
-// ║    21 = Top Overlay       22 = Bottom Overlay (silkscreen)              ║
-// ║    29 = Top Solder Mask   30 = Bottom Solder Mask                       ║
+// ║    33 = Top Overlay       34 = Bottom Overlay (silkscreen)              ║
+// ║    37 = Top Solder Mask   38 = Bottom Solder Mask                       ║
 // ║    74 = Multi-layer (through-hole pads/vias, all copper layers)         ║
 // ╚═══════════════════════════════════════════════════════════════════════════╝
 
@@ -513,7 +520,7 @@ pcbDoc.AddArc(new PcbArc
     StartAngle = 0,
     EndAngle = 360,                      // Full circle
     Width = Coord.FromMm(0.12),          // Line thickness
-    Layer = 21                           // Top Overlay (silkscreen)
+    Layer = 33                           // Top Overlay (silkscreen)
 });
 
 // Polygons define copper pour regions (e.g., ground planes). Vertices define

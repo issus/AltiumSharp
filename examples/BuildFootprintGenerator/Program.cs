@@ -115,10 +115,10 @@ static void Courtyard(ComponentBuilder fp, double half)
     var w = Coord.FromMm(0.12);
     var h = Coord.FromMm(half);
     var l = Coord.FromMm(-half);
-    fp.AddTrack(t => t.From(l, l).To(h, l).Width(w).Layer(21));
-    fp.AddTrack(t => t.From(h, l).To(h, h).Width(w).Layer(21));
-    fp.AddTrack(t => t.From(h, h).To(l, h).Width(w).Layer(21));
-    fp.AddTrack(t => t.From(l, h).To(l, l).Width(w).Layer(21));
-    fp.AddArc(a => a.At(l, h).Radius(Coord.FromMm(0.15)).Angles(0, 360).Width(w).Layer(21));     // pin-1 dot
-    fp.AddText(".Designator", t => t.At(l, Coord.FromMm(half + 0.4)).Height(Coord.FromMm(0.8)).Layer(21));
+    fp.AddTrack(t => t.From(l, l).To(h, l).Width(w).Layer(33));
+    fp.AddTrack(t => t.From(h, l).To(h, h).Width(w).Layer(33));
+    fp.AddTrack(t => t.From(h, h).To(l, h).Width(w).Layer(33));
+    fp.AddTrack(t => t.From(l, h).To(l, l).Width(w).Layer(33));
+    fp.AddArc(a => a.At(l, h).Radius(Coord.FromMm(0.15)).Angles(0, 360).Width(w).Layer(33));     // pin-1 dot
+    fp.AddText(".Designator", t => t.At(l, Coord.FromMm(half + 0.4)).Height(Coord.FromMm(0.8)).Layer(33));
 }
