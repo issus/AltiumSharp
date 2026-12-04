@@ -558,7 +558,8 @@ public sealed class SchDocWriter
         {
             ["RECORD"] = "2",
             ["OWNERINDEX"] = ownerIndex.ToString(CultureInfo.InvariantCulture),
-            ["OWNERPARTID"] = pin.OwnerPartId != 0 ? pin.OwnerPartId.ToString(CultureInfo.InvariantCulture) : "1",
+            // Part 0 holds pins shared by every part; a pin not yet in a component (-1) goes in part 1.
+            ["OWNERPARTID"] = (pin.OwnerPartId < 0 ? 1 : pin.OwnerPartId).ToString(CultureInfo.InvariantCulture),
             ["OWNERPARTDISPLAYMODE"] = pin.OwnerPartDisplayMode.ToString(CultureInfo.InvariantCulture),
             ["NAME"] = pin.Name ?? string.Empty,
             ["DESIGNATOR"] = pin.Designator ?? string.Empty,

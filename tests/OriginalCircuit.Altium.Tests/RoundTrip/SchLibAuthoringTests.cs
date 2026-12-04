@@ -327,4 +327,75 @@ public sealed partial class SchLibAuthoringTests
         Assert.Equal(["FIRST", "SECOND"], reread.Components.Select(c => c.Name));
         Assert.Empty(((SchComponent)reread.Components[0]).Lines);
     }
+
+    // The part and display mode of each binary pin record of a component: a pin record stores its part as an
+    // Int16 at offset 5 and its display mode as the byte at offset 7.
+    private static List<(int Part, int Mode)> PinParts(byte[] file, string storage)
+    {
+        using var root = RootStorage.Open(new MemoryStream(file));
+        var data = root.OpenStorage(storage).ReadStreamData("Data");
+        var pins = new List<(int, int)>();
+        for (var pos = 0; pos + 4 <= data.Length;)
+        {
+            var header = BitConverter.ToInt32(data, pos);
+            var length = header & 0xFFFFFF;
+            if ((header >> 24) != 0)
+                pins.Add((BitConverter.ToInt16(data, pos + 4 + 5), data[pos + 4 + 7]));
+            pos += 4 + length;
+        }
+        return pins;
+    }
+
+    [Fact]
+    public void PinsAndGraphics_InPartZeroAndAlternateViews_AreWrittenAsAltiumWritesThem()
+    {
+        // As Altium Designer writes a 3-part component with an alternate view: a pin keeps its part (part 0 = shared
+        // by every part) and its view, and a graphic in part 0 is written without an OwnerPartId.
+        var component = new SchComponent { Name = "ALTMODE", PartCount = 3, DisplayModeCount = 2 };
+        component.AddPin(new SchPin { Designator = "1", Name = "1", OwnerPartId = 1 });
+        component.AddPin(new SchPin { Designator = "1", Name = "1", OwnerPartId = 1, OwnerPartDisplayMode = 1, Location = P(0, 100) });
+        component.AddPin(new SchPin { Designator = "2", Name = "2", OwnerPartId = 2 });
+        component.AddPin(new SchPin { Designator = "8", Name = "8", OwnerPartId = 0, Location = P(0, 200) });
+        component.AddRectangle(new SchRectangle { OwnerPartId = 0, Corner2 = P(100, 100) });
+        var library = new SchLibrary();
+        library.Add(component);
+
+        var file = Write(library);
+
+        Assert.StartsWith("|RECORD=1|LibReference=ALTMODE|PartCount=4|DisplayModeCount=2|", Records(file, "ALTMODE")[0],
+            StringComparison.Ordinal);
+        Assert.Equal([(1, 0), (1, 1), (2, 0), (0, 0)], PinParts(file, "ALTMODE"));
+        Assert.StartsWith("|RECORD=14|IsNotAccesible=T|IndexInSheet=4|Corner.X=10|", Records(file, "ALTMODE")[5],
+            StringComparison.Ordinal);
+
+        var read = (SchComponent)Read(file).Components.Single();
+        Assert.Equal([(1, 0), (1, 1), (2, 0), (0, 0)],
+            read.Pins.Cast<SchPin>().Select(p => (p.OwnerPartId, p.OwnerPartDisplayMode)));
+        Assert.Equal(0, ((SchRectangle)read.Rectangles.Single()).OwnerPartId);
+        Assert.Equal(2, read.DisplayModeCount);
+        // Read and saved again, the component's records are unchanged.
+        static byte[] Data(byte[] f)
+        {
+            using var root = RootStorage.Open(new MemoryStream(f));
+            return root.OpenStorage("ALTMODE").ReadStreamData("Data");
+        }
+        Assert.Equal(Data(file), Data(Write(Read(file))));
+    }
+
+    [Fact]
+    public void ChildAddedWithoutAPart_GoesInPartOne_ButPartZeroIsKept()
+    {
+        var component = new SchComponent { Name = "PARTS", PartCount = 2 };
+        var unplaced = new SchPin();
+        var shared = new SchPin { OwnerPartId = 0 };
+        var wire = new SchWire();
+        component.AddPin(unplaced);
+        component.AddPin(shared);
+        component.AddWire(wire);
+
+        Assert.Equal(1, unplaced.OwnerPartId);
+        Assert.Equal(0, shared.OwnerPartId);
+        // A wire starts at part 0 rather than -1, so 0 still means "no part yet" for it.
+        Assert.Equal(1, wire.OwnerPartId);
+    }
 }

@@ -619,16 +619,26 @@ public sealed class SchComponent : ISchComponent
     /// <summary>
     /// Places a child the way Altium's library editor does when it is drawn into a component: a pin or graphic
     /// belongs to a part (part 1 unless it already names one) and cannot be selected apart from the component; a
-    /// parameter belongs to the whole component and is left as it is.
+    /// parameter belongs to the whole component and is left as it is. Part 0 is Altium's "part zero", whose pins
+    /// and graphics are drawn in every part of a multi-part component, so a child already in part 0 stays there.
     /// </summary>
     private static void Place(ISchComponentChild child)
     {
         if (child is SchParameter)
             return;
-        if (child.OwnerPartId <= 0)
+        if (IsInNoPart(child))
             child.OwnerPartId = 1;
         child.IsNotAccessible = true;
     }
+
+    /// <summary>
+    /// Whether a child has not been given a part yet: -1, which new pins and graphics start with. Sheet objects
+    /// (wires, junctions, net labels, power ports, images, symbols) start at 0 instead, so for them 0 means no
+    /// part too; set their <c>OwnerPartId</c> to 0 after adding one to put it in part zero.
+    /// </summary>
+    private static bool IsInNoPart(ISchComponentChild child) =>
+        child.OwnerPartId < 0
+        || child.OwnerPartId == 0 && child is SchWire or SchJunction or SchNetLabel or SchPowerObject or SchImage or SchSymbol;
 
     /// <summary>
     /// Adds a pin to the component.

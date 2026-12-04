@@ -257,12 +257,14 @@ public sealed class SchPin : ISchPin, ISchComponentChild
     public int IndexInSheet { get; set; }
 
     /// <summary>
-    /// Part ID of the owning component (for multi-part components).
+    /// The part of a multi-part component this pin belongs to, counted from 1. Part 0 ("part zero") holds pins
+    /// shared by every part, such as power pins; -1 means the pin is not in a component yet.
     /// </summary>
     public int OwnerPartId { get; set; }
 
     /// <summary>
-    /// Display mode of the owning part.
+    /// The component display mode (view) this pin is drawn in: 0 for the normal view, 1 and up for the alternate
+    /// views of a component whose <see cref="SchComponent.DisplayModeCount"/> is above 1.
     /// </summary>
     public int OwnerPartDisplayMode { get; set; }
 

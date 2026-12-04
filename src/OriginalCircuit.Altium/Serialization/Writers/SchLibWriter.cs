@@ -656,10 +656,10 @@ public sealed class SchLibWriter
         {
             w.Write(2); // Pin record type (Int32)
             w.Write((byte)0); // Unknown
-            // OwnerPartId: which part of a multi-part component this pin belongs to.
-            // Parts are 1-based; default to part 1 when unset (a from-scratch single-part pin).
-            w.Write((short)(pin.OwnerPartId > 0 ? pin.OwnerPartId : 1));
-            w.Write((byte)0); // OwnerPartDisplayMode
+            // OwnerPartId: which part of a multi-part component this pin belongs to. Parts are 1-based; part 0
+            // holds pins shared by every part. A pin not yet placed in a component (-1) goes in part 1.
+            w.Write((short)(pin.OwnerPartId < 0 ? 1 : pin.OwnerPartId));
+            w.Write((byte)pin.OwnerPartDisplayMode); // which of the component's display modes (views) it is drawn in
             w.Write((byte)pin.SymbolInnerEdge);
             w.Write((byte)pin.SymbolOuterEdge);
             w.Write((byte)pin.SymbolInside);
