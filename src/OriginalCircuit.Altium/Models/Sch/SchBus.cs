@@ -8,6 +8,22 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchBus : ISchBus
 {
+    /// <summary>
+    /// Creates a bus with the properties Altium Designer gives one placed on a sheet: a small (<see cref="LineWidth"/>
+    /// 1) navy line with a fresh UniqueID, owned by no part (<see cref="OwnerPartId"/> -1).
+    /// </summary>
+    public SchBus()
+    {
+        LineWidth = 1;
+        Color = 0x800000;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a bus with no defaults, for a reader to fill in from a file.</summary>
+    internal SchBus(Loaded _)
+    {
+    }
+
     private readonly List<CoordPoint> _vertices = new();
 
     /// <inheritdoc />

@@ -7,6 +7,20 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchJunction : ISchJunction, ISchComponentChild
 {
+    /// <summary>
+    /// Creates a junction with the colour Altium Designer gives one on a sheet (dark red), owned by no part
+    /// (<see cref="OwnerPartId"/> -1). Altium gives a junction no UniqueID.
+    /// </summary>
+    public SchJunction()
+    {
+        Color = 128;
+    }
+
+    /// <summary>Creates a junction with no defaults, for a reader to fill in from a file.</summary>
+    internal SchJunction(Loaded _)
+    {
+    }
+
     /// <inheritdoc />
     public CoordPoint Location { get; set; }
 

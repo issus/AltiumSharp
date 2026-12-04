@@ -8,6 +8,25 @@ namespace OriginalCircuit.Altium.Models.Sch;
 public sealed class SchSheetEntry : ISchSheetPin
 {
     /// <summary>
+    /// Creates a sheet entry with the properties Altium Designer gives one placed on a sheet symbol: dark red, filled
+    /// light yellow, its name in the document's first font, with a fresh UniqueID, owned by no part
+    /// (<see cref="OwnerPartId"/> -1).
+    /// </summary>
+    public SchSheetEntry()
+    {
+        Color = 128;
+        AreaColor = 0x80FFFF;
+        TextColor = 128;
+        FontId = 1;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a sheet entry with no defaults, for a reader to fill in from a file.</summary>
+    internal SchSheetEntry(Loaded _)
+    {
+    }
+
+    /// <summary>
     /// Which side of the sheet symbol this entry is on (0=Left, 1=Right, 2=Top, 3=Bottom).
     /// </summary>
     public int Side { get; set; }
@@ -31,7 +50,7 @@ public sealed class SchSheetEntry : ISchSheetPin
     public int Style { get; set; }
 
     /// <summary>
-    /// Arrow display kind.
+    /// Arrow display kind: 0 = Block &amp; Triangle (Altium's default), 1 = Triangle, 2 = Arrow, 3 = Arrow Tail.
     /// </summary>
     public int ArrowKind { get; set; }
 
@@ -46,7 +65,7 @@ public sealed class SchSheetEntry : ISchSheetPin
     public int HarnessColor { get; set; }
 
     /// <summary>
-    /// Font ID reference.
+    /// Font ID of the entry's name (stored as <c>TextFontID</c>).
     /// </summary>
     public int FontId { get; set; }
 
@@ -66,7 +85,7 @@ public sealed class SchSheetEntry : ISchSheetPin
     public int TextColor { get; set; }
 
     /// <summary>
-    /// Text style index.
+    /// How the entry's name is shown: 0 = Full (Altium's default), 1 = Prefix.
     /// </summary>
     public int TextStyle { get; set; }
 

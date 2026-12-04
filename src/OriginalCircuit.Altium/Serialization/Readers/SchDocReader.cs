@@ -844,7 +844,7 @@ public sealed class SchDocReader
     private static SchWire CreateWire(Dictionary<string, string> parameters, ParameterCollection p)
     {
         var dto = Dto.Sch.SchWireDto.FromParameters(p);
-        var wire = SchWire.Create()
+        var wire = SchWire.CreateLoaded()
             .LineWidth(dto.LineWidth)
             .Color(dto.Color)
             .Style((SchLineStyle)dto.LineStyle);
@@ -1091,7 +1091,7 @@ public sealed class SchDocReader
     private static SchNetLabel CreateNetLabel(ParameterCollection p)
     {
         var dto = Dto.Sch.SchNetLabelDto.FromParameters(p);
-        return new SchNetLabel
+        return new SchNetLabel(Loaded.FromFile)
         {
             Text = dto.Text ?? string.Empty,
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
@@ -1116,7 +1116,7 @@ public sealed class SchDocReader
     private static SchJunction CreateJunction(ParameterCollection p)
     {
         var dto = Dto.Sch.SchJunctionDto.FromParameters(p);
-        return new SchJunction
+        return new SchJunction(Loaded.FromFile)
         {
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             Color = dto.Color,
@@ -1296,7 +1296,7 @@ public sealed class SchDocReader
     private static SchPowerObject CreatePowerObject(ParameterCollection p)
     {
         var dto = Dto.Sch.SchPowerObjectDto.FromParameters(p);
-        return new SchPowerObject
+        return new SchPowerObject(Loaded.FromFile)
         {
             Text = dto.Text ?? string.Empty,
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
@@ -1350,7 +1350,7 @@ public sealed class SchDocReader
     private static SchBusEntry CreateBusEntry(ParameterCollection p)
     {
         var dto = Dto.Sch.SchBusEntryDto.FromParameters(p);
-        return new SchBusEntry
+        return new SchBusEntry(Loaded.FromFile)
         {
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             Corner = new CoordPoint(CoordFromDxp(dto.CornerX, dto.CornerXFrac), CoordFromDxp(dto.CornerY, dto.CornerYFrac)),
@@ -1371,7 +1371,7 @@ public sealed class SchDocReader
     private static SchBus CreateBus(Dictionary<string, string> parameters, ParameterCollection p)
     {
         var dto = Dto.Sch.SchBusDto.FromParameters(p);
-        var bus = new SchBus
+        var bus = new SchBus(Loaded.FromFile)
         {
             LineWidth = dto.LineWidth,
             LineStyle = dto.LineStyle,
@@ -1442,7 +1442,7 @@ public sealed class SchDocReader
     private static SchSheetSymbol CreateSheetSymbol(ParameterCollection p)
     {
         var dto = Dto.Sch.SchSheetSymbolDto.FromParameters(p);
-        return new SchSheetSymbol
+        return new SchSheetSymbol(Loaded.FromFile)
         {
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             XSize = CoordFromDxp(dto.XSize),
@@ -1455,13 +1455,13 @@ public sealed class SchDocReader
             AreaColor = dto.AreaColor,
             IsSolid = dto.IsSolid,
             ShowHiddenFields = dto.ShowHiddenFields,
-            SymbolType = dto.SymbolType,
+            SymbolType = SchDocRecords.SheetSymbolType(p),
             DesignItemId = dto.DesignItemId,
             ItemGuid = dto.ItemGuid,
             LibIdentifierKind = dto.LibIdentifierKind,
             LibraryIdentifier = dto.LibraryIdentifier,
             RevisionGuid = dto.RevisionGuid,
-            SourceLibraryName = dto.SourceLibraryName,
+            SourceLibraryName = dto.SourceLibraryName ?? p["SOURCELIBRARYNAME"].AsStringOrDefault(),
             VaultGuid = dto.VaultGuid,
             OwnerIndex = dto.OwnerIndex,
             IsNotAccessible = dto.IsNotAccessible,
@@ -1478,7 +1478,7 @@ public sealed class SchDocReader
     private static SchSheetEntry CreateSheetEntry(ParameterCollection p)
     {
         var dto = Dto.Sch.SchSheetEntryDto.FromParameters(p);
-        return new SchSheetEntry
+        return new SchSheetEntry(Loaded.FromFile)
         {
             Side = dto.Side,
             // DistanceFromTop is stored in 100-mil steps (1 = 100 mils, = 10 DXP), NOT DXP — using DXP
@@ -1487,14 +1487,14 @@ public sealed class SchDocReader
             Name = dto.Name ?? string.Empty,
             IoType = dto.IoType,
             Style = dto.Style,
-            ArrowKind = dto.ArrowKind,
+            ArrowKind = SchDocRecords.ArrowKind(p),
             HarnessType = dto.HarnessType,
             HarnessColor = dto.HarnessColor,
-            FontId = dto.FontId,
+            FontId = p["TEXTFONTID"].AsIntOrDefault(dto.FontId),
             Color = dto.Color,
             AreaColor = dto.AreaColor,
             TextColor = dto.TextColor,
-            TextStyle = dto.TextStyle,
+            TextStyle = SchDocRecords.TextStyle(p),
             OwnerIndex = dto.OwnerIndex,
             IsNotAccessible = dto.IsNotAccessible,
             IndexInSheet = dto.IndexInSheet,

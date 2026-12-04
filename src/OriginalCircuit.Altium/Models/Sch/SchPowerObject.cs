@@ -7,6 +7,21 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchPowerObject : ISchPowerObject, ISchComponentChild
 {
+    /// <summary>
+    /// Creates a power port with the properties Altium Designer gives one placed on a sheet: its net name shown in dark
+    /// red in the document's first font, with a fresh UniqueID, owned by no part (<see cref="OwnerPartId"/> -1).
+    /// </summary>
+    public SchPowerObject()
+    {
+        Color = 128;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a power port with no defaults, for a reader to fill in from a file.</summary>
+    internal SchPowerObject(Loaded _)
+    {
+    }
+
     /// <inheritdoc />
     public CoordPoint Location { get; set; }
 

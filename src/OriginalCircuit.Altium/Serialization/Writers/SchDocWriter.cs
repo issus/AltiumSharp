@@ -240,15 +240,18 @@ public sealed class SchDocWriter
         {
             WriteSheetRecord();
 
-            // The objects on the sheet: those read from the file in the order they were read, then those added.
-            var units = new List<(int Order, int Sequence, object Model)>();
+            // The objects on the sheet: those read from the file in the order they were read, then those added, before
+            // the junctions Altium Designer placed itself if the file ends with them (it writes those after every other
+            // object). Read records sort at twice their index, so an added object can go just before one.
+            var units = new List<(long Order, int Sequence, object Model)>();
             var sequence = 0;
             var placed = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            var added = AutoJunctionsFrom() is { } junctions ? 2L * junctions - 1 : long.MaxValue;
             if (!IsLoaded)
             {
                 foreach (var parameter in StandardParameters())
                 {
-                    units.Add((int.MaxValue, sequence++, parameter));
+                    units.Add((long.MaxValue, sequence++, parameter));
                     placed.Add(parameter);
                 }
             }
@@ -256,14 +259,15 @@ public sealed class SchDocWriter
             {
                 if (placed.Contains(model))
                     continue;
-                var order = _read.TryGetValue(model, out var read) ? read.RecordIndex : int.MaxValue;
+                var order = _read.TryGetValue(model, out var read) ? 2L * read.RecordIndex
+                    : model is SchJunction { Locked: false } ? long.MaxValue : added;
                 units.Add((order, sequence++, model));
             }
             foreach (var opaque in _document.OpaqueRecords)
             {
                 var read = _document.ReadOrderedRecords?.Find(r =>
                     r.Model is SchRawRecord raw && ReferenceEquals(raw.Parameters, opaque));
-                units.Add((read?.RecordIndex ?? int.MaxValue, sequence++, read ?? (object)opaque));
+                units.Add((read != null ? 2L * read.RecordIndex : added, sequence++, read ?? (object)opaque));
             }
             if (!IsLoaded)
             {
@@ -303,6 +307,19 @@ public sealed class SchDocWriter
                 SchParameter => 1,
                 _ => 2,
             };
+        }
+
+        /// <summary>
+        /// The index of the first of the junctions Altium Designer placed itself (not locked) that the file read ends
+        /// with; null when it does not end with one.
+        /// </summary>
+        private int? AutoJunctionsFrom()
+        {
+            int? from = null;
+            var records = _document.ReadOrderedRecords;
+            for (var i = (records?.Count ?? 0) - 1; i >= 0 && records![i].Model is SchJunction { Locked: false }; i--)
+                from = records[i].RecordIndex;
+            return from;
         }
 
         private List<KeyValuePair<string, string>> Header()
@@ -397,16 +414,8 @@ public sealed class SchDocWriter
                     WriteComponent(component);
                     break;
                 case SchSheetSymbol sheetSymbol:
-                {
-                    var owner = Write(sheetSymbol, null, SheetIndex(sheetSymbol));
-                    foreach (var entry in sheetSymbol.Entries)
-                        Write(entry, owner, null);
-                    if (sheetSymbol.NameLabel is { } name)
-                        Write(name, owner, -1, recordType: "32");
-                    if (sheetSymbol.FileNameLabel is { } fileName)
-                        Write(fileName, owner, -1, recordType: "33");
+                    WriteSheetSymbol(sheetSymbol);
                     break;
-                }
                 case SchParameterSet parameterSet:
                 {
                     var owner = Write(parameterSet, null, SheetIndex(parameterSet));
@@ -452,6 +461,45 @@ public sealed class SchDocWriter
             if (model is SchJunction { Locked: false })
                 return -1;
             return _nextIndexInSheet++;
+        }
+
+        /// <summary>
+        /// Writes a sheet symbol, its entries (numbered within it) and the labels that show its name and file name. A
+        /// sheet symbol with a name or file name but no label for it gets the one Altium Designer places: the file name
+        /// at its top left corner and its name 100 mil above that, in the document's first font.
+        /// </summary>
+        private void WriteSheetSymbol(SchSheetSymbol sheetSymbol)
+        {
+            var owner = Write(sheetSymbol, null, SheetIndex(sheetSymbol));
+            var position = 0;
+            foreach (var entry in sheetSymbol.Entries)
+            {
+                var read = _read.ContainsKey(entry);
+                Write(entry, owner, read ? null : position);
+                position++;
+            }
+
+            WriteLabel(sheetSymbol.NameLabel, isFileName: false, sheetSymbol.SheetName, sheetSymbol.NameLabelUniqueId,
+                Coord.FromMils(100));
+            WriteLabel(sheetSymbol.FileNameLabel, isFileName: true, sheetSymbol.FileName, sheetSymbol.FileNameLabelUniqueId,
+                Coord.Zero);
+
+            void WriteLabel(SchLabel? label, bool isFileName, string? text, string uniqueId, Coord above)
+            {
+                if (label != null && _read.ContainsKey(label))
+                {
+                    Write(label, owner, -1);
+                    return;
+                }
+                label ??= string.IsNullOrEmpty(text) ? null : new SchLabel
+                {
+                    Text = text,
+                    Location = new CoordPoint(sheetSymbol.Location.X, sheetSymbol.Location.Y + above),
+                    UniqueId = uniqueId,
+                };
+                if (label != null)
+                    Add(SchDocRecords.SheetSymbolLabel(label, isFileName, owner), null);
+            }
         }
 
         private void WriteComponent(SchComponent component)
@@ -589,7 +637,7 @@ public sealed class SchDocWriter
         /// Writes an object's record, owned by the record at <paramref name="ownerIndex"/>, and returns where it was
         /// written. An object read from a file keeps the record it was read with, with its edits written over it.
         /// </summary>
-        private int Write(object model, int? ownerIndex, int? indexInSheet, string? recordType = null)
+        private int Write(object model, int? ownerIndex, int? indexInSheet)
         {
             if (_read.TryGetValue(model, out var read))
             {
@@ -613,8 +661,6 @@ public sealed class SchDocWriter
 
             var built = SchDocRecords.Primitive(model, ownerIndex, indexInSheet)
                 ?? throw new InvalidOperationException($"A {model.GetType().Name} cannot be written to a schematic document.");
-            if (recordType != null && built.Count > 0 && IsKey(built[0].Key, "RECORD"))
-                built[0] = new(built[0].Key, recordType);
             return Add(built, null);
         }
 

@@ -176,25 +176,27 @@ public sealed partial class SchDocAuthoringTests
         Assert.Equal(-1, new SchParameterSet().OwnerPartId);
 
         // As Altium Designer writes them (from its re-save of this sheet): after the sheet's 27 standard parameters,
-        // numbered by their place on the sheet; the junction it places itself at a wire's T has no number.
+        // numbered by their place on the sheet; the junction it places itself at a wire's T has no number. Each gets the
+        // colour, font and UniqueID Altium gives one placed on a sheet (a junction no UniqueID).
         var document = new SchDocument();
         document.AddPrimitive(SchWire.Create().From(Coord.FromMils(1000), Coord.FromMils(1000))
-            .To(Coord.FromMils(2000), Coord.FromMils(1000)).Color(8388608).LineWidth(1).Build());
-        document.AddPrimitive(new SchNetLabel { Text = "NET_A", Location = P(1500, 1000), FontId = 1, Color = 128 });
+            .To(Coord.FromMils(2000), Coord.FromMils(1000)).Build());
+        document.AddPrimitive(new SchNetLabel { Text = "NET_A", Location = P(1500, 1000) });
         document.AddPrimitive(new SchPowerObject
         {
-            Text = "GND", Location = P(2000, 1000), Style = PowerPortStyle.PowerGround, Rotation = 270, FontId = 1, Color = 128,
+            Text = "GND", Location = P(2000, 1000), Style = PowerPortStyle.PowerGround, Rotation = 270,
         });
-        document.AddPrimitive(new SchJunction { Location = P(1500, 1000), Color = 128 });
+        document.AddPrimitive(new SchJunction { Location = P(1500, 1000) });
 
         var records = Records(Write(document));
 
         Assert.Equal(
             [
-                "|RECORD=27|IndexInSheet=27|OwnerPartId=-1|LineWidth=1|Color=8388608|LocationCount=2|X1=100|Y1=100|X2=200|Y2=100",
-                "|RECORD=25|IndexInSheet=28|OwnerPartId=-1|Location.X=150|Location.Y=100|Color=128|FontID=1|Text=NET_A",
+                "|RECORD=27|IndexInSheet=27|OwnerPartId=-1|LineWidth=1|Color=8388608|UniqueID=X|LocationCount=2|X1=100|Y1=100" +
+                "|X2=200|Y2=100",
+                "|RECORD=25|IndexInSheet=28|OwnerPartId=-1|Location.X=150|Location.Y=100|Color=128|FontID=1|Text=NET_A|UniqueID=X",
                 "|RECORD=17|IndexInSheet=29|OwnerPartId=-1|Style=4|ShowNetName=T|Location.X=200|Location.Y=100|Orientation=3" +
-                "|Color=128|FontID=1|Text=GND",
+                "|Color=128|FontID=1|Text=GND|UniqueID=X",
                 "|RECORD=29|IndexInSheet=-1|OwnerPartId=-1|Location.X=150|Location.Y=100|Color=128",
             ],
             records.Skip(29));
@@ -204,6 +206,138 @@ public sealed partial class SchDocAuthoringTests
         Assert.Equal(-1, ((SchNetLabel)Assert.Single(read.NetLabels)).OwnerPartId);
         Assert.Equal(-1, ((SchPowerObject)Assert.Single(read.PowerObjects)).OwnerPartId);
         Assert.Equal(-1, ((SchJunction)Assert.Single(read.Junctions)).OwnerPartId);
+    }
+
+    [Fact]
+    public void SheetSymbolBuiltInCode_IsWrittenWithItsEntriesAndLabelsAsAltiumWritesThem()
+    {
+        // As Altium Designer writes a sheet symbol placed on a sheet (Overview.SchDoc, and its re-save of this one): its
+        // entries, numbered within it, then the labels that show its name (100 mil above its top left corner) and the
+        // file name of the sheet it stands for (at the corner), each with Altium's colours and its first font.
+        var document = new SchDocument();
+        var symbol = new SchSheetSymbol
+        {
+            Location = P(4000, 3900), XSize = Coord.FromMils(1500), YSize = Coord.FromMils(500),
+            SheetName = "DAC", FileName = "DAC.SchDoc",
+        };
+        symbol.AddEntry(new SchSheetEntry { Name = "CS", DistanceFromTop = Coord.FromMils(100), IoType = 2 });
+        symbol.AddEntry(new SchSheetEntry
+        {
+            Name = "BUFF_OUT", Side = 1, DistanceFromTop = Coord.FromMils(150), IoType = 1, TextStyle = 1, ArrowKind = 3,
+        });
+        document.AddPrimitive(symbol);
+
+        var file = Write(document);
+
+        Assert.Equal(
+            [
+                "|RECORD=15|IndexInSheet=27|OwnerPartId=-1|Location.X=400|Location.Y=390|XSize=150|YSize=50|Color=128" +
+                "|AreaColor=8454016|IsSolid=T|UniqueID=X|SymbolType=Normal",
+                "|RECORD=16|OwnerIndex=28|OwnerPartId=-1|DistanceFromTop=1|Color=128|AreaColor=8454143|TextColor=128" +
+                "|TextFontID=1|TextStyle=Full|Name=CS|UniqueID=X|IOType=2|ArrowKind=Block & Triangle",
+                "|RECORD=16|OwnerIndex=28|IndexInSheet=1|OwnerPartId=-1|Side=1|DistanceFromTop=1|DistanceFromTop_Frac1=500000" +
+                "|Color=128|AreaColor=8454143|TextColor=128|TextFontID=1|TextStyle=Prefix|Name=BUFF_OUT|UniqueID=X|IOType=1" +
+                "|ArrowKind=Arrow Tail",
+                "|RECORD=32|OwnerIndex=28|IndexInSheet=-1|OwnerPartId=-1|Location.X=400|Location.Y=400|Color=8388608|FontID=1" +
+                "|Text=DAC|UniqueID=X",
+                "|RECORD=33|OwnerIndex=28|IndexInSheet=-1|OwnerPartId=-1|Location.X=400|Location.Y=390|Color=8388608|FontID=1" +
+                "|Text=DAC.SchDoc|UniqueID=X",
+            ],
+            Records(file).Skip(29));
+
+        var read = (SchSheetSymbol)Assert.Single(Read(file).SheetSymbols);
+        Assert.Equal("DAC", read.SheetName);
+        Assert.Equal("DAC.SchDoc", read.FileName);
+        Assert.Equal(P(4000, 4000), read.NameLabel!.Location);
+        Assert.Equal(P(4000, 3900), read.FileNameLabel!.Location);
+        Assert.Equal(symbol.UniqueId, read.UniqueId);
+        var entry = read.Entries[1];
+        Assert.Equal(("BUFF_OUT", 1, 3, 1, 128), (entry.Name, entry.TextStyle, entry.ArrowKind, entry.FontId, entry.TextColor));
+        Assert.Equal(150, entry.DistanceFromTop.ToMils(), 3);
+
+        // Saved again, it is the same file.
+        Assert.Equal(Records(file, maskIds: false), Records(Write(document), maskIds: false));
+    }
+
+    [Fact]
+    public void BusBuiltInCode_IsWrittenAsAltiumWritesIt()
+    {
+        // As Altium Designer writes a bus and a bus entry placed on a sheet: small navy lines with a UniqueID.
+        var document = new SchDocument();
+        var bus = new SchBus();
+        bus.AddVertex(P(1000, 2000));
+        bus.AddVertex(P(1000, 1000));
+        document.AddPrimitive(bus);
+        document.AddPrimitive(new SchBusEntry { Location = P(1000, 1500), Corner = P(1100, 1400) });
+
+        var file = Write(document);
+
+        Assert.Equal(
+            [
+                "|RECORD=26|IndexInSheet=27|OwnerPartId=-1|LineWidth=1|Color=8388608|LocationCount=2|X1=100|Y1=200|X2=100" +
+                "|Y2=100|UniqueID=X",
+                "|RECORD=37|IndexInSheet=28|OwnerPartId=-1|UniqueID=X|Location.X=100|Location.Y=150|Corner.X=110|Corner.Y=140" +
+                "|LineWidth=1|Color=8388608",
+            ],
+            Records(file).Skip(29));
+        var read = Read(file);
+        Assert.Equal(bus.UniqueId, Assert.Single(read.Buses).UniqueId);
+        Assert.Equal(P(1100, 1400), Assert.Single(read.BusEntries).Corner);
+    }
+
+    [Fact]
+    public void LoadedSheet_SheetSymbolEdits_AreWrittenOverTheirRecords()
+    {
+        var path = Path.Combine(Path.GetDirectoryName(FixturePath())!, "Overview.SchDoc");
+        var reference = File.ReadAllBytes(path);
+        var document = Read(reference);
+        var symbol = document.SheetSymbols.Cast<SchSheetSymbol>().Single(s => s.UniqueId == "QTLUSBIY");
+
+        // Read as Altium stores them: the entries' name font, style and arrow, the symbol's type, its labels.
+        Assert.Equal("DAC", symbol.SheetName);
+        Assert.Equal("DAC.SchDoc", symbol.FileName);
+        Assert.Equal(0, symbol.SymbolType);
+        Assert.All(symbol.Entries, e => Assert.Equal((1, 0, 0), (e.FontId, e.TextStyle, e.ArrowKind)));
+
+        symbol.Color = 255;
+        symbol.Entries[0].Name = "CS_N";
+        symbol.Entries[0].ArrowKind = 2;
+
+        var before = Records(reference, maskIds: false);
+        var after = Records(Write(document), maskIds: false);
+
+        Assert.Equal(before[172].Replace("|Color=128|", "|Color=255|"), after[172]);
+        Assert.Equal(before[173].Replace("|Name=CS|", "|Name=CS_N|").Replace("|ArrowKind=Block & Triangle", "|ArrowKind=Arrow"),
+            after[173]);
+        Assert.Equal(2, Enumerable.Range(0, before.Count).Count(i => before[i] != after[i]));
+    }
+
+    [Fact]
+    public void LoadedSheet_WithObjectsAdded_PutsThemBeforeTheJunctionsAltiumPlaced()
+    {
+        // Overview.SchDoc ends with two junctions Altium Designer placed itself; it writes those after every other
+        // object, so the objects added to the sheet go before them (as its re-save of this document has them).
+        var path = Path.Combine(Path.GetDirectoryName(FixturePath())!, "Overview.SchDoc");
+        var reference = File.ReadAllBytes(path);
+        var document = Read(reference);
+        document.AddPrimitive(new SchNetLabel { Text = "ADDED", Location = P(900, 6900) });
+        document.AddPrimitive(new SchSheetSymbol
+        {
+            Location = P(1000, 7000), XSize = Coord.FromMils(1500), YSize = Coord.FromMils(500),
+            SheetName = "NEW", FileName = "New.SchDoc",
+        });
+
+        var before = Records(reference, maskIds: false);
+        var after = Records(Write(document), maskIds: false);
+
+        Assert.Equal(before[0].Replace("|Weight=403|", "|Weight=407|"), after[0]);
+        Assert.Equal(before.Take(402).Skip(1), after.Take(402).Skip(1));
+        Assert.StartsWith("|RECORD=25|IndexInSheet=81|", after[402]);
+        Assert.StartsWith("|RECORD=15|IndexInSheet=82|", after[403]);
+        Assert.StartsWith("|RECORD=32|OwnerIndex=402|IndexInSheet=-1|OwnerPartId=-1|Location.X=100|Location.Y=710|", after[404]);
+        Assert.StartsWith("|RECORD=33|OwnerIndex=402|IndexInSheet=-1|OwnerPartId=-1|Location.X=100|Location.Y=700|", after[405]);
+        Assert.All(before.Skip(402), r => Assert.StartsWith("|RECORD=29|IndexInSheet=-1|", r));
+        Assert.Equal(before.Skip(402), after.Skip(406));
     }
 
     [Fact]
@@ -290,8 +424,9 @@ public sealed partial class SchDocAuthoringTests
             Orientation = PinOrientation.Left, UniqueId = "NEWPINID",
         });
         ((SchPin)component.Pins[1]).Name = "RENAMED";
-        document.AddPrimitive(SchWire.Create().From(Coord.FromMils(1700), Coord.FromMils(2000))
-            .To(Coord.FromMils(1500), Coord.FromMils(2000)).Color(8388608).LineWidth(1).Build());
+        var wire = SchWire.Create().From(Coord.FromMils(1700), Coord.FromMils(2000))
+            .To(Coord.FromMils(1500), Coord.FromMils(2000)).Build();
+        document.AddPrimitive(wire);
 
         var before = Records(reference, maskIds: false);
         var after = Records(Write(document), maskIds: false);
@@ -306,8 +441,8 @@ public sealed partial class SchDocAuthoringTests
         Assert.Matches(@"^\|RECORD=41\|OwnerIndex=38\|OwnerPartId=-1\|Location.X=200\|Location.Y=160\|Color=8388608" +
             @"\|FontID=1\|IsHidden=T\|Text=NEWPINID\|Name=PinUniqueId\|UniqueID=[A-Z]{8}$", after[40]);
         Assert.Equal(before.Skip(39), after.Skip(41).Take(3));
-        Assert.Equal("|RECORD=27|IndexInSheet=28|OwnerPartId=-1|LineWidth=1|Color=8388608|LocationCount=2|X1=170|Y1=200|X2=150|Y2=200",
-            after[44]);
+        Assert.Equal($"|RECORD=27|IndexInSheet=28|OwnerPartId=-1|LineWidth=1|Color=8388608|UniqueID={wire.UniqueId}" +
+            "|LocationCount=2|X1=170|Y1=200|X2=150|Y2=200", after[44]);
 
         var read = Read(Write(document));
         Assert.Equal(["PA0", "RENAMED", "PA2", "PA3", "PA4"], ((SchComponent)read.Components.Single()).Pins.Select(p => p.Name));

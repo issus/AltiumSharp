@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using OriginalCircuit.Altium.Models.Sch;
+using OriginalCircuit.Altium.Primitives;
 using OriginalCircuit.Altium.Serialization.Binary;
 using OriginalCircuit.Altium.Serialization.Readers;
 using OriginalCircuit.Eda.Primitives;
@@ -397,6 +398,150 @@ internal static class SchDocRecords
         return r.Items;
     }
 
+    /// <summary>A bus's record (RECORD=26), in the order Altium writes one.</summary>
+    private static List<KeyValuePair<string, string>> Bus(SchBus b, int? ownerIndex, int indexInSheet)
+    {
+        var r = new Record("26");
+        r.Placement(ownerIndex, b.IsNotAccessible, indexInSheet, b.OwnerPartId, b.OwnerPartDisplayMode, b.GraphicallyLocked);
+        r.Int("LineWidth", b.LineWidth);
+        r.Int("Color", b.Color);
+        Vertices(r, b.Vertices);
+        r.String("UniqueID", b.UniqueId);
+        // Kept by the model but not by Altium Designer's own records.
+        r.Int("LineStyle", b.LineStyle);
+        r.Int("AreaColor", b.AreaColor);
+        r.Bool("Disabled", b.Disabled);
+        r.Bool("Dimmed", b.Dimmed);
+        return r.Items;
+    }
+
+    /// <summary>A bus entry's record (RECORD=37), in the order Altium writes one.</summary>
+    private static List<KeyValuePair<string, string>> BusEntry(SchBusEntry b, int? ownerIndex, int indexInSheet)
+    {
+        var r = new Record("37");
+        r.Placement(ownerIndex, b.IsNotAccessible, indexInSheet, b.OwnerPartId, b.OwnerPartDisplayMode, b.GraphicallyLocked);
+        r.String("UniqueID", b.UniqueId);
+        r.Coord("Location.X", b.Location.X);
+        r.Coord("Location.Y", b.Location.Y);
+        r.Coord("Corner.X", b.Corner.X);
+        r.Coord("Corner.Y", b.Corner.Y);
+        r.Int("LineWidth", b.LineWidth);
+        r.Int("Color", b.Color);
+        r.Bool("Disabled", b.Disabled);
+        r.Bool("Dimmed", b.Dimmed);
+        return r.Items;
+    }
+
+    // The text Altium Designer stores for a sheet entry's arrow kind and name style and a sheet symbol's type, indexed
+    // by the value the models hold (SchDataUtils.ArrowKindToString, BusTextStyleToString, SheetSymbolTypeToString).
+    private static readonly string[] ArrowKinds = ["Block & Triangle", "Triangle", "Arrow", "Arrow Tail"];
+    private static readonly string[] TextStyles = ["Full", "Prefix"];
+    private static readonly string[] SheetSymbolTypes = ["Normal", "Device Sheet", "Design Item"];
+
+    /// <summary>A sheet entry's arrow kind as read from its record: Altium's name for it, or a number.</summary>
+    internal static int ArrowKind(ParameterCollection p) => Named(p["ARROWKIND"].AsStringOrDefault(), ArrowKinds);
+
+    /// <summary>A sheet entry's name style as read from its record: Altium's name for it, or a number.</summary>
+    internal static int TextStyle(ParameterCollection p) => Named(p["TEXTSTYLE"].AsStringOrDefault(), TextStyles);
+
+    /// <summary>A sheet symbol's type as read from its record: Altium's name for it, or a number.</summary>
+    internal static int SheetSymbolType(ParameterCollection p) => Named(p["SYMBOLTYPE"].AsStringOrDefault(), SheetSymbolTypes);
+
+    private static int Named(string? value, string[] names)
+    {
+        if (string.IsNullOrEmpty(value))
+            return 0;
+        if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number))
+            return number;
+        var index = Array.FindIndex(names, n => string.Equals(n, value, StringComparison.OrdinalIgnoreCase));
+        return index < 0 ? 0 : index;
+    }
+
+    private static string Name(int value, string[] names) =>
+        value >= 0 && value < names.Length ? names[value] : value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// A sheet symbol's record (RECORD=15), in the order Altium writes one. Its name and file name are not part of it:
+    /// they are the labels that follow its entries (see <see cref="SheetSymbolLabel"/>).
+    /// </summary>
+    private static List<KeyValuePair<string, string>> SheetSymbol(SchSheetSymbol s, int? ownerIndex, int indexInSheet)
+    {
+        var r = new Record("15");
+        r.Placement(ownerIndex, s.IsNotAccessible, indexInSheet, s.OwnerPartId, s.OwnerPartDisplayMode, s.GraphicallyLocked);
+        r.Coord("Location.X", s.Location.X);
+        r.Coord("Location.Y", s.Location.Y);
+        r.Coord("XSize", s.XSize);
+        r.Coord("YSize", s.YSize);
+        r.Int("LineWidth", s.LineWidth);
+        r.Int("Color", s.Color);
+        r.Int("AreaColor", s.AreaColor);
+        r.Bool("IsSolid", s.IsSolid);
+        r.Bool("ShowHiddenFields", s.ShowHiddenFields);
+        r.String("UniqueID", s.UniqueId);
+        r.Add("SymbolType", Name(s.SymbolType, SheetSymbolTypes));
+        r.Text("DesignItemId", s.DesignItemId);
+        r.Text("SourceLibraryName", s.SourceLibraryName);
+        r.String("VaultGUID", s.VaultGuid);
+        r.String("ItemGUID", s.ItemGuid);
+        r.String("RevisionGUID", s.RevisionGuid);
+        // Kept by the model but not by Altium Designer's own records.
+        r.Bool("IsMirrored", s.IsMirrored);
+        r.Int("LibIdentifierKind", s.LibIdentifierKind);
+        r.Text("LibraryIdentifier", s.LibraryIdentifier);
+        r.Bool("Disabled", s.Disabled);
+        r.Bool("Dimmed", s.Dimmed);
+        return r.Items;
+    }
+
+    /// <summary>A sheet entry's record (RECORD=16), in the order Altium writes one.</summary>
+    private static List<KeyValuePair<string, string>> SheetEntry(SchSheetEntry e, int? ownerIndex, int indexInSheet)
+    {
+        var r = new Record("16");
+        r.Placement(ownerIndex, e.IsNotAccessible, indexInSheet, e.OwnerPartId, e.OwnerPartDisplayMode, e.GraphicallyLocked);
+        r.Int("Side", e.Side);
+        // In whole 100-mil steps, the rest in raw units under DistanceFromTop_Frac1.
+        var distance = e.DistanceFromTop.ToRaw();
+        r.Int("DistanceFromTop", distance / 1_000_000);
+        r.Int("DistanceFromTop_Frac1", distance % 1_000_000);
+        r.Int("Color", e.Color);
+        r.Int("AreaColor", e.AreaColor);
+        r.Int("TextColor", e.TextColor);
+        r.Int("TextFontID", e.FontId);
+        r.Add("TextStyle", Name(e.TextStyle, TextStyles));
+        r.Text("Name", e.Name);
+        r.Text("HarnessType", e.HarnessType);
+        r.String("UniqueID", e.UniqueId);
+        r.Int("IOType", e.IoType);
+        r.Int("Style", e.Style);
+        r.Add("ArrowKind", Name(e.ArrowKind, ArrowKinds));
+        // Kept by the model but not by Altium Designer's own records.
+        r.Int("HarnessColor", e.HarnessColor);
+        r.Bool("Disabled", e.Disabled);
+        r.Bool("Dimmed", e.Dimmed);
+        return r.Items;
+    }
+
+    /// <summary>
+    /// The label that shows a sheet symbol's name (RECORD=32) or the file name of the sheet it stands for (RECORD=33),
+    /// owned by the sheet symbol at <paramref name="ownerIndex"/>, in the order Altium writes one.
+    /// </summary>
+    internal static List<KeyValuePair<string, string>> SheetSymbolLabel(SchLabel label, bool isFileName, int ownerIndex)
+    {
+        var r = new Record(isFileName ? "33" : "32");
+        r.Placement(ownerIndex, label.IsNotAccessible, -1, -1, label.OwnerPartDisplayMode, label.GraphicallyLocked);
+        r.Coord("Location.X", label.Location.X);
+        r.Coord("Location.Y", label.Location.Y);
+        r.Int("Orientation", (int)(label.Rotation / 90.0) % 4);
+        r.Int("Justification", (int)label.Justification);
+        r.Int("Color", label.Color);
+        r.Int("FontID", label.FontId);
+        r.Bool("IsHidden", label.IsHidden);
+        r.Text("Text", label.Text);
+        r.Bool("IsMirrored", label.IsMirrored);
+        r.String("UniqueID", label.UniqueId);
+        return r.Items;
+    }
+
     /// <summary>A sheet template's record (RECORD=39), which owns the sheet's border and title block.</summary>
     private static List<KeyValuePair<string, string>> Template(SchTemplate t, int? ownerIndex, int indexInSheet)
     {
@@ -439,11 +584,11 @@ internal static class SchDocRecords
             case SchImage p: return Captured(w => SchLibWriter.WriteImageRecord(w, p, ref index), ownerIndex, indexInSheet);
             case SchSymbol p: return Captured(w => SchLibWriter.WriteSymbolRecord(w, p, ref index), ownerIndex, indexInSheet);
             case SchNoErc p: return Captured(w => SchLibWriter.WriteNoErcRecord(w, p, ref index), ownerIndex, indexInSheet);
-            case SchBus p: return Captured(w => SchLibWriter.WriteBusRecord(w, p, ref index), ownerIndex, indexInSheet);
-            case SchBusEntry p: return Captured(w => SchLibWriter.WriteBusEntryRecord(w, p, ref index), ownerIndex, indexInSheet);
+            case SchBus p: return Bus(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
+            case SchBusEntry p: return BusEntry(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
             case SchPort p: return Captured(w => SchLibWriter.WritePortRecord(w, p, ref index), ownerIndex, indexInSheet);
-            case SchSheetSymbol p: return Captured(w => SchLibWriter.WriteSheetSymbolRecord(w, p, ref index), ownerIndex, indexInSheet);
-            case SchSheetEntry p: return Captured(w => SchLibWriter.WriteSheetEntryRecord(w, p, ref index), ownerIndex, indexInSheet);
+            case SchSheetSymbol p: return SheetSymbol(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
+            case SchSheetEntry p: return SheetEntry(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
             case SchParameterSet p: return Captured(w => SchLibWriter.WriteParameterSetRecord(w, p, ref index), ownerIndex, indexInSheet);
             case SchBlanket p: return Captured(w => SchLibWriter.WriteBlanketRecord(w, p, ref index), ownerIndex, indexInSheet);
             case SchImplementation p: return Captured(w => SchLibWriter.WriteImplementationRecord(w, p, ref index), ownerIndex, indexInSheet);

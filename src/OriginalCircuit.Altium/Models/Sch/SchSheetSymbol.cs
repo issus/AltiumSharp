@@ -7,6 +7,32 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchSheetSymbol : ISchSheet
 {
+    /// <summary>
+    /// Creates a sheet symbol with the properties Altium Designer gives one placed on a sheet: a dark red border filled
+    /// light green, with a fresh UniqueID, owned by no part (<see cref="OwnerPartId"/> -1).
+    /// </summary>
+    public SchSheetSymbol()
+    {
+        Color = 128;
+        AreaColor = 0x80FF80;
+        IsSolid = true;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a sheet symbol with no defaults, for a reader to fill in from a file.</summary>
+    internal SchSheetSymbol(Loaded _)
+    {
+    }
+
+    private string? _nameLabelUniqueId;
+    private string? _fileNameLabelUniqueId;
+
+    /// <summary>The UniqueID of the name label written for a sheet symbol that has no <see cref="NameLabel"/>.</summary>
+    internal string NameLabelUniqueId => _nameLabelUniqueId ??= AltiumUniqueId.New();
+
+    /// <summary>The UniqueID of the file name label written for a sheet symbol that has no <see cref="FileNameLabel"/>.</summary>
+    internal string FileNameLabelUniqueId => _fileNameLabelUniqueId ??= AltiumUniqueId.New();
+
     private readonly List<SchSheetEntry> _entries = new();
 
     /// <inheritdoc />
@@ -75,7 +101,7 @@ public sealed class SchSheetSymbol : ISchSheet
     public bool ShowHiddenFields { get; set; }
 
     /// <summary>
-    /// Symbol type identifier.
+    /// What the sheet symbol stands for: 0 = Normal (a sheet of the project), 1 = Device Sheet, 2 = Design Item.
     /// </summary>
     public int SymbolType { get; set; }
 

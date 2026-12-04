@@ -7,6 +7,22 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchNetLabel : ISchNetLabel, ISchComponentChild
 {
+    /// <summary>
+    /// Creates a net label with the properties Altium Designer gives one placed on a sheet: dark red text in the
+    /// document's first font, with a fresh UniqueID, owned by no part (<see cref="OwnerPartId"/> -1).
+    /// </summary>
+    public SchNetLabel()
+    {
+        Color = 128;
+        FontId = 1;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a net label with no defaults, for a reader to fill in from a file.</summary>
+    internal SchNetLabel(Loaded _)
+    {
+    }
+
     /// <inheritdoc />
     public CoordPoint Location { get; set; }
 

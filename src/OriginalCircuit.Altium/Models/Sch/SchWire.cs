@@ -7,6 +7,22 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchWire : ISchWire, ISchComponentChild
 {
+    /// <summary>
+    /// Creates a wire with the properties Altium Designer gives one placed on a sheet: a small (<see cref="LineWidth"/>
+    /// 1) navy wire with a fresh UniqueID, owned by no part (<see cref="OwnerPartId"/> -1).
+    /// </summary>
+    public SchWire()
+    {
+        LineWidth = 1;
+        Color = 0x800000;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a wire with no defaults, for a reader to fill in from a file.</summary>
+    internal SchWire(Loaded _)
+    {
+    }
+
     private readonly List<CoordPoint> _vertices = new();
 
     /// <inheritdoc />
@@ -139,6 +155,9 @@ public sealed class SchWire : ISchWire, ISchComponentChild
     /// Creates a fluent builder for a new wire.
     /// </summary>
     public static WireBuilder Create() => new();
+
+    /// <summary>Creates a builder over a wire with no defaults, for a reader to fill in from a file.</summary>
+    internal static WireBuilder CreateLoaded() => new(new SchWire(Loaded.FromFile));
 }
 
 /// <summary>
@@ -146,9 +165,11 @@ public sealed class SchWire : ISchWire, ISchComponentChild
 /// </summary>
 public sealed class WireBuilder
 {
-    private readonly SchWire _wire = new();
+    private readonly SchWire _wire;
 
-    internal WireBuilder() { }
+    internal WireBuilder() : this(new SchWire()) { }
+
+    internal WireBuilder(SchWire target) { _wire = target; }
 
     /// <summary>
     /// Sets the starting point of the wire.
