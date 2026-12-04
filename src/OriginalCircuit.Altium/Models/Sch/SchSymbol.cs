@@ -31,9 +31,9 @@ public sealed class SchSymbol : ISchSymbol, ISchComponentChild
     public int LineWidth { get; set; }
 
     /// <summary>
-    /// Scale factor for the symbol.
+    /// The symbol's size (Altium's "Scale Factor"), a length: 10 mils unless set.
     /// </summary>
-    public int ScaleFactor { get; set; } = 1;
+    public Coord ScaleFactor { get; set; } = Coord.FromMils(10);
 
     /// <summary>
     /// Symbol color (RGB).
@@ -91,7 +91,7 @@ public sealed class SchSymbol : ISchSymbol, ISchComponentChild
         get
         {
             // Approximate bounds - symbols have varying sizes
-            var size = Coord.FromMils(100 * ScaleFactor);
+            var size = ScaleFactor;
             return new CoordRect(
                 new CoordPoint(Location.X - size, Location.Y - size),
                 new CoordPoint(Location.X + size, Location.Y + size));
@@ -159,11 +159,11 @@ public sealed class SymbolBuilder
     }
 
     /// <summary>
-    /// Sets the scale factor.
+    /// Sets the symbol's size (its scale factor).
     /// </summary>
-    public SymbolBuilder Scale(int factor)
+    public SymbolBuilder Scale(Coord size)
     {
-        _symbol.ScaleFactor = factor;
+        _symbol.ScaleFactor = size;
         return this;
     }
 

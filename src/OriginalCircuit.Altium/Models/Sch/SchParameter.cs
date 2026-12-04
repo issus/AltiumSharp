@@ -3,6 +3,22 @@ using OriginalCircuit.Eda.Primitives;
 namespace OriginalCircuit.Altium.Models.Sch;
 
 /// <summary>
+/// Which parts of a schematic parameter cannot be edited, as Altium Designer's <c>ReadOnlyState</c> holds it: one bit
+/// for the name, one for the value.
+/// </summary>
+public enum SchParameterReadOnlyState
+{
+    /// <summary>Both can be edited (value 0).</summary>
+    None = 0,
+    /// <summary>The name is read-only (value 1), as for a component's designator.</summary>
+    Name = 1,
+    /// <summary>The value is read-only (value 2).</summary>
+    Value = 2,
+    /// <summary>The name and the value are read-only (value 3).</summary>
+    NameAndValue = 3
+}
+
+/// <summary>
 /// Represents a schematic parameter (key-value annotation).
 /// </summary>
 public sealed class SchParameter : ISchParameter, ISchComponentChild
@@ -17,6 +33,9 @@ public sealed class SchParameter : ISchParameter, ISchComponentChild
         FontId = 1;
         IsVisible = false;
         OwnerPartId = -1;
+        AutoPosition = true;
+        AllowDatabaseSynchronize = true;
+        AllowLibrarySynchronize = true;
         UniqueId = AltiumUniqueId.New();
     }
 
@@ -83,9 +102,19 @@ public sealed class SchParameter : ISchParameter, ISchComponentChild
     public bool IsMirrored { get; set; }
 
     /// <summary>
-    /// Whether the parameter is read-only.
+    /// Which parts of the parameter cannot be edited.
     /// </summary>
-    public bool IsReadOnly { get; set; }
+    public SchParameterReadOnlyState ReadOnlyState { get; set; }
+
+    /// <summary>
+    /// Whether any part of the parameter is read-only (<see cref="ReadOnlyState"/> is not
+    /// <see cref="SchParameterReadOnlyState.None"/>). Setting it makes the name read-only, or clears both.
+    /// </summary>
+    public bool IsReadOnly
+    {
+        get => ReadOnlyState != SchParameterReadOnlyState.None;
+        set => ReadOnlyState = value ? SchParameterReadOnlyState.Name : SchParameterReadOnlyState.None;
+    }
 
     /// <summary>
     /// Parameter description text.
@@ -98,9 +127,15 @@ public sealed class SchParameter : ISchParameter, ISchComponentChild
     public int AreaColor { get; set; }
 
     /// <summary>
-    /// Auto-position setting (0=Manual, 1-4=Auto positions).
+    /// Whether Altium Designer places the parameter's text itself when its component is moved or rotated: true unless
+    /// set. Altium stores false as <c>NotAutoPosition</c> (<c>OverrideNotAutoPosition</c> for a designator).
     /// </summary>
-    public int AutoPosition { get; set; }
+    public bool AutoPosition { get; set; }
+
+    /// <summary>
+    /// Whether the parameter holds an image.
+    /// </summary>
+    public bool IsImageParameter { get; set; }
 
     /// <summary>
     /// Whether this parameter is configurable in variants.
@@ -179,19 +214,25 @@ public sealed class SchParameter : ISchParameter, ISchComponentChild
     public bool TextIsUtf8 { get; set; }
 
     /// <summary>
-    /// Whether database synchronization is allowed (Designator specific).
+    /// Whether the parameter is updated from a database: true unless set. Altium stores false as
+    /// <c>NotAllowDatabaseSynchronize</c>.
     /// </summary>
     public bool AllowDatabaseSynchronize { get; set; }
 
     /// <summary>
-    /// Whether library synchronization is allowed (Designator specific).
+    /// Whether the parameter is updated from its library: true unless set. Altium stores false as
+    /// <c>NotAllowLibrarySynchronize</c>.
     /// </summary>
     public bool AllowLibrarySynchronize { get; set; }
 
     /// <summary>
-    /// Whether the parameter name is read-only (Designator specific).
+    /// Whether the parameter's name is read-only: the name bit of <see cref="ReadOnlyState"/>.
     /// </summary>
-    public bool NameIsReadOnly { get; set; }
+    public bool NameIsReadOnly
+    {
+        get => (ReadOnlyState & SchParameterReadOnlyState.Name) != 0;
+        set => ReadOnlyState = value ? ReadOnlyState | SchParameterReadOnlyState.Name : ReadOnlyState & ~SchParameterReadOnlyState.Name;
+    }
 
     /// <summary>
     /// Physical designator string (Designator specific).
@@ -199,9 +240,13 @@ public sealed class SchParameter : ISchParameter, ISchComponentChild
     public string? PhysicalDesignator { get; set; }
 
     /// <summary>
-    /// Whether the parameter value is read-only (Designator specific).
+    /// Whether the parameter's value is read-only: the value bit of <see cref="ReadOnlyState"/>.
     /// </summary>
-    public bool ValueIsReadOnly { get; set; }
+    public bool ValueIsReadOnly
+    {
+        get => (ReadOnlyState & SchParameterReadOnlyState.Value) != 0;
+        set => ReadOnlyState = value ? ReadOnlyState | SchParameterReadOnlyState.Value : ReadOnlyState & ~SchParameterReadOnlyState.Value;
+    }
 
     /// <summary>
     /// Variant option (Designator specific).

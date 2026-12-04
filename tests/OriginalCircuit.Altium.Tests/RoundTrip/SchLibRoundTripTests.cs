@@ -604,7 +604,7 @@ public sealed class SchLibRoundTripTests
             IsMirrored = true,
             Orientation = 2,
             LineWidth = 1,
-            ScaleFactor = 2,
+            ScaleFactor = Coord.FromMils(75),
             UniqueId = "SY000001"
         });
         original.Add(component);
@@ -619,7 +619,7 @@ public sealed class SchLibRoundTripTests
         Assert.True(sym.IsMirrored);
         Assert.Equal(2, sym.Orientation);
         Assert.Equal(1, sym.LineWidth);
-        Assert.Equal(2, sym.ScaleFactor);
+        Assert.Equal(Coord.FromMils(75), sym.ScaleFactor);
         Assert.Equal("SY000001", sym.UniqueId);
     }
 

@@ -18,6 +18,7 @@ public sealed class SchComponent : ISchComponent
         AreaColor = 11599871;
         Color = 128;
         PartIdLocked = true;
+        LibraryPath = SourceLibraryName = SheetPartFileName = TargetFileName = "*";
         UniqueId = AltiumUniqueId.New();
         StorageClsid = Guid.NewGuid();
         DesignatorUniqueId = AltiumUniqueId.New();
@@ -172,12 +173,13 @@ public sealed class SchComponent : ISchComponent
     public bool ShowHiddenFields { get; set; }
 
     /// <summary>
-    /// Library path reference.
+    /// Library path reference: "*" (none) unless set. Not stored when null or empty, which Altium Designer reads as
+    /// "*".
     /// </summary>
     public string? LibraryPath { get; set; }
 
     /// <summary>
-    /// Source library name.
+    /// Source library name: "*" (none) unless set. Not stored when null or empty, which Altium Designer reads as "*".
     /// </summary>
     public string? SourceLibraryName { get; set; }
 
@@ -242,12 +244,12 @@ public sealed class SchComponent : ISchComponent
     public string? SymbolReference { get; set; }
 
     /// <summary>
-    /// Sheet part file name.
+    /// Sheet part file name: "*" (none) unless set. Not stored when null or empty, which Altium Designer reads as "*".
     /// </summary>
     public string? SheetPartFileName { get; set; }
 
     /// <summary>
-    /// Target file name.
+    /// Target file name: "*" (none) unless set. Not stored when null or empty, which Altium Designer reads as "*".
     /// </summary>
     public string? TargetFileName { get; set; }
 

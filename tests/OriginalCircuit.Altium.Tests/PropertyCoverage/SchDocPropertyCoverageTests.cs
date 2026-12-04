@@ -654,7 +654,7 @@ public sealed class SchDocPropertyCoverageTests
             IsMirrored = true,
             Orientation = 1,
             LineWidth = 3,
-            ScaleFactor = 2,
+            ScaleFactor = Coord.FromMils(75),
             GraphicallyLocked = true,
             Disabled = true,
             Dimmed = true,
@@ -673,7 +673,7 @@ public sealed class SchDocPropertyCoverageTests
         Assert.True(s.IsMirrored);
         Assert.Equal(1, s.Orientation);
         Assert.Equal(3, s.LineWidth);
-        Assert.Equal(2, s.ScaleFactor);
+        Assert.Equal(Coord.FromMils(75), s.ScaleFactor);
         Assert.True(s.GraphicallyLocked);
         Assert.True(s.Disabled);
         Assert.True(s.Dimmed);

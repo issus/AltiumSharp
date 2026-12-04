@@ -78,7 +78,13 @@ internal sealed partial record SchSymbolDto
     public int Symbol { get; init; }
 
     /// <summary>
-    /// Gets or sets whether the symbol is mirrored.
+    /// Gets or sets whether the symbol is mirrored: Altium Designer keeps it as <c>Mirror</c>.
+    /// </summary>
+    [AltiumParameter("MIRROR")]
+    public bool Mirror { get; init; }
+
+    /// <summary>
+    /// Gets or sets whether the symbol is mirrored, under the key this library once wrote it as.
     /// </summary>
     [AltiumParameter("ISMIRRORED")]
     public bool IsMirrored { get; init; }
@@ -100,6 +106,12 @@ internal sealed partial record SchSymbolDto
     /// </summary>
     [AltiumParameter("SCALEFACTOR")]
     public int ScaleFactor { get; init; }
+
+    /// <summary>
+    /// Gets or sets the fractional part of the scale factor.
+    /// </summary>
+    [AltiumParameter("SCALEFACTOR_FRAC")]
+    public int ScaleFactorFrac { get; init; }
 
     /// <summary>
     /// Gets or sets whether the primitive is graphically locked.

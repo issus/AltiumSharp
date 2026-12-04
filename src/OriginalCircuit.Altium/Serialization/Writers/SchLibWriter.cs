@@ -697,10 +697,11 @@ public sealed class SchLibWriter
         parameters["IndexInSheet"] = "-1";
         parameters["OwnerPartId"] = "-1";
         parameters["CurrentPartId"] = "1";
-        parameters["LibraryPath"] = "*";
-        parameters["SourceLibraryName"] = "*";
-        parameters["SheetPartFileName"] = "*";
-        parameters["TargetFileName"] = "*";
+        // Each only when it has a value: Altium Designer reads one that is missing as "*".
+        AddIfNotEmpty(parameters, "LibraryPath", component.LibraryPath);
+        AddIfNotEmpty(parameters, "SourceLibraryName", component.SourceLibraryName);
+        AddIfNotEmpty(parameters, "SheetPartFileName", component.SheetPartFileName);
+        AddIfNotEmpty(parameters, "TargetFileName", component.TargetFileName);
 
         if (component is SchComponent schComp)
         {
@@ -715,10 +716,6 @@ public sealed class SchLibWriter
                 parameters["CurrentPartId"] = schComp.CurrentPartId.ToString(CultureInfo.InvariantCulture);
             AddBool(parameters, "ShowHiddenPins", schComp.ShowHiddenPins);
             AddBool(parameters, "ShowHiddenFields", schComp.ShowHiddenFields);
-            if (!string.IsNullOrEmpty(schComp.LibraryPath) && schComp.LibraryPath != "*")
-                parameters["LibraryPath"] = schComp.LibraryPath;
-            if (!string.IsNullOrEmpty(schComp.SourceLibraryName) && schComp.SourceLibraryName != "*")
-                parameters["SourceLibraryName"] = schComp.SourceLibraryName;
             if (!string.IsNullOrEmpty(schComp.LibReference))
                 parameters["LibReference"] = schComp.LibReference;
             // Note: DesignatorPrefix is NOT written to RECORD=1 (Altium derives it from the child Designator parameter text)
@@ -736,10 +733,6 @@ public sealed class SchLibWriter
                 parameters["DesignItemId"] = schComp.DesignItemId;
             if (!string.IsNullOrEmpty(schComp.SymbolReference))
                 parameters["SymbolReference"] = schComp.SymbolReference;
-            if (!string.IsNullOrEmpty(schComp.SheetPartFileName) && schComp.SheetPartFileName != "*")
-                parameters["SheetPartFileName"] = schComp.SheetPartFileName;
-            if (!string.IsNullOrEmpty(schComp.TargetFileName) && schComp.TargetFileName != "*")
-                parameters["TargetFileName"] = schComp.TargetFileName;
             // A component built in code counts its pins, as Altium does; a loaded one keeps the count it was stored with.
             AddNonZero(parameters, "AllPinCount",
                 !schComp.IsLoaded && schComp.AllPinCount == 0 ? schComp.Pins.Count : schComp.AllPinCount);
@@ -964,7 +957,8 @@ public sealed class SchLibWriter
         AddNonZero(parameters, "LineWidth", arc.LineWidth);
         if (arc.StartAngle != 0)
             parameters["StartAngle"] = FormatAngle(arc.StartAngle);
-        parameters["EndAngle"] = FormatAngle(arc.EndAngle);
+        if (arc.EndAngle != 0)
+            parameters["EndAngle"] = FormatAngle(arc.EndAngle);
         AddNonZero(parameters, "Color", arc.Color);
         AddNonZero(parameters, "AreaColor", arc.AreaColor);
         AddUniqueId(parameters, arc.UniqueId);
@@ -1137,7 +1131,8 @@ public sealed class SchLibWriter
         AddNonZero(parameters, "LineWidth", pie.LineWidth);
         if (pie.StartAngle != 0)
             parameters["StartAngle"] = FormatAngle(pie.StartAngle);
-        parameters["EndAngle"] = FormatAngle(pie.EndAngle);
+        if (pie.EndAngle != 0)
+            parameters["EndAngle"] = FormatAngle(pie.EndAngle);
         AddNonZero(parameters, "Color", pie.Color);
         parameters["AreaColor"] = pie.FillColor.ToString(CultureInfo.InvariantCulture);
         AddBool(parameters, "IsSolid", pie.IsFilled);
@@ -1166,7 +1161,8 @@ public sealed class SchLibWriter
         AddCoordParam(parameters, "LineWidth", ellipticalArc.LineWidth);
         if (ellipticalArc.StartAngle != 0)
             parameters["StartAngle"] = FormatAngle(ellipticalArc.StartAngle);
-        parameters["EndAngle"] = FormatAngle(ellipticalArc.EndAngle);
+        if (ellipticalArc.EndAngle != 0)
+            parameters["EndAngle"] = FormatAngle(ellipticalArc.EndAngle);
         AddNonZero(parameters, "Color", ellipticalArc.Color);
         AddNonZero(parameters, "AreaColor", ellipticalArc.AreaColor);
         AddUniqueId(parameters, ellipticalArc.UniqueId);
@@ -1191,41 +1187,45 @@ public sealed class SchLibWriter
             param.OwnerPartId, param.OwnerPartDisplayMode, param.GraphicallyLocked,
             param.Disabled, param.Dimmed, param.UniqueId, effectiveOwnerIndex);
 
+        // Altium Designer's order: the location, orientation, justification, colour and font, then the text, name and
+        // read-only state, the UniqueID, and after it the description and the switches.
         AddCoordParam(parameters, "Location.X", param.Location.X);
         AddCoordParam(parameters, "Location.Y", param.Location.Y);
+        AddNonZero(parameters, "Orientation", param.Orientation);
+        AddNonZero(parameters, "Justification", (int)param.Justification);
         AddNonZero(parameters, "Color", param.Color);
         parameters["FontID"] = param.FontId.ToString(CultureInfo.InvariantCulture);
-        if (!param.IsVisible) parameters["IsHidden"] = "T"; // Altium emits IsHidden right after FontID
+        AddBool(parameters, "IsHidden", !param.IsVisible);
         // Altium omits the Text key entirely when the value is empty (e.g. a power port's designator). A value read
         // with the %UTF8% prefix keeps it.
         if (!string.IsNullOrEmpty(param.Value))
             AddText(parameters, "Text", param.Value, forceUtf8: param.TextIsUtf8);
-        AddText(parameters, "Name", param.Name);
-        if (param.IsReadOnly) parameters["ReadOnlyState"] = "1";
         AddNonZero(parameters, "ParamType", param.ParamType);
-        AddNonZero(parameters, "Orientation", param.Orientation);
-        AddNonZero(parameters, "Justification", (int)param.Justification);
+        AddText(parameters, "Name", param.Name);
         AddBool(parameters, "ShowName", param.ShowName);
+        AddNonZero(parameters, "ReadOnlyState", (int)param.ReadOnlyState);
+        AddUniqueId(parameters, param.UniqueId);
+        if (!string.IsNullOrEmpty(param.Description))
+            parameters["Description"] = param.Description;
+        AddBool(parameters, "NotAllowLibrarySynchronize", !param.AllowLibrarySynchronize);
+        AddBool(parameters, "NotAllowDatabaseSynchronize", !param.AllowDatabaseSynchronize);
+        // A designator keeps this as OverrideNotAutoPosition, at the end of its record.
+        AddBool(parameters, "NotAutoPosition", !param.AutoPosition && recordType != "34");
         AddBool(parameters, "IsMirrored", param.IsMirrored);
+        AddNonZero(parameters, "TextHorzAnchor", param.TextHorzAnchor);
+        AddNonZero(parameters, "TextVertAnchor", param.TextVertAnchor);
+        AddBool(parameters, "IsImageParameter", param.IsImageParameter);
+        // Not ones Altium Designer writes: kept for a parameter that was given them.
         AddNonZero(parameters, "AreaColor", param.AreaColor);
-        AddNonZero(parameters, "AutoPosition", param.AutoPosition);
         AddBool(parameters, "IsConfigurable", param.IsConfigurable);
         AddBool(parameters, "IsRule", param.IsRule);
         AddBool(parameters, "IsSystemParameter", param.IsSystemParameter);
-        AddNonZero(parameters, "TextHorzAnchor", param.TextHorzAnchor);
-        AddNonZero(parameters, "TextVertAnchor", param.TextVertAnchor);
         AddBool(parameters, "HideName", param.HideName);
-        AddBool(parameters, "AllowDatabaseSynchronize", param.AllowDatabaseSynchronize);
-        AddBool(parameters, "AllowLibrarySynchronize", param.AllowLibrarySynchronize);
-        AddBool(parameters, "NameIsReadOnly", param.NameIsReadOnly);
         if (!string.IsNullOrEmpty(param.PhysicalDesignator))
             parameters["PhysicalDesignator"] = param.PhysicalDesignator;
-        AddBool(parameters, "ValueIsReadOnly", param.ValueIsReadOnly);
         if (!string.IsNullOrEmpty(param.VariantOption))
             parameters["VariantOption"] = param.VariantOption;
-        if (!string.IsNullOrEmpty(param.Description))
-            parameters["Description"] = param.Description;
-        AddUniqueId(parameters, param.UniqueId);
+        AddBool(parameters, "OverrideNotAutoPosition", !param.AutoPosition && recordType == "34");
 
         writer.WriteCStringParameterBlock(parameters);
         index++;
@@ -1395,14 +1395,15 @@ public sealed class SchLibWriter
             symbol.OwnerPartId, symbol.OwnerPartDisplayMode, symbol.GraphicallyLocked,
             symbol.Disabled, symbol.Dimmed, symbol.UniqueId, ownerIndex);
 
+        // Altium Designer's order: Symbol, Location, ScaleFactor (a coordinate), Orientation, LineWidth, Color, Mirror.
+        AddNonZero(parameters, "Symbol", symbol.SymbolType);
         AddCoordParam(parameters, "Location.X", symbol.Location.X);
         AddCoordParam(parameters, "Location.Y", symbol.Location.Y);
-        AddNonZero(parameters, "Color", symbol.Color);
-        parameters["Symbol"] = symbol.SymbolType.ToString(CultureInfo.InvariantCulture);
-        AddBool(parameters, "IsMirrored", symbol.IsMirrored);
+        AddCoordParam(parameters, "ScaleFactor", symbol.ScaleFactor);
         AddNonZero(parameters, "Orientation", symbol.Orientation);
         AddNonZero(parameters, "LineWidth", symbol.LineWidth);
-        AddNonZero(parameters, "ScaleFactor", symbol.ScaleFactor);
+        AddNonZero(parameters, "Color", symbol.Color);
+        AddBool(parameters, "Mirror", symbol.IsMirrored);
         AddUniqueId(parameters, symbol.UniqueId);
 
         writer.WriteCStringParameterBlock(parameters);
@@ -2061,6 +2062,11 @@ public sealed class SchLibWriter
     /// <summary>
     /// Adds a boolean parameter only if true.
     /// </summary>
+    private static void AddIfNotEmpty(Dictionary<string, string> parameters, string key, string? value)
+    {
+        if (!string.IsNullOrEmpty(value)) parameters[key] = value;
+    }
+
     private static void AddBool(Dictionary<string, string> parameters, string key, bool value)
     {
         if (value) parameters[key] = "T";

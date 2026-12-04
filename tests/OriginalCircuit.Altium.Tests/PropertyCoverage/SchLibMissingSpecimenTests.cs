@@ -297,7 +297,7 @@ public sealed class SchLibMissingSpecimenTests
             IsMirrored = true,
             Orientation = 1,
             LineWidth = 3,
-            ScaleFactor = 2,
+            ScaleFactor = Coord.FromMils(75),
             GraphicallyLocked = true,
             Disabled = true,
             Dimmed = true,
@@ -318,7 +318,7 @@ public sealed class SchLibMissingSpecimenTests
         Assert.True(s.IsMirrored);
         Assert.Equal(1, s.Orientation);
         Assert.Equal(3, s.LineWidth);
-        Assert.Equal(2, s.ScaleFactor);
+        Assert.Equal(Coord.FromMils(75), s.ScaleFactor);
         Assert.True(s.GraphicallyLocked);
         Assert.True(s.Disabled);
         Assert.True(s.Dimmed);
@@ -714,15 +714,16 @@ public sealed class SchLibMissingSpecimenTests
             ParamType = 1,
             ShowName = true,
             AreaColor = 0x808080,
-            AutoPosition = 2,
+            AutoPosition = false,
             IsConfigurable = true,
             IsRule = true,
             IsSystemParameter = true,
             TextHorzAnchor = 1,
             TextVertAnchor = 2,
             Description = "Test description",
-            AllowDatabaseSynchronize = true,
-            AllowLibrarySynchronize = true,
+            AllowDatabaseSynchronize = false,
+            AllowLibrarySynchronize = false,
+            IsImageParameter = true,
             NameIsReadOnly = true,
             PhysicalDesignator = "R1",
             ValueIsReadOnly = true,
@@ -755,18 +756,20 @@ public sealed class SchLibMissingSpecimenTests
         Assert.Equal(1, p.ParamType);
         Assert.True(p.ShowName);
         Assert.Equal(0x808080, p.AreaColor);
-        Assert.Equal(2, p.AutoPosition);
+        Assert.False(p.AutoPosition);
         Assert.True(p.IsConfigurable);
         Assert.True(p.IsRule);
         Assert.True(p.IsSystemParameter);
         Assert.Equal(1, p.TextHorzAnchor);
         Assert.Equal(2, p.TextVertAnchor);
         Assert.Equal("Test description", p.Description);
-        Assert.True(p.AllowDatabaseSynchronize);
-        Assert.True(p.AllowLibrarySynchronize);
+        Assert.False(p.AllowDatabaseSynchronize);
+        Assert.False(p.AllowLibrarySynchronize);
+        Assert.True(p.IsImageParameter);
         Assert.True(p.NameIsReadOnly);
         Assert.Equal("R1", p.PhysicalDesignator);
         Assert.True(p.ValueIsReadOnly);
+        Assert.Equal(SchParameterReadOnlyState.NameAndValue, p.ReadOnlyState);
         Assert.Equal("TestVariant", p.VariantOption);
         Assert.True(p.GraphicallyLocked);
         Assert.True(p.Disabled);

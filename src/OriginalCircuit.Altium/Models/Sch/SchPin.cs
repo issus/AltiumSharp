@@ -118,10 +118,10 @@ public sealed class SchPin : ISchPin, ISchComponentChild
     public string? SwapIdSequence { get; set; }
 
     /// <summary>
-    /// Whether the pin has Altium's swap part field (<c>part|&amp;|partpin</c>) or an empty one. Defaults to true, as
-    /// Altium writes it; false for a pin read without it.
+    /// Whether Altium's swap part field holds the <c>|&amp;|</c> delimiter even with no part-pin after it, as Altium
+    /// writes it for a new pin (<c>|&amp;|</c>). False for a pin read without it: an empty field, or a part alone.
     /// </summary>
-    internal bool HasSwapIdField { get; set; } = true;
+    internal bool HasSwapIdSeparator { get; set; } = true;
 
     /// <summary>
     /// The pin's propagation delay, in seconds (0 for none). A library keeps a nonzero delay beside the symbol's

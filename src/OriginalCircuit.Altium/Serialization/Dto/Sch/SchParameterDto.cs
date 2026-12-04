@@ -172,10 +172,17 @@ internal sealed partial record SchParameterDto
     public int AreaColor { get; init; }
 
     /// <summary>
-    /// Gets or sets the automatic positioning mode for the parameter.
+    /// Gets or sets whether Altium Designer does not place the parameter's text itself.
     /// </summary>
-    [AltiumParameter("AUTOPOSITION")]
-    public int AutoPosition { get; init; }
+    [AltiumParameter("NOTAUTOPOSITION")]
+    public bool NotAutoPosition { get; init; }
+
+    /// <summary>
+    /// Gets or sets whether Altium Designer does not place a designator's text itself: a designator keeps this in
+    /// place of <c>NotAutoPosition</c>, at the end of its record.
+    /// </summary>
+    [AltiumParameter("OVERRIDENOTAUTOPOSITION")]
+    public bool OverrideNotAutoPosition { get; init; }
 
     /// <summary>
     /// Gets or sets whether the parameter is configurable.
@@ -214,34 +221,28 @@ internal sealed partial record SchParameterDto
     public bool HideName { get; init; }
 
     /// <summary>
-    /// Gets or sets whether to allow database synchronization.
+    /// Gets or sets whether the parameter is not updated from a database.
     /// </summary>
-    [AltiumParameter("ALLOWDATABASESYNCHRONIZE")]
-    public bool AllowDatabaseSynchronize { get; init; }
+    [AltiumParameter("NOTALLOWDATABASESYNCHRONIZE")]
+    public bool NotAllowDatabaseSynchronize { get; init; }
 
     /// <summary>
-    /// Gets or sets whether to allow library synchronization.
+    /// Gets or sets whether the parameter is not updated from its library.
     /// </summary>
-    [AltiumParameter("ALLOWLIBRARYSYNCHRONIZE")]
-    public bool AllowLibrarySynchronize { get; init; }
+    [AltiumParameter("NOTALLOWLIBRARYSYNCHRONIZE")]
+    public bool NotAllowLibrarySynchronize { get; init; }
 
     /// <summary>
-    /// Gets or sets whether the parameter name is read-only.
+    /// Gets or sets whether the parameter holds an image.
     /// </summary>
-    [AltiumParameter("NAMEISREADONLY")]
-    public bool NameIsReadOnly { get; init; }
+    [AltiumParameter("ISIMAGEPARAMETER")]
+    public bool IsImageParameter { get; init; }
 
     /// <summary>
     /// Gets or sets the physical designator for the parameter.
     /// </summary>
     [AltiumParameter("PHYSICALDESIGNATOR")]
     public string? PhysicalDesignator { get; init; }
-
-    /// <summary>
-    /// Gets or sets whether the parameter value is read-only.
-    /// </summary>
-    [AltiumParameter("VALUEISREADONLY")]
-    public bool ValueIsReadOnly { get; init; }
 
     /// <summary>
     /// Gets or sets the variant option for this parameter.

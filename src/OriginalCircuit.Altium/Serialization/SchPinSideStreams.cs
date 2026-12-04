@@ -117,18 +117,20 @@ internal static class SchPinSideStreams
     }
 
     /// <summary>
-    /// The pin's swap part and part-pin as Altium holds them, in one string: <c>part|&amp;|partpin</c>, or empty for a
-    /// pin read without them.
+    /// The pin's swap part and part-pin as Altium holds them, in one string: <c>part|&amp;|partpin</c>, or, for a pin
+    /// read without the delimiter, the part alone (empty when it has none).
     /// </summary>
     internal static string SwapIdPartAndPartPin(SchPin pin) =>
-        pin.HasSwapIdField ? $"{pin.SwapIdPart}|&|{pin.SwapIdSequence}" : string.Empty;
+        pin.HasSwapIdSeparator || !string.IsNullOrEmpty(pin.SwapIdSequence)
+            ? $"{pin.SwapIdPart}|&|{pin.SwapIdSequence}"
+            : pin.SwapIdPart ?? string.Empty;
 
     /// <summary>Sets the pin's swap part and part-pin from the one string Altium holds them in.</summary>
     internal static void SetSwapIdPartAndPartPin(SchPin pin, string? value)
     {
         value ??= string.Empty;
         var separator = value.IndexOf("|&|", StringComparison.Ordinal);
-        pin.HasSwapIdField = value.Length > 0;
+        pin.HasSwapIdSeparator = separator >= 0;
         pin.SwapIdPart = separator >= 0 ? value[..separator] : value;
         pin.SwapIdSequence = separator >= 0 ? value[(separator + 3)..] : string.Empty;
     }

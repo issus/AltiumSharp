@@ -407,6 +407,11 @@ public sealed class SchLibReader
             component.StorageClsid = Guid.NewGuid();
         // Altium Designer gives every pin with a custom text position its vertical margins.
         component.OmitsPinVerticalMargins = false;
+        // It reads a missing library path, source library, sheet part file or target file as "*", and writes it so.
+        if (string.IsNullOrEmpty(component.LibraryPath)) component.LibraryPath = "*";
+        if (string.IsNullOrEmpty(component.SourceLibraryName)) component.SourceLibraryName = "*";
+        if (string.IsNullOrEmpty(component.SheetPartFileName)) component.SheetPartFileName = "*";
+        if (string.IsNullOrEmpty(component.TargetFileName)) component.TargetFileName = "*";
 
         // Each child with the parameters it owns: a parameter's OwnerIndex is its owner's record index (the
         // component's record is 0, so child i is record i + 1).
@@ -1934,21 +1939,21 @@ public sealed class SchLibReader
             ParamType = dto.ParamType,
             ShowName = dto.ShowName,
             IsMirrored = dto.IsMirrored,
-            IsReadOnly = dto.ReadOnlyState != 0,
+            ReadOnlyState = (SchParameterReadOnlyState)dto.ReadOnlyState,
             Description = dto.Description,
             AreaColor = dto.AreaColor,
-            AutoPosition = dto.AutoPosition,
+            // A designator keeps its NotAutoPosition as OverrideNotAutoPosition.
+            AutoPosition = !(dto.NotAutoPosition || dto.OverrideNotAutoPosition),
             IsConfigurable = dto.IsConfigurable,
             IsRule = dto.IsRule,
             IsSystemParameter = dto.IsSystemParameter,
             TextHorzAnchor = dto.TextHorzAnchor,
             TextVertAnchor = dto.TextVertAnchor,
             HideName = dto.HideName,
-            AllowDatabaseSynchronize = dto.AllowDatabaseSynchronize,
-            AllowLibrarySynchronize = dto.AllowLibrarySynchronize,
-            NameIsReadOnly = dto.NameIsReadOnly,
+            AllowDatabaseSynchronize = !dto.NotAllowDatabaseSynchronize,
+            AllowLibrarySynchronize = !dto.NotAllowLibrarySynchronize,
+            IsImageParameter = dto.IsImageParameter,
             PhysicalDesignator = dto.PhysicalDesignator,
-            ValueIsReadOnly = dto.ValueIsReadOnly,
             VariantOption = dto.VariantOption,
             OwnerIndex = dto.OwnerIndex,
             IsNotAccessible = dto.IsNotAccessible,
@@ -2039,10 +2044,10 @@ public sealed class SchLibReader
         {
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             SymbolType = dto.Symbol,
-            IsMirrored = dto.IsMirrored,
+            IsMirrored = dto.Mirror || dto.IsMirrored,
             Orientation = dto.Orientation,
             LineWidth = dto.LineWidth,
-            ScaleFactor = dto.ScaleFactor != 0 ? dto.ScaleFactor : 1,
+            ScaleFactor = CoordFromDxp(dto.ScaleFactor, dto.ScaleFactorFrac),
             Color = dto.Color,
             OwnerIndex = dto.OwnerIndex,
             IsNotAccessible = dto.IsNotAccessible,
