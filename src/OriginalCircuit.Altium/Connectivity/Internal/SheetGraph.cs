@@ -93,6 +93,10 @@ internal sealed class SheetGraph
                 if (sc.PartCount > 1 && sc.CurrentPartId > 0
                     && pin.OwnerPartId > 0 && pin.OwnerPartId != sc.CurrentPartId)
                     continue;
+                // A component with alternate views (display modes) carries a copy of each pin per view; only the
+                // view shown on the sheet (DisplayMode) is placed.
+                if (sc.DisplayModeCount > 1 && pin.OwnerPartDisplayMode != sc.DisplayMode)
+                    continue;
 
                 var tip = SchDesignators.PinTip(pin);
                 var e = NewElement(ElementKind.Pin, pin, global);

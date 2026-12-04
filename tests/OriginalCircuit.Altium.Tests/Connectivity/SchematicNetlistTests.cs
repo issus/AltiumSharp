@@ -411,4 +411,26 @@ public class SchematicNetlistTests
         // U1.8 (other unit) is on its own net, not joined to U1.1.
         Assert.NotEqual(nl.NetForPin("U1", "1"), nl.NetForPin("U1", "8"));
     }
+
+    [Theory]
+    [InlineData(0, "U2")]
+    [InlineData(1, "U3")]
+    public void AlternateView_Pins_Connect_Only_In_The_View_Shown(int displayMode, string connectedTo)
+    {
+        // U1 has a normal and an alternate view, each with its own copy of pin 1 in a different place; only the
+        // copy in the view the sheet shows (DisplayMode) is placed.
+        var u1 = new SchComponent { Name = "ALT", PartCount = 1, DisplayModeCount = 2, DisplayMode = displayMode };
+        u1.AddParameter(new SchParameter { Name = "Designator", Value = "U1" });
+        u1.AddPin(SchPin.Create("1").At(Coord.FromMils(0), Coord.FromMils(0))
+            .Length(Coord.FromMils(0)).Orient(PinOrientation.Right).Build());
+        u1.AddPin(SchPin.Create("1").At(Coord.FromMils(300), Coord.FromMils(0))
+            .Length(Coord.FromMils(0)).Orient(PinOrientation.Right).Build());
+        ((SchPin)u1.Pins[1]).OwnerPartDisplayMode = 1;
+
+        var nl = Solve(u1, Comp("U2", ("1", 200, 0)), Wire((0, 0), (200, 0)),
+            Comp("U3", ("1", 500, 0)), Wire((300, 0), (500, 0)));
+
+        var net = Assert.Single(nl.Nets, n => n.Pins.Any(p => p.ComponentDesignator == "U1"));
+        Assert.Equal(["U1", connectedTo], net.Pins.Select(p => p.ComponentDesignator).Order());
+    }
 }
