@@ -398,21 +398,62 @@ public sealed partial class SchDocAuthoringTests
     }
 
     [Fact]
-    public void PortAndSheetEntryNames_NotInAnsi_AreReadBackFromTheirUtf8Form()
+    public void TextNotInAnsi_IsWrittenAlsoInUtf8AndReadBackFromIt()
     {
-        // Altium stores a name with characters Windows-1252 lacks twice: as UTF-8 under %UTF8%Name, then as ANSI.
+        // Altium Designer stores a value with characters beyond plain ASCII twice, whatever the field: as UTF-8 under a
+        // %UTF8% key, then as ANSI (Windows-1252), which has no Ω (it writes "O" for it, as here). Every text of a
+        // sheet is read back from its UTF-8 form.
         var document = new SchDocument();
-        document.AddPrimitive(new SchPort { Name = "Ω_SENSE", HarnessType = "µBUS", Location = P(1000, 1000) });
-        var symbol = new SchSheetSymbol { Location = P(2000, 2000), XSize = Coord.FromMils(500), YSize = Coord.FromMils(300) };
+        var component = new SchComponent { Name = "ΩPART", Description = "Ω desc", Location = P(1000, 1000) };
+        component.AddPin(new SchPin
+        {
+            Name = "Ω_IN", Designator = "1", Description = "Ω pin", Location = P(1000, 1000), Length = Coord.FromMils(200),
+        });
+        document.AddComponent(component);
+        document.AddPrimitive(new SchNetLabel { Text = "Ω_NET", Location = P(2000, 2000) });
+        document.AddPrimitive(new SchPowerObject { Text = "Ω_PWR", Location = P(2500, 2000) });
+        document.AddPrimitive(new SchLabel { Text = "Ω label", Location = P(3000, 2000) });
+        document.AddPrimitive(new SchTextFrame { Text = "Ω frame", Corner1 = P(3000, 1000), Corner2 = P(3500, 1500) });
+        document.AddPrimitive(new SchNote { Text = "Ω note", Author = "Ω author", Corner1 = P(4000, 1000), Corner2 = P(4500, 1500) });
+        document.AddPrimitive(new SchHyperlink { Text = "Ω link", Location = P(4000, 2000) });
+        document.AddPrimitive(new SchPort { Name = "Ω_SENSE", HarnessType = "µBUS", Location = P(1000, 3000) });
+        var symbol = new SchSheetSymbol
+        {
+            Location = P(5000, 3000), XSize = Coord.FromMils(500), YSize = Coord.FromMils(300),
+            SheetName = "Ω_SHEET", FileName = "Ω.SchDoc",
+        };
         symbol.AddEntry(new SchSheetEntry { Name = "Ω_SENSE", HarnessType = "µBUS", DistanceFromTop = Coord.FromMils(100) });
         document.AddPrimitive(symbol);
 
-        var read = Read(Write(document));
+        var file = Write(document);
 
+        // The UTF-8 bytes and the ANSI form, both shown here as Latin-1.
+        Assert.Contains(Records(file), r => r.StartsWith("|RECORD=25|", StringComparison.Ordinal) &&
+            r.Contains("|%UTF8%Text=Î©_NET|||Text=O_NET|", StringComparison.Ordinal));
+        Assert.Contains(Records(file), r => r.StartsWith("|RECORD=28|", StringComparison.Ordinal) &&
+            r.Contains("|%UTF8%Text=Î© frame|||Text=O frame|", StringComparison.Ordinal));
+
+        var read = Read(file);
+        var placed = Assert.Single(read.Components);
+        Assert.Equal(("ΩPART", "Ω desc"), (placed.Name, placed.Description));
+        var pin = (SchPin)Assert.Single(placed.Pins);
+        Assert.Equal(("Ω_IN", "Ω pin"), (pin.Name, pin.Description));
+        Assert.Equal("Ω_NET", Assert.Single(read.NetLabels).Text);
+        Assert.Equal("Ω_PWR", Assert.Single(read.PowerObjects).Text);
+        Assert.Equal("Ω label", Assert.Single(read.Labels).Text);
+        Assert.Equal("Ω frame", Assert.Single(read.TextFrames).Text);
+        var note = (SchNote)Assert.Single(read.Notes);
+        Assert.Equal(("Ω note", "Ω author"), (note.Text, note.Author));
+        Assert.Equal("Ω link", ((SchHyperlink)Assert.Single(read.Hyperlinks)).Text);
         var port = Assert.Single(read.Ports);
         Assert.Equal(("Ω_SENSE", "µBUS"), (port.Name, port.HarnessType));
-        var entry = Assert.Single(Assert.Single(read.SheetSymbols).Entries);
+        var sheet = (SchSheetSymbol)Assert.Single(read.SheetSymbols);
+        Assert.Equal(("Ω_SHEET", "Ω.SchDoc"), (sheet.SheetName, sheet.FileName));
+        var entry = Assert.Single(sheet.Entries);
         Assert.Equal(("Ω_SENSE", "µBUS"), (entry.Name, entry.HarnessType));
+
+        // Read and saved, it is the same file.
+        Assert.Equal(Records(file, maskIds: false), Records(Write(read), maskIds: false));
     }
 
     [Fact]

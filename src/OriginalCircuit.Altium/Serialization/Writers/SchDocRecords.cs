@@ -69,6 +69,44 @@ internal static class SchDocRecords
         return r.Items;
     }
 
+    /// <summary>
+    /// Whether Altium Designer stores a value in UTF-8 as well as ANSI: when it has a character beyond '~' other than
+    /// U+008E, the stand-in for '|' (StrUtils.HasNonAnsiSymbols).
+    /// </summary>
+    private static bool NeedsUtf8(string value)
+    {
+        foreach (var c in value)
+        {
+            if (c > '~' && c != '') return true;
+        }
+        return false;
+    }
+
+    // The UTF-8 form of a value, trimmed as Altium writes it, one character per byte for the record's ANSI encoding.
+    private static string Utf8(string value) => AltiumEncoding.EncodeUtf8ParameterValue(value.Trim());
+
+    /// <summary>
+    /// A record built here other than through <see cref="Record"/> with each value Altium would also store in UTF-8 in
+    /// that form, before the value itself (see <see cref="Record.Text"/>).
+    /// </summary>
+    private static List<KeyValuePair<string, string>> WithUtf8(IEnumerable<KeyValuePair<string, string>> record)
+    {
+        var result = new List<KeyValuePair<string, string>>();
+        foreach (var (key, value) in record)
+        {
+            if (NeedsUtf8(value))
+            {
+                result.Add(new("%UTF8%" + key, Utf8(value)));
+                result.Add(new("||" + key, value));
+            }
+            else
+            {
+                result.Add(new(key, value));
+            }
+        }
+        return result;
+    }
+
     /// <summary>Builds one record's parameters, leaving out the values Altium leaves out.</summary>
     private sealed class Record
     {
@@ -98,10 +136,7 @@ internal static class SchDocRecords
             if (value) Add(key, "T");
         }
 
-        public void String(string key, string? value)
-        {
-            if (!string.IsNullOrEmpty(value)) Add(key, value);
-        }
+        public void String(string key, string? value) => Text(key, value);
 
         /// <summary>
         /// A text value as Altium stores one: plain ASCII as it is, anything else as UTF-8 under a <c>%UTF8%</c> key
@@ -110,12 +145,12 @@ internal static class SchDocRecords
         public void Text(string key, string? value)
         {
             if (string.IsNullOrEmpty(value)) return;
-            if (Ascii.IsValid(value))
+            if (!NeedsUtf8(value))
             {
                 Add(key, value);
                 return;
             }
-            Add("%UTF8%" + key, AltiumEncoding.EncodeUtf8ParameterValue(value));
+            Add("%UTF8%" + key, Utf8(value));
             Add("||" + key, value);
         }
 
@@ -527,6 +562,41 @@ internal static class SchDocRecords
         return r.Items;
     }
 
+    /// <summary>
+    /// A text frame's record (RECORD=28), in the order Altium writes one (ExportTextFrame), with the keys older files
+    /// also have (LineStyle, Orientation, Transparent) where those files have them.
+    /// </summary>
+    private static List<KeyValuePair<string, string>> TextFrame(SchTextFrame t, int? ownerIndex, int indexInSheet)
+    {
+        var r = new Record("28");
+        r.Placement(ownerIndex, t.IsNotAccessible, indexInSheet, t.OwnerPartId, t.OwnerPartDisplayMode, t.GraphicallyLocked);
+        r.Coord("Location.X", t.Corner1.X);
+        r.Coord("Location.Y", t.Corner1.Y);
+        r.Coord("Corner.X", t.Corner2.X);
+        r.Coord("Corner.Y", t.Corner2.Y);
+        r.Int("LineWidth", t.LineWidth);
+        r.Int("Color", t.BorderColor);
+        r.Int("LineStyle", t.LineStyle);
+        r.Int("AreaColor", t.FillColor);
+        r.Int("TextColor", t.TextColor);
+        r.Int("FontID", t.FontId);
+        r.Bool("IsSolid", t.IsFilled);
+        r.Bool("ShowBorder", t.ShowBorder);
+        r.Int("Orientation", t.Orientation);
+        r.Int("Alignment", (int)t.Alignment);
+        r.Bool("WordWrap", t.WordWrap);
+        r.Bool("ClipToRect", t.ClipToRect);
+        r.Text("Text", t.Text);
+        r.Int("TextMargin", t.TextMargin);
+        r.Int("TextMargin_Frac", t.TextMarginFrac);
+        r.Bool("Transparent", t.IsTransparent);
+        r.String("UniqueID", t.UniqueId);
+        // Kept by the model but not by Altium Designer's own records.
+        r.Bool("Disabled", t.Disabled);
+        r.Bool("Dimmed", t.Dimmed);
+        return r.Items;
+    }
+
     /// <summary>A port's record (RECORD=18), in the order Altium writes one.</summary>
     private static List<KeyValuePair<string, string>> Port(SchPort p, int? ownerIndex, int indexInSheet)
     {
@@ -646,7 +716,7 @@ internal static class SchDocRecords
             case SchRoundedRectangle p: return Captured(w => SchLibWriter.WriteRoundedRectangleRecord(w, p, ref index), ownerIndex, indexInSheet);
             case SchPie p: return Captured(w => SchLibWriter.WritePieRecord(w, p, ref index), ownerIndex, indexInSheet);
             case SchEllipticalArc p: return Captured(w => SchLibWriter.WriteEllipticalArcRecord(w, p, ref index), ownerIndex, indexInSheet);
-            case SchTextFrame p: return Captured(w => SchLibWriter.WriteTextFrameRecord(w, p, ref index), ownerIndex, indexInSheet);
+            case SchTextFrame p: return TextFrame(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
             case SchImage p: return Captured(w => SchLibWriter.WriteImageRecord(w, p, ref index), ownerIndex, indexInSheet);
             case SchSymbol p: return Captured(w => SchLibWriter.WriteSymbolRecord(w, p, ref index), ownerIndex, indexInSheet);
             case SchNoErc p: return NoErc(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
@@ -853,7 +923,7 @@ internal static class SchDocRecords
         if (harness.IndexInSheet != 0) parameters["IndexInSheet"] = harness.IndexInSheet.ToString(CultureInfo.InvariantCulture);
         if (harness.OwnerPartId != 0) parameters["OwnerPartId"] = harness.OwnerPartId.ToString(CultureInfo.InvariantCulture);
         if (!string.IsNullOrEmpty(harness.UniqueId)) parameters["UniqueID"] = harness.UniqueId;
-        return parameters.ToList();
+        return WithUtf8(parameters);
     }
 
     private static List<KeyValuePair<string, string>> HarnessConnector(SchHarnessConnector c)
@@ -869,7 +939,7 @@ internal static class SchDocRecords
         if (c.Color != 0) parameters["Color"] = c.Color.ToString(CultureInfo.InvariantCulture);
         if (c.AreaColor != 0) parameters["AreaColor"] = c.AreaColor.ToString(CultureInfo.InvariantCulture);
         if (!string.IsNullOrEmpty(c.UniqueId)) parameters["UniqueID"] = c.UniqueId;
-        return parameters.ToList();
+        return WithUtf8(parameters);
     }
 
     private static List<KeyValuePair<string, string>> HarnessEntry(SchHarnessEntry e)
@@ -888,7 +958,7 @@ internal static class SchDocRecords
         if (e.TextColor != 0) parameters["TextColor"] = e.TextColor.ToString(CultureInfo.InvariantCulture);
         if (e.TextFontId != 0) parameters["TextFontID"] = e.TextFontId.ToString(CultureInfo.InvariantCulture);
         if (!string.IsNullOrEmpty(e.UniqueId)) parameters["UniqueID"] = e.UniqueId;
-        return parameters.ToList();
+        return WithUtf8(parameters);
     }
 
     private static List<KeyValuePair<string, string>> HarnessType(SchHarnessType t)
@@ -904,7 +974,7 @@ internal static class SchDocRecords
         if (t.TextColor != 0) parameters["TextColor"] = t.TextColor.ToString(CultureInfo.InvariantCulture);
         parameters["FontID"] = t.FontId.ToString(CultureInfo.InvariantCulture);
         if (!string.IsNullOrEmpty(t.UniqueId)) parameters["UniqueID"] = t.UniqueId;
-        return parameters.ToList();
+        return WithUtf8(parameters);
     }
 
     private static List<KeyValuePair<string, string>> CompileMask(SchCompileMask mask)
@@ -920,7 +990,7 @@ internal static class SchDocRecords
         if (mask.Color != 0) parameters["Color"] = mask.Color.ToString(CultureInfo.InvariantCulture);
         if (mask.AreaColor != 0) parameters["AreaColor"] = mask.AreaColor.ToString(CultureInfo.InvariantCulture);
         if (!string.IsNullOrEmpty(mask.UniqueId)) parameters["UniqueID"] = mask.UniqueId;
-        return parameters.ToList();
+        return WithUtf8(parameters);
     }
 
     private static List<KeyValuePair<string, string>> Note(SchNote note)
@@ -943,7 +1013,7 @@ internal static class SchDocRecords
         if (note.ClipToRect) parameters["ClipToRect"] = "T";
         if (!string.IsNullOrEmpty(note.Author)) parameters["Author"] = note.Author;
         if (!string.IsNullOrEmpty(note.UniqueId)) parameters["UniqueID"] = note.UniqueId;
-        return parameters.ToList();
+        return WithUtf8(parameters);
     }
 
     private static List<KeyValuePair<string, string>> Hyperlink(SchHyperlink hyperlink)
@@ -962,7 +1032,7 @@ internal static class SchDocRecords
         if (hyperlink.Justification != 0) parameters["Justification"] = hyperlink.Justification.ToString(CultureInfo.InvariantCulture);
         if (hyperlink.AreaColor != 0) parameters["AreaColor"] = hyperlink.AreaColor.ToString(CultureInfo.InvariantCulture);
         if (!string.IsNullOrEmpty(hyperlink.UniqueId)) parameters["UniqueID"] = hyperlink.UniqueId;
-        return parameters.ToList();
+        return WithUtf8(parameters);
     }
 
     #endregion

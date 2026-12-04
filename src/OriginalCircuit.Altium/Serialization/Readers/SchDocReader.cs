@@ -420,15 +420,37 @@ public sealed class SchDocReader
             component.Comment = component.GetParameterValue("Comment");
     }
 
+    /// <summary>
+    /// A record's parameters with every value Altium also stored as UTF-8 taken from that form, decoded. Altium Designer
+    /// writes a value with characters beyond plain ASCII twice, as <c>|%UTF8%Key=…|||Key=…</c>: its UTF-8 bytes, then
+    /// its ANSI (Windows-1252) form, which loses what that code page lacks. Keys lose the '|'s they are read with.
+    /// </summary>
+    internal static Dictionary<string, string> DecodedParameters(Dictionary<string, string> parameters)
+    {
+        var decoded = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (rawKey, value) in parameters)
+        {
+            var key = rawKey.TrimStart('|');
+            if (key.StartsWith("%UTF8%", StringComparison.OrdinalIgnoreCase))
+                decoded[key[6..]] = AltiumEncoding.DecodeUtf8ParameterValue(value);
+            else
+                decoded.TryAdd(key, value);
+        }
+        return decoded;
+    }
+
+    private static ParameterCollection Decoded(Dictionary<string, string> parameters) =>
+        SchLibReader.ToParameterCollection(DecodedParameters(parameters));
+
     private static SchComponent CreateComponent(Dictionary<string, string> parameters)
     {
-        var paramCollection = SchLibReader.ToParameterCollection(parameters);
+        var paramCollection = Decoded(parameters);
         var dto = SchComponentDto.FromParameters(paramCollection);
 
         var component = new SchComponent(Loaded.FromFile)
         {
             Name = dto.LibReference ?? dto.DesignItemId ?? string.Empty,
-            Description = SchLibReader.DecodeText(parameters, "ComponentDescription", dto.ComponentDescription),
+            Description = dto.ComponentDescription,
             PartCount = Math.Max(0, dto.PartCount - 1),
             UniqueId = dto.UniqueId,
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
@@ -501,14 +523,14 @@ public sealed class SchDocReader
     {
         // Delegate to the shared primitive creation logic in SchLibReader
         // We reuse the same method by calling it through reflection-free approach
-        var paramCollection = SchLibReader.ToParameterCollection(parameters);
+        var paramCollection = Decoded(parameters);
 
         return recordType switch
         {
             SchRecordType.Pin => CreatePin(parameters, paramCollection),
             SchRecordType.Line => CreateLine(paramCollection),
             SchRecordType.Rectangle => CreateRectangle(paramCollection),
-            SchRecordType.Label => CreateLabel(paramCollection, parameters),
+            SchRecordType.Label => CreateLabel(paramCollection),
             SchRecordType.Wire => CreateWire(parameters, paramCollection),
             SchRecordType.Polyline => CreatePolyline(parameters, paramCollection),
             SchRecordType.Polygon => CreatePolygon(parameters, paramCollection),
@@ -529,11 +551,11 @@ public sealed class SchDocReader
             SchRecordType.NoErc => CreateNoErc(paramCollection),
             SchRecordType.BusEntry => CreateBusEntry(paramCollection),
             SchRecordType.Bus => CreateBus(parameters, paramCollection),
-            SchRecordType.Port => CreatePort(paramCollection, parameters),
+            SchRecordType.Port => CreatePort(paramCollection),
             SchRecordType.SheetSymbol => CreateSheetSymbol(paramCollection),
-            SchRecordType.SheetEntry => CreateSheetEntry(paramCollection, parameters),
-            SchRecordType.SheetName => CreateSheetSymbolLabel(paramCollection, parameters, isFileName: false),
-            SchRecordType.SheetFileName => CreateSheetSymbolLabel(paramCollection, parameters, isFileName: true),
+            SchRecordType.SheetEntry => CreateSheetEntry(paramCollection),
+            SchRecordType.SheetName => CreateSheetSymbolLabel(paramCollection, isFileName: false),
+            SchRecordType.SheetFileName => CreateSheetSymbolLabel(paramCollection, isFileName: true),
             SchRecordType.Blanket => CreateBlanket(parameters, paramCollection),
             SchRecordType.ParameterSet => CreateParameterSet(paramCollection),
             SchRecordType.ImplementationList => "ImplementationList", // Container marker
@@ -815,12 +837,12 @@ public sealed class SchDocReader
         };
     }
 
-    private static SchLabel CreateLabel(ParameterCollection p, Dictionary<string, string> parameters)
+    private static SchLabel CreateLabel(ParameterCollection p)
     {
         var dto = Dto.Sch.SchLabelDto.FromParameters(p);
         return new SchLabel(Loaded.FromFile)
         {
-            Text = SchLibReader.DecodeText(parameters, "Text", dto.Text) ?? string.Empty,
+            Text = dto.Text ?? string.Empty,
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             FontId = dto.FontId,
             Justification = (TextJustification)dto.Justification,
@@ -1137,12 +1159,10 @@ public sealed class SchDocReader
     {
         var dto = Dto.Sch.SchParameterDto.FromParameters(p);
         var isUtf8 = rawParameters?.ContainsKey("%UTF8%TEXT") == true;
-        var value = dto.Text ?? string.Empty;
-        if (isUtf8) value = AltiumEncoding.DecodeUtf8ParameterValue(value);
         return new SchParameter(Loaded.FromFile)
         {
-            Name = (rawParameters != null ? SchLibReader.DecodeText(rawParameters, "Name", dto.Name) : dto.Name) ?? string.Empty,
-            Value = value,
+            Name = dto.Name ?? string.Empty,
+            Value = dto.Text ?? string.Empty,
             TextIsUtf8 = isUtf8,
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             Orientation = dto.Orientation,
@@ -1198,6 +1218,7 @@ public sealed class SchDocReader
             LineWidth = dto.LineWidth,
             LineStyle = dto.LineStyle,
             TextMargin = dto.TextMargin,
+            TextMarginFrac = dto.TextMarginFrac,
             IsFilled = dto.IsSolid,
             IsTransparent = dto.Transparent,
             ShowBorder = dto.ShowBorder,
@@ -1405,14 +1426,14 @@ public sealed class SchDocReader
         return bus;
     }
 
-    private static SchPort CreatePort(ParameterCollection p, Dictionary<string, string> parameters)
+    private static SchPort CreatePort(ParameterCollection p)
     {
         var dto = Dto.Sch.SchPortDto.FromParameters(p);
         return new SchPort(Loaded.FromFile)
         {
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             // A port without a name or a height is read as Altium Designer reads one: named "Port", 100 mil high.
-            Name = SchLibReader.DecodeText(parameters, "Name", dto.Name) ?? "Port",
+            Name = dto.Name ?? "Port",
             IoType = dto.IoType,
             Style = dto.Style,
             Alignment = dto.Alignment,
@@ -1422,9 +1443,9 @@ public sealed class SchDocReader
             BorderWidth = dto.BorderWidth,
             AutoSize = dto.AutoSize,
             ConnectedEnd = dto.ConnectedEnd,
-            CrossReference = SchLibReader.DecodeText(parameters, "CrossReference", dto.CrossReference),
+            CrossReference = dto.CrossReference,
             ShowNetName = !p["PORTNAMEISHIDDEN"].AsBool(),
-            HarnessType = SchLibReader.DecodeText(parameters, "HarnessType", dto.HarnessType),
+            HarnessType = dto.HarnessType,
             HarnessColor = dto.HarnessColor,
             IsCustomStyle = dto.IsCustomStyle,
             FontId = dto.FontId,
@@ -1479,7 +1500,7 @@ public sealed class SchDocReader
         };
     }
 
-    private static SchSheetEntry CreateSheetEntry(ParameterCollection p, Dictionary<string, string> parameters)
+    private static SchSheetEntry CreateSheetEntry(ParameterCollection p)
     {
         var dto = Dto.Sch.SchSheetEntryDto.FromParameters(p);
         return new SchSheetEntry(Loaded.FromFile)
@@ -1488,11 +1509,11 @@ public sealed class SchDocReader
             // DistanceFromTop is stored in 100-mil steps (1 = 100 mils, = 10 DXP), NOT DXP — using DXP
             // here clustered every entry against the top edge. The _Frac1 remainder is raw coord units.
             DistanceFromTop = CoordFromDxp(dto.DistanceFromTop * 10, dto.DistanceFromTopFrac1),
-            Name = SchLibReader.DecodeText(parameters, "Name", dto.Name) ?? string.Empty,
+            Name = dto.Name ?? string.Empty,
             IoType = dto.IoType,
             Style = dto.Style,
             ArrowKind = SchDocRecords.ArrowKind(p),
-            HarnessType = SchLibReader.DecodeText(parameters, "HarnessType", dto.HarnessType),
+            HarnessType = dto.HarnessType,
             HarnessColor = dto.HarnessColor,
             FontId = p["TEXTFONTID"].AsIntOrDefault(dto.FontId),
             Color = dto.Color,
@@ -1522,8 +1543,8 @@ public sealed class SchDocReader
         public required bool IsFileName { get; init; }
     }
 
-    private static SheetLabelMarker CreateSheetSymbolLabel(ParameterCollection p, Dictionary<string, string> parameters, bool isFileName) =>
-        new() { Label = CreateLabel(p, parameters), IsFileName = isFileName };
+    private static SheetLabelMarker CreateSheetSymbolLabel(ParameterCollection p, bool isFileName) =>
+        new() { Label = CreateLabel(p), IsFileName = isFileName };
 
     private static SchBlanket CreateBlanket(Dictionary<string, string> parameters, ParameterCollection p)
     {
@@ -1735,7 +1756,7 @@ public sealed class SchDocReader
             var index = 0;
             while (reader.HasMore)
             {
-                var p = SchLibReader.ReadRecordParameters(reader);
+                var p = SchLibReader.ReadRecordParameters(reader) is { } read ? DecodedParameters(read) : null;
                 if (p == null || p.Count == 0) { index++; continue; }
                 if (!p.TryGetValue("RECORD", out var rts) || !int.TryParse(rts, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rt)) { index++; continue; }
                 var owner = p.TryGetValue("OWNERINDEX", out var os) && int.TryParse(os, NumberStyles.Integer, CultureInfo.InvariantCulture, out var oi) ? oi : 0;
