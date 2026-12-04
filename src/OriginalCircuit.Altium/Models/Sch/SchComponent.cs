@@ -664,13 +664,10 @@ public sealed class SchComponent : ISchComponent
     }
 
     /// <summary>
-    /// Whether a child has not been given a part yet: -1, which new pins and graphics start with. Sheet objects
-    /// (wires, junctions, net labels, power ports, images, symbols) start at 0 instead, so for them 0 means no
-    /// part too; set their <c>OwnerPartId</c> to 0 after adding one to put it in part zero.
+    /// Whether a child has not been given a part yet: -1, which every new pin, graphic and sheet object starts with.
+    /// 0 is part zero for every type.
     /// </summary>
-    private static bool IsInNoPart(ISchComponentChild child) =>
-        child.OwnerPartId < 0
-        || child.OwnerPartId == 0 && child is SchWire or SchJunction or SchNetLabel or SchPowerObject or SchImage or SchSymbol;
+    private static bool IsInNoPart(ISchComponentChild child) => child.OwnerPartId < 0;
 
     /// <summary>
     /// Adds a pin to the component.

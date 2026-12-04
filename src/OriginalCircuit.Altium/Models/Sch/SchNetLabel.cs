@@ -62,9 +62,10 @@ public sealed class SchNetLabel : ISchNetLabel, ISchComponentChild
     public int IndexInSheet { get; set; }
 
     /// <summary>
-    /// Part ID of the owning component (for multi-part components).
+    /// Part ID of the owning component (for multi-part components). -1, the default, means no part: the value Altium
+    /// Designer gives an object placed on a sheet rather than drawn into a component.
     /// </summary>
-    public int OwnerPartId { get; set; }
+    public int OwnerPartId { get; set; } = -1;
 
     /// <summary>
     /// Display mode of the owning part.
