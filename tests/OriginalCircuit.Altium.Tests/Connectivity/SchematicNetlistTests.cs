@@ -294,6 +294,7 @@ public class SchematicNetlistTests
             XSize = Coord.FromMils(500),
             YSize = Coord.FromMils(600),
             PrimaryConnectionPosition = Coord.FromMils(300),
+            Side = 0, // the bundle connects on the left
         };
         conn.Entries.Add(new SchHarnessEntry { Text = member, Side = 1, DistanceFromTop = Coord.FromMils(100) });
 
@@ -332,6 +333,43 @@ public class SchematicNetlistTests
         Assert.NotNull(na);
         Assert.NotNull(nb);
         Assert.Equal(na, nb); // BUS.SIG reconnected across the two breakouts
+    }
+
+    [Fact]
+    public void Harness_Bundle_Connects_On_The_Side_Its_Connector_Names()
+    {
+        // The second connector takes its bundle on the right (HarnessConnectorSide=1, where Altium Designer puts it on
+        // a new connector), its member leaving on the left: the signal harness reaches its right edge, not its left.
+        var (c1, sh1, p1, w1) = HarnessBreakout(2000, 3000, "BUS", "SIG", 2700, 2900);
+        var a = Comp("A", ("1", 2700, 2900));
+
+        var c2 = new SchHarnessConnector
+        {
+            Location = new CoordPoint(Coord.FromMils(6000), Coord.FromMils(3000)),
+            XSize = Coord.FromMils(500),
+            YSize = Coord.FromMils(600),
+            PrimaryConnectionPosition = Coord.FromMils(300),
+        };
+        Assert.Equal(1, c2.Side);
+        c2.Entries.Add(new SchHarnessEntry { Text = "SIG", Side = 0, DistanceFromTop = Coord.FromMils(100) });
+        var sh2 = new SchSignalHarness();
+        sh2.Vertices.Add(new CoordPoint(Coord.FromMils(6500), Coord.FromMils(2700)));
+        sh2.Vertices.Add(new CoordPoint(Coord.FromMils(7000), Coord.FromMils(2700)));
+        var p2 = new SchPort
+        {
+            Name = "BUS",
+            HarnessType = "BUS",
+            Location = new CoordPoint(Coord.FromMils(7000), Coord.FromMils(2700)),
+            Width = Coord.FromMils(200),
+            ConnectedEnd = 1,
+        };
+        var w2 = Wire((6000, 2900), (5300, 2900));
+        var b = Comp("B", ("1", 5300, 2900));
+
+        var nl = Solve(c1, sh1, p1, w1, a, c2, sh2, p2, w2, b);
+
+        Assert.NotNull(nl.NetForPin("A", "1"));
+        Assert.Equal(nl.NetForPin("A", "1"), nl.NetForPin("B", "1"));
     }
 
     // ---- net intents (directives) ---------------------------------------------------------------

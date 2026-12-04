@@ -175,7 +175,9 @@ internal sealed class SheetGraph
         // --- Harness connectors: bundle point + per-member entry connection points ---
         foreach (var hc in Doc.HarnessConnectors)
         {
-            var bundlePoint = new CoordPoint(hc.Location.X, hc.Location.Y - hc.PrimaryConnectionPosition);
+            // The bundle connects on the side the connector names (HarnessConnectorSide: 0 left, 1 right).
+            var bundleX = hc.Side == 1 ? hc.Location.X + hc.XSize : hc.Location.X;
+            var bundlePoint = new CoordPoint(bundleX, hc.Location.Y - hc.PrimaryConnectionPosition);
             var info = new HarnessConnectorInfo(hc, bundlePoint, SheetId);
             foreach (var entry in hc.Entries)
             {
