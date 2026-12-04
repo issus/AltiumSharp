@@ -8,6 +8,22 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchCompileMask
 {
+    /// <summary>
+    /// Creates a compile mask with the properties Altium Designer gives one placed on a sheet: a dark red border on a
+    /// light grey fill, with a fresh UniqueID, owned by no part (<see cref="OwnerPartId"/> -1).
+    /// </summary>
+    public SchCompileMask()
+    {
+        Color = 128;
+        AreaColor = 0xFAFAFA;
+        UniqueId = AltiumUniqueId.New();
+    }
+
+    /// <summary>Creates a compile mask with no defaults, for a reader to fill in from a file.</summary>
+    internal SchCompileMask(Loaded _)
+    {
+    }
+
     /// <summary>First corner (location) of the mask rectangle.</summary>
     public CoordPoint Corner1 { get; set; }
 
@@ -19,6 +35,12 @@ public sealed class SchCompileMask
 
     /// <summary>Fill (area) color.</summary>
     public int AreaColor { get; set; }
+
+    /// <summary>Border line width index (0=Smallest, 1=Small, 2=Medium, 3=Large).</summary>
+    public int LineWidth { get; set; }
+
+    /// <summary>Whether the mask is collapsed to its corner.</summary>
+    public bool Collapsed { get; set; }
 
     /// <summary>Owner index linking to a parent record (-1 for sheet-level).</summary>
     public int OwnerIndex { get; set; } = -1;

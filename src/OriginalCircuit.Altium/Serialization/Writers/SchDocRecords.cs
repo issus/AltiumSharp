@@ -729,9 +729,9 @@ internal static class SchDocRecords
             case SchBlanket p: return Captured(w => SchLibWriter.WriteBlanketRecord(w, p, ref index), ownerIndex, indexInSheet);
             case SchImplementation p: return Captured(w => SchLibWriter.WriteImplementationRecord(w, p, ref index), ownerIndex, indexInSheet);
             case SchMapDefiner p: return Captured(w => SchLibWriter.WriteMapDefinerRecord(w, p, ref index), ownerIndex, indexInSheet);
-            case SchNote p: return Placed(Note(p), ownerIndex, indexInSheet);
-            case SchHyperlink p: return Placed(Hyperlink(p), ownerIndex, indexInSheet);
-            case SchCompileMask p: return Placed(CompileMask(p), ownerIndex, indexInSheet);
+            case SchNote p: return Note(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
+            case SchHyperlink p: return Hyperlink(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
+            case SchCompileMask p: return CompileMask(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
             case SchHarnessConnector p: return Placed(HarnessConnector(p), ownerIndex, indexInSheet);
             case SchHarnessEntry p: return Placed(HarnessEntry(p), ownerIndex, indexInSheet);
             case SchHarnessType p: return Placed(HarnessType(p), ownerIndex, indexInSheet);
@@ -906,6 +906,70 @@ internal static class SchDocRecords
 
     #region Records of the objects only a document holds
 
+    /// <summary>A note's record (RECORD=209), in the order Altium writes one (ExportNote).</summary>
+    private static List<KeyValuePair<string, string>> Note(SchNote n, int? ownerIndex, int indexInSheet)
+    {
+        var r = new Record("209");
+        r.Placement(ownerIndex, n.IsNotAccessible, indexInSheet, n.OwnerPartId, 0, false);
+        r.Coord("Location.X", n.Corner1.X);
+        r.Coord("Location.Y", n.Corner1.Y);
+        r.Coord("Corner.X", n.Corner2.X);
+        r.Coord("Corner.Y", n.Corner2.Y);
+        r.Int("Color", n.Color);
+        r.Int("AreaColor", n.AreaColor);
+        r.Int("TextColor", n.TextColor);
+        r.Int("FontID", n.FontId);
+        // Altium Designer draws every note filled and with its border, and writes it so.
+        r.Bool("IsSolid", true);
+        r.Bool("ShowBorder", true);
+        r.Int("Alignment", n.Alignment);
+        r.Bool("WordWrap", n.WordWrap);
+        r.Bool("ClipToRect", n.ClipToRect);
+        r.Text("Text", n.Text);
+        r.Coord("TextMargin", n.TextMargin);
+        r.Bool("Collapsed", n.Collapsed);
+        r.Text("Author", n.Author);
+        r.String("UniqueID", n.UniqueId);
+        return r.Items;
+    }
+
+    /// <summary>A hyperlink's record (RECORD=226), in the order Altium writes one (that of a label, with its URL).</summary>
+    private static List<KeyValuePair<string, string>> Hyperlink(SchHyperlink h, int? ownerIndex, int indexInSheet)
+    {
+        var r = new Record("226");
+        r.Placement(ownerIndex, h.IsNotAccessible, indexInSheet, h.OwnerPartId, 0, false);
+        r.Coord("Location.X", h.Location.X);
+        r.Coord("Location.Y", h.Location.Y);
+        r.Int("Orientation", h.Orientation);
+        r.Int("Justification", h.Justification);
+        r.Int("Color", h.Color);
+        r.Int("FontID", h.FontId);
+        r.Text("Text", h.Text);
+        r.Bool("IsMirrored", h.IsMirrored);
+        r.Text("URL", h.Url);
+        r.String("UniqueID", h.UniqueId);
+        // Kept by the model but not by Altium Designer's own records.
+        r.Int("AreaColor", h.AreaColor);
+        return r.Items;
+    }
+
+    /// <summary>A compile mask's record (RECORD=211), in the order Altium writes one (ExportCompileMask).</summary>
+    private static List<KeyValuePair<string, string>> CompileMask(SchCompileMask m, int? ownerIndex, int indexInSheet)
+    {
+        var r = new Record("211");
+        r.Placement(ownerIndex, m.IsNotAccessible, indexInSheet, m.OwnerPartId, 0, false);
+        r.String("UniqueID", m.UniqueId);
+        r.Coord("Location.X", m.Corner1.X);
+        r.Coord("Location.Y", m.Corner1.Y);
+        r.Coord("Corner.X", m.Corner2.X);
+        r.Coord("Corner.Y", m.Corner2.Y);
+        r.Int("Color", m.Color);
+        r.Int("AreaColor", m.AreaColor);
+        r.Bool("Collapsed", m.Collapsed);
+        r.Int("LineWidth", m.LineWidth);
+        return r.Items;
+    }
+
     private static List<KeyValuePair<string, string>> SignalHarness(SchSignalHarness harness)
     {
         var parameters = new Dictionary<string, string>
@@ -974,64 +1038,6 @@ internal static class SchDocRecords
         if (t.TextColor != 0) parameters["TextColor"] = t.TextColor.ToString(CultureInfo.InvariantCulture);
         parameters["FontID"] = t.FontId.ToString(CultureInfo.InvariantCulture);
         if (!string.IsNullOrEmpty(t.UniqueId)) parameters["UniqueID"] = t.UniqueId;
-        return WithUtf8(parameters);
-    }
-
-    private static List<KeyValuePair<string, string>> CompileMask(SchCompileMask mask)
-    {
-        var parameters = new Dictionary<string, string> { ["RECORD"] = "211" };
-        if (mask.IsNotAccessible) parameters["IsNotAccesible"] = "T";
-        if (mask.IndexInSheet != 0) parameters["IndexInSheet"] = mask.IndexInSheet.ToString(CultureInfo.InvariantCulture);
-        if (mask.OwnerPartId != 0) parameters["OwnerPartId"] = mask.OwnerPartId.ToString(CultureInfo.InvariantCulture);
-        SchLibWriter.AddCoordParam(parameters, "Location.X", mask.Corner1.X);
-        SchLibWriter.AddCoordParam(parameters, "Location.Y", mask.Corner1.Y);
-        SchLibWriter.AddCoordParam(parameters, "Corner.X", mask.Corner2.X);
-        SchLibWriter.AddCoordParam(parameters, "Corner.Y", mask.Corner2.Y);
-        if (mask.Color != 0) parameters["Color"] = mask.Color.ToString(CultureInfo.InvariantCulture);
-        if (mask.AreaColor != 0) parameters["AreaColor"] = mask.AreaColor.ToString(CultureInfo.InvariantCulture);
-        if (!string.IsNullOrEmpty(mask.UniqueId)) parameters["UniqueID"] = mask.UniqueId;
-        return WithUtf8(parameters);
-    }
-
-    private static List<KeyValuePair<string, string>> Note(SchNote note)
-    {
-        var parameters = new Dictionary<string, string> { ["RECORD"] = "209" };
-        if (note.IsNotAccessible) parameters["IsNotAccesible"] = "T";
-        if (note.IndexInSheet != 0) parameters["IndexInSheet"] = note.IndexInSheet.ToString(CultureInfo.InvariantCulture);
-        if (note.OwnerPartId != 0) parameters["OwnerPartId"] = note.OwnerPartId.ToString(CultureInfo.InvariantCulture);
-        SchLibWriter.AddCoordParam(parameters, "Location.X", note.Corner1.X);
-        SchLibWriter.AddCoordParam(parameters, "Location.Y", note.Corner1.Y);
-        SchLibWriter.AddCoordParam(parameters, "Corner.X", note.Corner2.X);
-        SchLibWriter.AddCoordParam(parameters, "Corner.Y", note.Corner2.Y);
-        if (note.Color != 0) parameters["Color"] = note.Color.ToString(CultureInfo.InvariantCulture);
-        if (note.AreaColor != 0) parameters["AreaColor"] = note.AreaColor.ToString(CultureInfo.InvariantCulture);
-        if (note.TextColor != 0) parameters["TextColor"] = note.TextColor.ToString(CultureInfo.InvariantCulture);
-        parameters["Text"] = note.Text;
-        parameters["FontID"] = note.FontId.ToString(CultureInfo.InvariantCulture);
-        if (note.Alignment != 0) parameters["Alignment"] = note.Alignment.ToString(CultureInfo.InvariantCulture);
-        if (note.WordWrap) parameters["WordWrap"] = "T";
-        if (note.ClipToRect) parameters["ClipToRect"] = "T";
-        if (!string.IsNullOrEmpty(note.Author)) parameters["Author"] = note.Author;
-        if (!string.IsNullOrEmpty(note.UniqueId)) parameters["UniqueID"] = note.UniqueId;
-        return WithUtf8(parameters);
-    }
-
-    private static List<KeyValuePair<string, string>> Hyperlink(SchHyperlink hyperlink)
-    {
-        var parameters = new Dictionary<string, string> { ["RECORD"] = "226" };
-        if (hyperlink.IsNotAccessible) parameters["IsNotAccesible"] = "T";
-        if (hyperlink.IndexInSheet != 0) parameters["IndexInSheet"] = hyperlink.IndexInSheet.ToString(CultureInfo.InvariantCulture);
-        if (hyperlink.OwnerPartId != 0) parameters["OwnerPartId"] = hyperlink.OwnerPartId.ToString(CultureInfo.InvariantCulture);
-        SchLibWriter.AddCoordParam(parameters, "Location.X", hyperlink.Location.X);
-        SchLibWriter.AddCoordParam(parameters, "Location.Y", hyperlink.Location.Y);
-        if (hyperlink.Color != 0) parameters["Color"] = hyperlink.Color.ToString(CultureInfo.InvariantCulture);
-        parameters["Text"] = hyperlink.Text;
-        if (!string.IsNullOrEmpty(hyperlink.Url)) parameters["URL"] = hyperlink.Url;
-        parameters["FontID"] = hyperlink.FontId.ToString(CultureInfo.InvariantCulture);
-        if (hyperlink.Orientation != 0) parameters["Orientation"] = hyperlink.Orientation.ToString(CultureInfo.InvariantCulture);
-        if (hyperlink.Justification != 0) parameters["Justification"] = hyperlink.Justification.ToString(CultureInfo.InvariantCulture);
-        if (hyperlink.AreaColor != 0) parameters["AreaColor"] = hyperlink.AreaColor.ToString(CultureInfo.InvariantCulture);
-        if (!string.IsNullOrEmpty(hyperlink.UniqueId)) parameters["UniqueID"] = hyperlink.UniqueId;
         return WithUtf8(parameters);
     }
 

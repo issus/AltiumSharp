@@ -371,6 +371,73 @@ public sealed partial class SchDocAuthoringTests
     }
 
     [Fact]
+    public void NotesHyperlinksAndCompileMasksBuiltInCode_AreWrittenAsAltiumWritesThem()
+    {
+        // As Altium Designer writes them: its re-save of this sheet has the same records (it always draws a note filled
+        // and bordered, and writes it so), and the note, hyperlink and compile mask it places itself get the first
+        // one's values. A note is by "Author", its text wrapped and clipped 50 mil in from its edges on a light
+        // yellow fill; a hyperlink is dark blue; a compile mask is dark red on light grey.
+        var document = new SchDocument();
+        document.AddPrimitive(new SchNote { Text = "Check this", Corner1 = P(1000, 1000), Corner2 = P(2000, 1500) });
+        document.AddPrimitive(new SchNote
+        {
+            Text = "Odd note", Author = "Mark", Corner1 = P(1000, 2000), Corner2 = P(2000, 2500), Color = 255,
+            TextColor = 0xFF0000, Alignment = 2, WordWrap = false, ClipToRect = false, TextMargin = Coord.FromMils(30),
+            Collapsed = true,
+        });
+        document.AddPrimitive(new SchHyperlink { Text = "Altium", Url = "https://www.altium.com", Location = P(3000, 1000) });
+        document.AddPrimitive(new SchHyperlink
+        {
+            Text = "Turned", Url = "https://example.com", Location = P(3000, 2000), Orientation = 1, Justification = 2,
+            IsMirrored = true,
+        });
+        document.AddPrimitive(new SchCompileMask { Corner1 = P(4000, 1000), Corner2 = P(5000, 1500) });
+        document.AddPrimitive(new SchCompileMask { Corner1 = P(4000, 2000), Corner2 = P(5000, 2500), Collapsed = true, LineWidth = 1 });
+
+        var file = Write(document);
+
+        Assert.Equal(
+            [
+                "|RECORD=209|IndexInSheet=27|OwnerPartId=-1|Location.X=100|Location.Y=100|Corner.X=200|Corner.Y=150" +
+                "|AreaColor=9895935|FontID=1|IsSolid=T|ShowBorder=T|Alignment=1|WordWrap=T|ClipToRect=T|Text=Check this" +
+                "|TextMargin=5|Author=Author|UniqueID=X",
+                "|RECORD=209|IndexInSheet=28|OwnerPartId=-1|Location.X=100|Location.Y=200|Corner.X=200|Corner.Y=250" +
+                "|Color=255|AreaColor=9895935|TextColor=16711680|FontID=1|IsSolid=T|ShowBorder=T|Alignment=2" +
+                "|Text=Odd note|TextMargin=3|Collapsed=T|Author=Mark|UniqueID=X",
+                "|RECORD=226|IndexInSheet=29|OwnerPartId=-1|Location.X=300|Location.Y=100|Color=8388608|FontID=1" +
+                "|Text=Altium|URL=https://www.altium.com|UniqueID=X",
+                "|RECORD=226|IndexInSheet=30|OwnerPartId=-1|Location.X=300|Location.Y=200|Orientation=1|Justification=2" +
+                "|Color=8388608|FontID=1|Text=Turned|IsMirrored=T|URL=https://example.com|UniqueID=X",
+                "|RECORD=211|IndexInSheet=31|OwnerPartId=-1|UniqueID=X|Location.X=400|Location.Y=100|Corner.X=500" +
+                "|Corner.Y=150|Color=128|AreaColor=16448250",
+                "|RECORD=211|IndexInSheet=32|OwnerPartId=-1|UniqueID=X|Location.X=400|Location.Y=200|Corner.X=500" +
+                "|Corner.Y=250|Color=128|AreaColor=16448250|Collapsed=T|LineWidth=1",
+            ],
+            Records(file).Skip(29));
+
+        var read = Read(file);
+        var notes = read.Notes.Cast<SchNote>().ToList();
+        Assert.Equal(["Author", "Mark"], notes.Select(n => n.Author));
+        Assert.Equal([50.0, 30.0], notes.Select(n => Math.Round(n.TextMargin.ToMils(), 3)));
+        Assert.Equal([true, false], notes.Select(n => n.WordWrap));
+        Assert.True(notes[1].Collapsed);
+        var links = read.Hyperlinks.Cast<SchHyperlink>().ToList();
+        Assert.Equal([false, true], links.Select(l => l.IsMirrored));
+        Assert.Equal("https://www.altium.com", links[0].Url);
+        Assert.Equal([false, true], read.CompileMasks.Cast<SchCompileMask>().Select(m => m.Collapsed));
+
+        // Saved again, and read and saved, it is the same file.
+        Assert.Equal(Records(file, maskIds: false), Records(Write(document), maskIds: false));
+        Assert.Equal(Records(file, maskIds: false), Records(Write(read), maskIds: false));
+
+        // A note stored with no font or text margin is read as Altium reads it: in the first font, 50 mil in.
+        var bare = new SchDocument();
+        bare.AddPrimitive(new SchNote { FontId = 0, TextMargin = Coord.Zero, Corner1 = P(100, 100), Corner2 = P(200, 200) });
+        var bareNote = (SchNote)Assert.Single(Read(Write(bare)).Notes);
+        Assert.Equal((1, 50.0), (bareNote.FontId, Math.Round(bareNote.TextMargin.ToMils(), 3)));
+    }
+
+    [Fact]
     public void LoadedSheet_SheetSymbolEdits_AreWrittenOverTheirRecords()
     {
         var path = Path.Combine(Path.GetDirectoryName(FixturePath())!, "Overview.SchDoc");

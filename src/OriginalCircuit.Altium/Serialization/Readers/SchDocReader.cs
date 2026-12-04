@@ -657,12 +657,14 @@ public sealed class SchDocReader
     private static SchCompileMask CreateCompileMask(ParameterCollection p)
     {
         var dto = Dto.Sch.SchCompileMaskDto.FromParameters(p);
-        return new SchCompileMask
+        return new SchCompileMask(Loaded.FromFile)
         {
             Corner1 = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             Corner2 = new CoordPoint(CoordFromDxp(dto.CornerX, dto.CornerXFrac), CoordFromDxp(dto.CornerY, dto.CornerYFrac)),
             Color = dto.Color,
             AreaColor = dto.AreaColor,
+            LineWidth = p["LINEWIDTH"].AsIntOrDefault(),
+            Collapsed = p["COLLAPSED"].AsBool(),
             OwnerIndex = dto.OwnerIndex,
             OwnerPartId = dto.OwnerPartId,
             IndexInSheet = dto.IndexInSheet,
@@ -674,7 +676,9 @@ public sealed class SchDocReader
     private static SchNote CreateNote(ParameterCollection p)
     {
         var dto = Dto.Sch.SchNoteDto.FromParameters(p);
-        return new SchNote
+        // A note stored with no text margin is read as 50 mil, and one with no font in the first font, as Altium reads it.
+        var margin = CoordFromDxp(p["TEXTMARGIN"].AsIntOrDefault(), p["TEXTMARGIN_FRAC"].AsIntOrDefault());
+        return new SchNote(Loaded.FromFile)
         {
             Text = dto.Text ?? string.Empty,
             Author = dto.Author ?? string.Empty,
@@ -683,10 +687,12 @@ public sealed class SchDocReader
             Color = dto.Color,
             AreaColor = dto.AreaColor,
             TextColor = dto.TextColor,
-            FontId = dto.FontId,
+            FontId = p["FONTID"].AsStringOrDefault() is null ? 1 : dto.FontId,
             Alignment = dto.Alignment,
             WordWrap = dto.WordWrap,
             ClipToRect = dto.ClipToRect,
+            TextMargin = margin == Coord.Zero ? Coord.FromMils(50) : margin,
+            Collapsed = p["COLLAPSED"].AsBool(),
             OwnerIndex = dto.OwnerIndex,
             OwnerPartId = dto.OwnerPartId,
             IndexInSheet = dto.IndexInSheet,
@@ -698,15 +704,16 @@ public sealed class SchDocReader
     private static SchHyperlink CreateHyperlink(ParameterCollection p)
     {
         var dto = Dto.Sch.SchHyperlinkDto.FromParameters(p);
-        return new SchHyperlink
+        return new SchHyperlink(Loaded.FromFile)
         {
             Text = dto.Text ?? string.Empty,
             Url = dto.Url ?? string.Empty,
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             Color = dto.Color,
-            FontId = dto.FontId,
+            FontId = p["FONTID"].AsStringOrDefault() is null ? 1 : dto.FontId,
             Orientation = dto.Orientation,
             Justification = dto.Justification,
+            IsMirrored = p["ISMIRRORED"].AsBool(),
             AreaColor = dto.AreaColor,
             OwnerIndex = dto.OwnerIndex,
             OwnerPartId = dto.OwnerPartId,
