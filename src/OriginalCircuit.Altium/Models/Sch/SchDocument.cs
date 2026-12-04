@@ -132,11 +132,15 @@ public sealed class SchDocument : ISchDocument
     public int SystemFont { get; set; } = 1;
 
     /// <summary>
-    /// True when harness records were read from the "Additional" OLE stream (kept verbatim in
-    /// <see cref="AdditionalStreams"/>). The writer then skips re-emitting them to FileHeader so they
-    /// aren't duplicated on round-trip.
+    /// The records of the "Additional" stream as read, where Altium keeps the sheet's harness connectors (with their
+    /// entries and type labels) and signal harnesses: in order, each linked to the object it made, as
+    /// <see cref="ReadOrderedRecords"/> is for the FileHeader. Null for a document built in code or whose Additional
+    /// stream could not be read (and is then kept in <see cref="AdditionalStreams"/> as it was).
     /// </summary>
-    public bool HarnessesInAdditionalStream { get; set; }
+    internal List<SchOrderedRecord>? ReadAdditionalRecords { get; set; }
+
+    /// <summary>The header of the "Additional" stream as read, in order; null when there is none.</summary>
+    internal List<KeyValuePair<string, string>>? AdditionalHeaderOrdered { get; set; }
 
     /// <summary>
     /// Parsed sheet (page) settings: paper size, orientation, border and title-block flags.

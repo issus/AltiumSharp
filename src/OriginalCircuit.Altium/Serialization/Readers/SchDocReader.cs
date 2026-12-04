@@ -103,7 +103,7 @@ public sealed class SchDocReader
         ReadStorageImageData(accessor, document, new PayloadBudget(_options, _diagnostics), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         ReadAdditionalStreams(accessor, document);
-        ReadAdditionalHarnesses(accessor, document);
+        ReadAdditional(accessor, document);
 
         // Snapshot the primitive count AFTER all population so the writer can tell whether the
         // document was edited after load and the byte-faithful captured-order fast path is still valid.
@@ -111,9 +111,9 @@ public sealed class SchDocReader
 
         // What the writer makes of each record's object as read, so that saving can tell the objects edited since
         // (whose changes are written over their records) from those left as they were (written as read).
-        if (document.ReadOrderedRecords is { } records)
+        foreach (var records in new[] { document.ReadOrderedRecords, document.ReadAdditionalRecords })
         {
-            foreach (var record in records)
+            foreach (var record in records ?? [])
             {
                 try
                 {
@@ -578,10 +578,13 @@ public sealed class SchDocReader
     private static SchSignalHarness CreateSignalHarness(Dictionary<string, string> parameters, ParameterCollection p)
     {
         var dto = Dto.Sch.SchSignalHarnessDto.FromParameters(p);
-        var harness = new SchSignalHarness
+        var harness = new SchSignalHarness(Loaded.FromFile)
         {
             Color = dto.Color,
             LineWidth = dto.LineWidth,
+            UnderlineColor = p["UNDERLINECOLOR"].AsIntOrDefault(),
+            AssignedInterface = p["ASSIGNEDINTERFACE"].AsStringOrDefault(),
+            AssignedInterfaceSignal = p["ASSIGNEDINTERFACESIGNAL"].AsStringOrDefault(),
             OwnerIndex = dto.OwnerIndex,
             OwnerPartId = dto.OwnerPartId,
             IndexInSheet = dto.IndexInSheet,
@@ -590,22 +593,27 @@ public sealed class SchDocReader
         };
         for (var i = 1; i <= dto.LocationCount; i++)
         {
-            Coord x = default, y = default;
-            var hasX = SchLibReader.TryGetVertexCoord(parameters, $"X{i}", out x);
-            var hasY = SchLibReader.TryGetVertexCoord(parameters, $"Y{i}", out y);
+            var hasX = SchLibReader.TryGetVertexCoord(parameters, $"X{i}", out var x);
+            var hasY = SchLibReader.TryGetVertexCoord(parameters, $"Y{i}", out var y);
             if (hasX || hasY)
                 harness.Vertices.Add(new CoordPoint(hasX ? x : default, hasY ? y : default));
         }
         return harness;
     }
 
+    // A harness connector: its top-left corner (Location) and size, as Altium stores it.
     private static SchHarnessConnector CreateHarnessConnector(ParameterCollection p)
     {
         var dto = Dto.Sch.SchHarnessConnectorDto.FromParameters(p);
-        return new SchHarnessConnector
+        return new SchHarnessConnector(Loaded.FromFile)
         {
-            Corner1 = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
-            Corner2 = new CoordPoint(CoordFromDxp(dto.CornerX, dto.CornerXFrac), CoordFromDxp(dto.CornerY, dto.CornerYFrac)),
+            Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
+            XSize = CoordFromDxp(p["XSIZE"].AsIntOrDefault(), p["XSIZE_FRAC"].AsIntOrDefault()),
+            YSize = CoordFromDxp(p["YSIZE"].AsIntOrDefault(), p["YSIZE_FRAC"].AsIntOrDefault()),
+            PrimaryConnectionPosition = CoordFromDxp(p["PRIMARYCONNECTIONPOSITION"].AsIntOrDefault(),
+                p["PRIMARYCONNECTIONPOSITION_FRAC"].AsIntOrDefault()),
+            Side = p["HARNESSCONNECTORSIDE"].AsIntOrDefault(),
+            LineWidth = p["LINEWIDTH"].AsIntOrDefault(),
             Color = dto.Color,
             AreaColor = dto.AreaColor,
             OwnerIndex = dto.OwnerIndex,
@@ -619,15 +627,18 @@ public sealed class SchDocReader
     private static SchHarnessEntry CreateHarnessEntry(ParameterCollection p)
     {
         var dto = Dto.Sch.SchHarnessEntryDto.FromParameters(p);
-        return new SchHarnessEntry
+        return new SchHarnessEntry(Loaded.FromFile)
         {
-            Text = dto.Text ?? string.Empty,
+            Text = p["NAME"].AsStringOrDefault() ?? string.Empty,
             Side = dto.Side,
-            DistanceFromTop = CoordFromDxp(dto.DistanceFromTop, dto.DistanceFromTopFrac),
+            // In 100-mil steps (1 = 100 mils), as for sheet entries; the _Frac1 remainder is in raw units.
+            DistanceFromTop = CoordFromDxp(dto.DistanceFromTop * 10, dto.DistanceFromTopFrac),
+            HarnessType = p["HARNESSTYPE"].AsStringOrDefault(),
+            TextStyle = SchDocRecords.TextStyle(p),
             Color = dto.Color,
             AreaColor = dto.AreaColor,
             TextColor = dto.TextColor,
-            TextFontId = dto.TextFontId,
+            TextFontId = p["TEXTFONTID"].AsStringOrDefault() is null ? 1 : dto.TextFontId,
             OwnerIndex = dto.OwnerIndex,
             OwnerPartId = dto.OwnerPartId,
             IndexInSheet = dto.IndexInSheet,
@@ -639,13 +650,20 @@ public sealed class SchDocReader
     private static SchHarnessType CreateHarnessType(ParameterCollection p)
     {
         var dto = Dto.Sch.SchHarnessTypeDto.FromParameters(p);
-        return new SchHarnessType
+        return new SchHarnessType(Loaded.FromFile)
         {
             Text = dto.Text ?? string.Empty,
             Location = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
+            Orientation = p["ORIENTATION"].AsIntOrDefault(),
+            Justification = p["JUSTIFICATION"].AsIntOrDefault(),
             Color = dto.Color,
             TextColor = dto.TextColor,
-            FontId = dto.FontId,
+            FontId = p["FONTID"].AsStringOrDefault() is null ? 1 : dto.FontId,
+            IsHidden = p["ISHIDDEN"].AsBool(),
+            IsMirrored = p["ISMIRRORED"].AsBool(),
+            AutoPosition = !p["NOTAUTOPOSITION"].AsBool(),
+            TextHorzAnchor = p["TEXTHORZANCHOR"].AsIntOrDefault(),
+            TextVertAnchor = p["TEXTVERTANCHOR"].AsIntOrDefault(),
             OwnerIndex = dto.OwnerIndex,
             OwnerPartId = dto.OwnerPartId,
             IndexInSheet = dto.IndexInSheet,
@@ -1737,12 +1755,13 @@ public sealed class SchDocReader
     }
 
     /// <summary>
-    /// Parses harness connectors (215), entries (216), type labels (217) and signal harnesses (218)
-    /// from the "Additional" OLE stream — Altium stores these separately from the FileHeader records.
-    /// Entries/types reference their owning connector by OwnerIndex (the connector's 0-based position
-    /// among the stream's records, after the stream header).
+    /// Reads the "Additional" stream, where Altium keeps a sheet's harness connectors (215), with their entries (216)
+    /// and type labels (217), and its signal harnesses (218). An entry or label belongs to the connector its OwnerIndex
+    /// names: the connector's position among the stream's records (after its header), 0 when the key is left out.
+    /// Each record is kept in order with the object it made, as for the FileHeader, so that it is written back as it
+    /// was read unless its object was edited; the stream is kept as bytes only when it cannot be read.
     /// </summary>
-    private void ReadAdditionalHarnesses(CompoundFileAccessor accessor, SchDocument document)
+    private void ReadAdditional(CompoundFileAccessor accessor, SchDocument document)
     {
         var stream = accessor.TryGetStream("Additional");
         if (stream == null) return;
@@ -1753,125 +1772,76 @@ public sealed class SchDocReader
         {
             using var ms = new MemoryStream(data);
             using var reader = new BinaryFormatReader(ms, leaveOpen: true);
-            ReadParameterBlock(reader); // consume the stream header (HEADER|WEIGHT=…)
+            ReadParameterBlock(reader, out var rawHeader);
 
-            var connectorsByIndex = new Dictionary<int, SchHarnessConnector>();
-            var pendingEntries = new List<(int owner, SchHarnessEntry entry)>();
-            var pendingTypes = new List<(int owner, SchHarnessType type)>();
-            var signalHarnesses = new List<SchSignalHarness>();
-
+            var records = new List<SchOrderedRecord>();
+            var connectors = new Dictionary<int, SchHarnessConnector>();
+            var owned = new List<(int Owner, object Child)>();
+            var objects = new List<object>();
             var index = 0;
             while (reader.HasMore)
             {
-                var p = SchLibReader.ReadRecordParameters(reader) is { } read ? DecodedParameters(read) : null;
-                if (p == null || p.Count == 0) { index++; continue; }
-                if (!p.TryGetValue("RECORD", out var rts) || !int.TryParse(rts, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rt)) { index++; continue; }
-                var owner = p.TryGetValue("OWNERINDEX", out var os) && int.TryParse(os, NumberStyles.Integer, CultureInfo.InvariantCulture, out var oi) ? oi : 0;
-                switch (rt)
+                var read = SchLibReader.ReadRecordParameters(reader, out var orderedParams, out var isBinaryRecord);
+                if (read == null || read.Count == 0)
+                    continue;
+                if (isBinaryRecord || orderedParams == null)
+                    throw new InvalidDataException("binary record");
+
+                var parameters = DecodedParameters(read);
+                var p = SchLibReader.ToParameterCollection(parameters);
+                object model = (parameters.TryGetValue("RECORD", out var type) ? type : null) switch
                 {
-                    case 215: connectorsByIndex[index] = CreateAdditionalHarnessConnector(p); break;
-                    case 216: pendingEntries.Add((owner, CreateAdditionalHarnessEntry(p))); break;
-                    case 217: pendingTypes.Add((owner, CreateAdditionalHarnessType(p))); break;
-                    case 218: signalHarnesses.Add(CreateAdditionalSignalHarness(p)); break;
+                    "215" => CreateHarnessConnector(p),
+                    "216" => CreateHarnessEntry(p),
+                    "217" => CreateHarnessType(p),
+                    "218" => CreateSignalHarness(parameters, p),
+                    _ => new SchRawRecord(read),
+                };
+                var owner = parameters.TryGetValue("OWNERINDEX", out var o)
+                    && int.TryParse(o, NumberStyles.Integer, CultureInfo.InvariantCulture, out var oi) ? oi : 0;
+                switch (model)
+                {
+                    case SchHarnessConnector connector: connectors[index] = connector; objects.Add(connector); break;
+                    case SchSignalHarness harness: objects.Add(harness); break;
+                    case SchHarnessEntry or SchHarnessType: owned.Add((owner, model)); break;
                 }
+                records.Add(new SchOrderedRecord { Model = model, OrderedParams = orderedParams, RecordIndex = index });
                 index++;
             }
 
-            foreach (var (owner, entry) in pendingEntries)
+            foreach (var (owner, child) in owned)
             {
-                entry.OwnerIndex = owner;
-                if (connectorsByIndex.TryGetValue(owner, out var c)) c.Entries.Add(entry);
-                document.AddPrimitive(entry);
+                connectors.TryGetValue(owner, out var connector);
+                switch (child)
+                {
+                    case SchHarnessEntry entry:
+                        entry.OwnerIndex = owner;
+                        connector?.Entries.Add(entry);
+                        break;
+                    case SchHarnessType label:
+                        label.OwnerIndex = owner;
+                        if (connector != null) connector.TypeLabel = label;
+                        break;
+                }
             }
-            foreach (var (owner, type) in pendingTypes)
-            {
-                type.OwnerIndex = owner;
-                if (connectorsByIndex.TryGetValue(owner, out var c)) c.TypeLabel = type;
-                document.AddPrimitive(type);
-            }
-            foreach (var c in connectorsByIndex.Values) document.AddPrimitive(c);
-            foreach (var sh in signalHarnesses) document.AddPrimitive(sh);
+            foreach (var model in objects)
+                document.AddPrimitive(model);
+            foreach (var (_, child) in owned)
+                document.AddPrimitive(child);
 
-            // These harnesses live in the verbatim-preserved Additional stream; tell the writer not to
-            // also emit them to FileHeader (which would duplicate them on round-trip).
-            if (connectorsByIndex.Count > 0 || pendingEntries.Count > 0 || signalHarnesses.Count > 0)
-                document.HarnessesInAdditionalStream = true;
+            document.AdditionalHeaderOrdered = SchLibReader.ParseParametersOrdered(rawHeader);
+            document.ReadAdditionalRecords = records;
+            // Written from the objects now, not kept as bytes.
+            document.AdditionalStreams?.Remove("Additional");
+            if (document.AdditionalStreams is { Count: 0 })
+                document.AdditionalStreams = null;
         }
         catch (Exception ex) when (ex is EndOfStreamException or InvalidDataException or IOException)
         {
             _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning,
-                $"Failed to parse harnesses from Additional stream: {ex.Message}"));
+                $"Failed to read the Additional stream; it is kept as it was read, and its harnesses are not available: {ex.Message}"));
         }
     }
-
-    private static SchHarnessConnector CreateAdditionalHarnessConnector(Dictionary<string, string> p)
-    {
-        var loc = new CoordPoint(CoordFromDxp(GetInt(p, "LOCATION.X"), GetInt(p, "LOCATION.X_FRAC")),
-                                 CoordFromDxp(GetInt(p, "LOCATION.Y"), GetInt(p, "LOCATION.Y_FRAC")));
-        var xs = CoordFromDxp(GetInt(p, "XSIZE"));
-        var ys = CoordFromDxp(GetInt(p, "YSIZE"));
-        return new SchHarnessConnector
-        {
-            Location = loc,
-            XSize = xs,
-            YSize = ys,
-            // Corner1/Corner2 keep the existing rectangle contract (bottom-left .. top-right).
-            Corner1 = new CoordPoint(loc.X, loc.Y - ys),
-            Corner2 = new CoordPoint(loc.X + xs, loc.Y),
-            PrimaryConnectionPosition = CoordFromDxp(GetInt(p, "PRIMARYCONNECTIONPOSITION")),
-            LineWidth = GetInt(p, "LINEWIDTH"),
-            Color = GetInt(p, "COLOR"),
-            AreaColor = GetInt(p, "AREACOLOR"),
-            UniqueId = GetStr(p, "UNIQUEID"),
-        };
-    }
-
-    private static SchHarnessEntry CreateAdditionalHarnessEntry(Dictionary<string, string> p) => new()
-    {
-        Text = GetStr(p, "NAME") ?? string.Empty,
-        Side = GetInt(p, "SIDE"),
-        // DistanceFromTop is in 100-mil steps (1 = 100 mils = 10 DXP), as for sheet entries.
-        DistanceFromTop = CoordFromDxp(GetInt(p, "DISTANCEFROMTOP") * 10, GetInt(p, "DISTANCEFROMTOP_FRAC1")),
-        Color = GetInt(p, "COLOR"),
-        AreaColor = GetInt(p, "AREACOLOR"),
-        TextColor = GetInt(p, "TEXTCOLOR"),
-        TextFontId = GetInt(p, "TEXTFONTID"),
-        UniqueId = GetStr(p, "UNIQUEID"),
-    };
-
-    private static SchHarnessType CreateAdditionalHarnessType(Dictionary<string, string> p) => new()
-    {
-        Text = GetStr(p, "TEXT") ?? string.Empty,
-        Location = new CoordPoint(CoordFromDxp(GetInt(p, "LOCATION.X"), GetInt(p, "LOCATION.X_FRAC")),
-                                  CoordFromDxp(GetInt(p, "LOCATION.Y"), GetInt(p, "LOCATION.Y_FRAC"))),
-        Color = GetInt(p, "COLOR"),
-        TextColor = GetInt(p, "TEXTCOLOR"),
-        FontId = GetInt(p, "FONTID"),
-        UniqueId = GetStr(p, "UNIQUEID"),
-    };
-
-    private static SchSignalHarness CreateAdditionalSignalHarness(Dictionary<string, string> p)
-    {
-        var sh = new SchSignalHarness
-        {
-            Color = GetInt(p, "COLOR"),
-            LineWidth = GetInt(p, "LINEWIDTH"),
-            UniqueId = GetStr(p, "UNIQUEID"),
-        };
-        var count = GetInt(p, "LOCATIONCOUNT");
-        for (var i = 1; i <= count; i++)
-        {
-            if (SchLibReader.TryGetVertexCoord(p, $"X{i}", out var x) | SchLibReader.TryGetVertexCoord(p, $"Y{i}", out var y))
-                sh.Vertices.Add(new CoordPoint(x, y));
-        }
-        return sh;
-    }
-
-    private static int GetInt(Dictionary<string, string> p, string key) =>
-        p.TryGetValue(key, out var v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : 0;
-
-    private static string? GetStr(Dictionary<string, string> p, string key) =>
-        p.TryGetValue(key, out var v) ? v : null;
 
     private static Dictionary<string, string> ReadParameterBlock(BinaryFormatReader reader)
         => ReadParameterBlock(reader, out _);

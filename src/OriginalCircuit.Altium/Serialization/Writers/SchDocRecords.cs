@@ -77,35 +77,13 @@ internal static class SchDocRecords
     {
         foreach (var c in value)
         {
-            if (c > '~' && c != '') return true;
+            if (c > '~' && c != '\u008E') return true;
         }
         return false;
     }
 
     // The UTF-8 form of a value, trimmed as Altium writes it, one character per byte for the record's ANSI encoding.
     private static string Utf8(string value) => AltiumEncoding.EncodeUtf8ParameterValue(value.Trim());
-
-    /// <summary>
-    /// A record built here other than through <see cref="Record"/> with each value Altium would also store in UTF-8 in
-    /// that form, before the value itself (see <see cref="Record.Text"/>).
-    /// </summary>
-    private static List<KeyValuePair<string, string>> WithUtf8(IEnumerable<KeyValuePair<string, string>> record)
-    {
-        var result = new List<KeyValuePair<string, string>>();
-        foreach (var (key, value) in record)
-        {
-            if (NeedsUtf8(value))
-            {
-                result.Add(new("%UTF8%" + key, Utf8(value)));
-                result.Add(new("||" + key, value));
-            }
-            else
-            {
-                result.Add(new(key, value));
-            }
-        }
-        return result;
-    }
 
     /// <summary>Builds one record's parameters, leaving out the values Altium leaves out.</summary>
     private sealed class Record
@@ -169,14 +147,16 @@ internal static class SchDocRecords
         public void PipeNext() => _pipeNext = true;
 
         /// <summary>
-        /// The bookkeeping every object of a document starts with: its owner, whether it can be selected on its own, its
-        /// position in the sheet's object list, and the part and display mode it is drawn in.
+        /// The bookkeeping every object of a document starts with: its owner (with whether that is a record of the
+        /// Additional stream's list, as a harness connector is to its entries), whether it can be selected on its own,
+        /// its position in the sheet's object list, and the part and display mode it is drawn in.
         /// </summary>
         public void Placement(int? ownerIndex, bool isNotAccessible, int indexInSheet, int ownerPartId,
-            int ownerPartDisplayMode, bool graphicallyLocked)
+            int ownerPartDisplayMode, bool graphicallyLocked, bool ownerInAdditionalList = false)
         {
             if (ownerIndex is { } owner) Int("OwnerIndex", owner);
             Bool("IsNotAccesible", isNotAccessible);
+            Bool("OwnerIndexAdditionalList", ownerInAdditionalList);
             Int("IndexInSheet", indexInSheet);
             Int("OwnerPartId", ownerPartId);
             Int("OwnerPartDisplayMode", ownerPartDisplayMode);
@@ -732,10 +712,10 @@ internal static class SchDocRecords
             case SchNote p: return Note(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
             case SchHyperlink p: return Hyperlink(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
             case SchCompileMask p: return CompileMask(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
-            case SchHarnessConnector p: return Placed(HarnessConnector(p), ownerIndex, indexInSheet);
-            case SchHarnessEntry p: return Placed(HarnessEntry(p), ownerIndex, indexInSheet);
-            case SchHarnessType p: return Placed(HarnessType(p), ownerIndex, indexInSheet);
-            case SchSignalHarness p: return Placed(SignalHarness(p), ownerIndex, indexInSheet);
+            case SchHarnessConnector p: return HarnessConnector(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
+            case SchHarnessEntry p: return HarnessEntry(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
+            case SchHarnessType p: return HarnessType(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
+            case SchSignalHarness p: return SignalHarness(p, ownerIndex, indexInSheet ?? p.IndexInSheet);
             case SchOpaqueRecord p:
                 return Placed(p.OrderedParameters is { } ordered ? new List<KeyValuePair<string, string>>(ordered) : p.Parameters.ToList(),
                     ownerIndex, indexInSheet);
@@ -906,6 +886,95 @@ internal static class SchDocRecords
 
     #region Records of the objects only a document holds
 
+    /// <summary>
+    /// A harness connector's record (RECORD=215), in the order Altium writes one (ExportHarnessConnector). Altium
+    /// Designer keeps it in the document's Additional stream.
+    /// </summary>
+    private static List<KeyValuePair<string, string>> HarnessConnector(SchHarnessConnector c, int? ownerIndex, int indexInSheet)
+    {
+        var r = new Record("215");
+        r.Placement(ownerIndex, c.IsNotAccessible, indexInSheet, c.OwnerPartId, 0, false);
+        r.Coord("Location.X", c.Location.X);
+        r.Coord("Location.Y", c.Location.Y);
+        r.Coord("XSize", c.XSize);
+        r.Coord("YSize", c.YSize);
+        r.Int("LineWidth", c.LineWidth);
+        r.Int("Color", c.Color);
+        r.Int("AreaColor", c.AreaColor);
+        r.Coord("PrimaryConnectionPosition", c.PrimaryConnectionPosition);
+        r.Int("HarnessConnectorSide", c.Side);
+        r.String("UniqueID", c.UniqueId);
+        return r.Items;
+    }
+
+    /// <summary>
+    /// A harness entry's record (RECORD=216), in the order Altium writes one (that of a sheet entry, ExportBasicEntryObject),
+    /// owned by its connector in the Additional stream's list.
+    /// </summary>
+    private static List<KeyValuePair<string, string>> HarnessEntry(SchHarnessEntry e, int? ownerIndex, int indexInSheet)
+    {
+        var r = new Record("216");
+        r.Placement(ownerIndex, e.IsNotAccessible, indexInSheet, e.OwnerPartId, 0, false, ownerInAdditionalList: true);
+        r.Int("Side", e.Side);
+        // In whole 100-mil steps, the rest in raw units under DistanceFromTop_Frac1.
+        var distance = e.DistanceFromTop.ToRaw();
+        r.Int("DistanceFromTop", distance / 1_000_000);
+        r.Int("DistanceFromTop_Frac1", distance % 1_000_000);
+        r.Int("Color", e.Color);
+        r.Int("AreaColor", e.AreaColor);
+        r.Int("TextColor", e.TextColor);
+        r.Int("TextFontID", e.TextFontId);
+        r.Add("TextStyle", Name(e.TextStyle, TextStyles));
+        r.Text("Name", e.Text);
+        r.Text("HarnessType", e.HarnessType);
+        r.String("UniqueID", e.UniqueId);
+        return r.Items;
+    }
+
+    /// <summary>
+    /// A harness type label's record (RECORD=217), in the order Altium writes one (ExportHarnessConnectorType), owned by
+    /// its connector in the Additional stream's list.
+    /// </summary>
+    private static List<KeyValuePair<string, string>> HarnessType(SchHarnessType t, int? ownerIndex, int indexInSheet)
+    {
+        var r = new Record("217");
+        r.Placement(ownerIndex, t.IsNotAccessible, indexInSheet, t.OwnerPartId, 0, false, ownerInAdditionalList: true);
+        r.Coord("Location.X", t.Location.X);
+        r.Coord("Location.Y", t.Location.Y);
+        r.Int("Orientation", t.Orientation);
+        r.Int("Justification", t.Justification);
+        r.Int("Color", t.Color);
+        r.Int("FontID", t.FontId);
+        r.Bool("IsHidden", t.IsHidden);
+        r.Text("Text", t.Text);
+        r.Bool("IsMirrored", t.IsMirrored);
+        r.Bool("NotAutoPosition", !t.AutoPosition);
+        r.Int("TextHorzAnchor", t.TextHorzAnchor);
+        r.Int("TextVertAnchor", t.TextVertAnchor);
+        r.String("UniqueID", t.UniqueId);
+        // Kept by the model but not by Altium Designer's own records.
+        r.Int("TextColor", t.TextColor);
+        return r.Items;
+    }
+
+    /// <summary>
+    /// A signal harness's record (RECORD=218), in the order Altium writes one (ExportSignalHarness). Altium Designer keeps
+    /// it in the document's Additional stream.
+    /// </summary>
+    private static List<KeyValuePair<string, string>> SignalHarness(SchSignalHarness s, int? ownerIndex, int indexInSheet)
+    {
+        var r = new Record("218");
+        r.Placement(ownerIndex, s.IsNotAccessible, indexInSheet, s.OwnerPartId, 0, false);
+        r.Int("LineWidth", s.LineWidth);
+        r.Int("Color", s.Color);
+        r.Int("UnderlineColor", s.UnderlineColor);
+        Vertices(r, s.Vertices);
+        r.String("UniqueID", s.UniqueId);
+        r.Text("AssignedInterface", s.AssignedInterface);
+        r.Text("AssignedInterfaceSignal", s.AssignedInterfaceSignal);
+        return r.Items;
+    }
+
     /// <summary>A note's record (RECORD=209), in the order Altium writes one (ExportNote).</summary>
     private static List<KeyValuePair<string, string>> Note(SchNote n, int? ownerIndex, int indexInSheet)
     {
@@ -968,77 +1037,6 @@ internal static class SchDocRecords
         r.Bool("Collapsed", m.Collapsed);
         r.Int("LineWidth", m.LineWidth);
         return r.Items;
-    }
-
-    private static List<KeyValuePair<string, string>> SignalHarness(SchSignalHarness harness)
-    {
-        var parameters = new Dictionary<string, string>
-        {
-            ["RECORD"] = "218",
-            ["LOCATIONCOUNT"] = harness.Vertices.Count.ToString(CultureInfo.InvariantCulture),
-        };
-        for (var i = 0; i < harness.Vertices.Count; i++)
-        {
-            SchLibWriter.AddSchVertex(parameters, i + 1, harness.Vertices[i].X, harness.Vertices[i].Y, omitZero: false);
-        }
-        if (harness.Color != 0) parameters["Color"] = harness.Color.ToString(CultureInfo.InvariantCulture);
-        if (harness.LineWidth != 0) parameters["LineWidth"] = harness.LineWidth.ToString(CultureInfo.InvariantCulture);
-        if (harness.IsNotAccessible) parameters["IsNotAccesible"] = "T";
-        if (harness.IndexInSheet != 0) parameters["IndexInSheet"] = harness.IndexInSheet.ToString(CultureInfo.InvariantCulture);
-        if (harness.OwnerPartId != 0) parameters["OwnerPartId"] = harness.OwnerPartId.ToString(CultureInfo.InvariantCulture);
-        if (!string.IsNullOrEmpty(harness.UniqueId)) parameters["UniqueID"] = harness.UniqueId;
-        return WithUtf8(parameters);
-    }
-
-    private static List<KeyValuePair<string, string>> HarnessConnector(SchHarnessConnector c)
-    {
-        var parameters = new Dictionary<string, string> { ["RECORD"] = "215" };
-        if (c.IsNotAccessible) parameters["IsNotAccesible"] = "T";
-        if (c.IndexInSheet != 0) parameters["IndexInSheet"] = c.IndexInSheet.ToString(CultureInfo.InvariantCulture);
-        if (c.OwnerPartId != 0) parameters["OwnerPartId"] = c.OwnerPartId.ToString(CultureInfo.InvariantCulture);
-        SchLibWriter.AddCoordParam(parameters, "Location.X", c.Corner1.X);
-        SchLibWriter.AddCoordParam(parameters, "Location.Y", c.Corner1.Y);
-        SchLibWriter.AddCoordParam(parameters, "Corner.X", c.Corner2.X);
-        SchLibWriter.AddCoordParam(parameters, "Corner.Y", c.Corner2.Y);
-        if (c.Color != 0) parameters["Color"] = c.Color.ToString(CultureInfo.InvariantCulture);
-        if (c.AreaColor != 0) parameters["AreaColor"] = c.AreaColor.ToString(CultureInfo.InvariantCulture);
-        if (!string.IsNullOrEmpty(c.UniqueId)) parameters["UniqueID"] = c.UniqueId;
-        return WithUtf8(parameters);
-    }
-
-    private static List<KeyValuePair<string, string>> HarnessEntry(SchHarnessEntry e)
-    {
-        var parameters = new Dictionary<string, string> { ["RECORD"] = "216" };
-        if (e.IsNotAccessible) parameters["IsNotAccesible"] = "T";
-        if (e.IndexInSheet != 0) parameters["IndexInSheet"] = e.IndexInSheet.ToString(CultureInfo.InvariantCulture);
-        if (e.OwnerPartId != 0) parameters["OwnerPartId"] = e.OwnerPartId.ToString(CultureInfo.InvariantCulture);
-        if (e.Side != 0) parameters["Side"] = e.Side.ToString(CultureInfo.InvariantCulture);
-        var dftRaw = e.DistanceFromTop.ToRaw();
-        if (dftRaw / 100_000 != 0) parameters["DistanceFromTop"] = (dftRaw / 100_000).ToString(CultureInfo.InvariantCulture);
-        if (dftRaw % 100_000 != 0) parameters["DistanceFromTop_Frac1"] = (dftRaw % 100_000).ToString(CultureInfo.InvariantCulture);
-        parameters["Text"] = e.Text;
-        if (e.Color != 0) parameters["Color"] = e.Color.ToString(CultureInfo.InvariantCulture);
-        if (e.AreaColor != 0) parameters["AreaColor"] = e.AreaColor.ToString(CultureInfo.InvariantCulture);
-        if (e.TextColor != 0) parameters["TextColor"] = e.TextColor.ToString(CultureInfo.InvariantCulture);
-        if (e.TextFontId != 0) parameters["TextFontID"] = e.TextFontId.ToString(CultureInfo.InvariantCulture);
-        if (!string.IsNullOrEmpty(e.UniqueId)) parameters["UniqueID"] = e.UniqueId;
-        return WithUtf8(parameters);
-    }
-
-    private static List<KeyValuePair<string, string>> HarnessType(SchHarnessType t)
-    {
-        var parameters = new Dictionary<string, string> { ["RECORD"] = "217" };
-        if (t.IsNotAccessible) parameters["IsNotAccesible"] = "T";
-        if (t.IndexInSheet != 0) parameters["IndexInSheet"] = t.IndexInSheet.ToString(CultureInfo.InvariantCulture);
-        if (t.OwnerPartId != 0) parameters["OwnerPartId"] = t.OwnerPartId.ToString(CultureInfo.InvariantCulture);
-        SchLibWriter.AddCoordParam(parameters, "Location.X", t.Location.X);
-        SchLibWriter.AddCoordParam(parameters, "Location.Y", t.Location.Y);
-        parameters["Text"] = t.Text;
-        if (t.Color != 0) parameters["Color"] = t.Color.ToString(CultureInfo.InvariantCulture);
-        if (t.TextColor != 0) parameters["TextColor"] = t.TextColor.ToString(CultureInfo.InvariantCulture);
-        parameters["FontID"] = t.FontId.ToString(CultureInfo.InvariantCulture);
-        if (!string.IsNullOrEmpty(t.UniqueId)) parameters["UniqueID"] = t.UniqueId;
-        return WithUtf8(parameters);
     }
 
     #endregion

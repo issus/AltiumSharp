@@ -52,8 +52,9 @@ internal static class HarnessResolver
 
             foreach (var info in sheet.HarnessConnectors)
             {
+                // "*" is the label of a connector with no harness type set.
                 if (!bundleName.TryGetValue(info, out var name) || string.IsNullOrEmpty(name))
-                    name = info.Connector.TypeLabel?.Text;
+                    name = info.Connector.TypeLabel?.Text is { } type && type != "*" ? type : null;
                 if (string.IsNullOrEmpty(name))
                     continue;
 

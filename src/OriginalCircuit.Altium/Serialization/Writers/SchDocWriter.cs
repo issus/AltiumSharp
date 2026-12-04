@@ -55,19 +55,35 @@ public sealed class SchDocWriter
     {
         using var cf = CompoundFileAccessor.Create();
 
-        WriteFileHeader(cf, document, cancellationToken);
+        var lastIndexInSheet = WriteFileHeader(cf, document, cancellationToken);
         WriteStorage(cf, document);
+        WriteAdditional(cf, document, lastIndexInSheet);
         WriteAdditionalStreams(cf, document);
 
         cf.Save(stream);
     }
 
-    private static void WriteFileHeader(CompoundFileAccessor cf, SchDocument document, CancellationToken cancellationToken)
+    /// <summary>Writes the FileHeader stream, and returns the highest IndexInSheet of the objects on the sheet in it.</summary>
+    private static int WriteFileHeader(CompoundFileAccessor cf, SchDocument document, CancellationToken cancellationToken)
     {
         var (header, records) = CanWriteAsRead(document)
             ? WriteAsRead(document, cancellationToken)
             : new RecordBuilder(document, cancellationToken).Build();
 
+        WriteStream(cf, "FileHeader", header, records);
+
+        var last = -1;
+        foreach (var record in records)
+        {
+            if (IndexInSheetOnSheet(record) is { } indexInSheet)
+                last = Math.Max(last, indexInSheet);
+        }
+        return last;
+    }
+
+    private static void WriteStream(CompoundFileAccessor cf, string name, List<KeyValuePair<string, string>> header,
+        List<List<KeyValuePair<string, string>>> records)
+    {
         using var ms = new MemoryStream();
         using (var writer = new BinaryFormatWriter(ms, leaveOpen: true))
         {
@@ -76,7 +92,190 @@ public sealed class SchDocWriter
                 writer.WriteCStringParameterBlockRaw(SchDocRecords.ToText(record));
             writer.Flush();
         }
-        cf.RootStorage.AddStream("FileHeader").SetData(ms.ToArray());
+        cf.RootStorage.AddStream(name).SetData(ms.ToArray());
+    }
+
+    /// <summary>
+    /// Writes the "Additional" stream, where Altium Designer keeps a sheet's harness connectors, each followed by its
+    /// entries and its type label (owned by it, as records of this stream's list), and its signal harnesses. Every
+    /// document has one, a document with none of these objects its header alone. A document read from a file keeps
+    /// the records it was read with, in their order, each as read unless its object was edited; objects added follow,
+    /// numbered on the sheet after <paramref name="lastIndexInSheet"/> and the objects read. A stream that could not
+    /// be read is written as it was read.
+    /// </summary>
+    private static void WriteAdditional(CompoundFileAccessor cf, SchDocument document, int lastIndexInSheet)
+    {
+        if (document.AdditionalStreams?.ContainsKey("Additional") == true)
+            return;
+
+        var records = new AdditionalBuilder(document, lastIndexInSheet).Build();
+        var header = document.AdditionalHeaderOrdered is { Count: > 0 } read
+            ? new List<KeyValuePair<string, string>>(read)
+            : new List<KeyValuePair<string, string>> { new("HEADER", SchDocRecords.FileHeader) };
+        var weightAt = header.FindIndex(p => IsKey(p.Key, "Weight"));
+        if (records.Count == 0)
+        {
+            if (weightAt >= 0) header.RemoveAt(weightAt);
+        }
+        else if (weightAt >= 0)
+        {
+            header[weightAt] = new(header[weightAt].Key, Text(records.Count));
+        }
+        else
+        {
+            header.Insert(Math.Min(1, header.Count), new("Weight", Text(records.Count)));
+        }
+        WriteStream(cf, "Additional", header, records);
+    }
+
+    /// <summary>Builds the records of the "Additional" stream (see <see cref="WriteAdditional"/>).</summary>
+    private sealed class AdditionalBuilder
+    {
+        private readonly SchDocument _document;
+        private readonly List<List<KeyValuePair<string, string>>> _records = new();
+        private readonly Dictionary<object, SchOrderedRecord> _read = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<int, int> _writtenAt = new();
+        private readonly List<int> _ownedByIndex = new();
+        private int _nextIndexInSheet;
+
+        public AdditionalBuilder(SchDocument document, int lastIndexInSheet)
+        {
+            _document = document;
+            _nextIndexInSheet = lastIndexInSheet + 1;
+            foreach (var record in document.ReadAdditionalRecords ?? [])
+            {
+                if (record.Model is not SchRawRecord)
+                    _read.TryAdd(record.Model, record);
+                if (IndexInSheetOnSheet(record.OrderedParams) is { } indexInSheet)
+                    _nextIndexInSheet = Math.Max(_nextIndexInSheet, indexInSheet + 1);
+            }
+        }
+
+        public List<List<KeyValuePair<string, string>>> Build()
+        {
+            // The objects at the top of the list: those read, in the order read, then those added.
+            var live = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            live.UnionWith(_document.HarnessConnectors);
+            live.UnionWith(_document.SignalHarnesses);
+            var units = new List<object>();
+            foreach (var record in _document.ReadAdditionalRecords ?? [])
+            {
+                if (record.Model is SchRawRecord)
+                    units.Add(record);
+                else if (live.Contains(record.Model))
+                    units.Add(record.Model);
+            }
+            foreach (var model in _document.HarnessConnectors.Cast<object>().Concat(_document.SignalHarnesses))
+            {
+                if (!_read.ContainsKey(model))
+                    units.Add(model);
+            }
+
+            // Entries and type labels no connector holds go to the first connector, as Altium Designer reads an entry
+            // stored with no owner; such a type label takes the place of the one it holds, a connector having just one.
+            var held = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            foreach (var connector in _document.HarnessConnectors)
+            {
+                held.UnionWith(connector.Entries);
+                if (connector.TypeLabel is { } label)
+                    held.Add(label);
+            }
+            var loose = _document.HarnessEntries.Where(e => !held.Contains(e)).Cast<object>()
+                .Concat(_document.HarnessTypes.Where(t => !held.Contains(t))).ToList();
+            var first = units.OfType<SchHarnessConnector>().FirstOrDefault();
+
+            foreach (var unit in units)
+            {
+                switch (unit)
+                {
+                    case SchHarnessConnector connector:
+                        WriteConnector(connector, ReferenceEquals(connector, first) ? loose : []);
+                        break;
+                    case SchOrderedRecord raw:
+                        if (raw.OrderedParams.Exists(p => IsKey(p.Key, "OwnerIndex")))
+                            _ownedByIndex.Add(_records.Count);
+                        Add(new List<KeyValuePair<string, string>>(raw.OrderedParams), raw);
+                        break;
+                    default:
+                        Write(unit, null, SheetIndex(unit));
+                        break;
+                }
+            }
+
+            // Point the owner of each record kept without a model at where that owner is written now.
+            foreach (var at in _ownedByIndex)
+            {
+                var record = _records[at];
+                var ownerAt = record.FindIndex(p => IsKey(p.Key, "OwnerIndex"));
+                if (int.TryParse(record[ownerAt].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var old)
+                    && _writtenAt.TryGetValue(old, out var now))
+                    record[ownerAt] = new(record[ownerAt].Key, Text(now));
+            }
+            return _records;
+        }
+
+        /// <summary>
+        /// Writes a harness connector, then its entries (numbered within it) and its type label (IndexInSheet -1), each
+        /// owned by it. A type label given in <paramref name="loose"/> is written in place of the connector's own.
+        /// </summary>
+        private void WriteConnector(SchHarnessConnector connector, List<object> loose)
+        {
+            var owner = Write(connector, null, SheetIndex(connector));
+            var position = 0;
+            foreach (var entry in connector.Entries.Concat(loose.OfType<SchHarnessEntry>()))
+            {
+                Write(entry, owner, _read.ContainsKey(entry) ? null : position);
+                position++;
+            }
+            if ((loose.OfType<SchHarnessType>().LastOrDefault() ?? connector.TypeLabel) is { } label)
+                Write(label, owner, _read.ContainsKey(label) ? null : -1);
+        }
+
+        // The IndexInSheet of an object at the top of the list: the one it was read with (null), or the next free one.
+        private int? SheetIndex(object model) => _read.ContainsKey(model) ? null : _nextIndexInSheet++;
+
+        /// <summary>
+        /// Writes an object's record, owned by the record at <paramref name="ownerIndex"/> (left out when that is the
+        /// first record, as Altium leaves out a zero), and returns where it was written. An object read from a file
+        /// keeps the record it was read with, with its edits written over it.
+        /// </summary>
+        private int Write(object model, int? ownerIndex, int? indexInSheet)
+        {
+            if (!_read.TryGetValue(model, out var read))
+            {
+                var built = SchDocRecords.Primitive(model, ownerIndex, indexInSheet)
+                    ?? throw new InvalidOperationException($"A {model.GetType().Name} cannot be written to a schematic document.");
+                return Add(built, null);
+            }
+
+            var record = new List<KeyValuePair<string, string>>(Current(read, _document));
+            if (ownerIndex is { } owner)
+            {
+                var ownerAt = record.FindIndex(p => IsKey(p.Key, "OwnerIndex"));
+                if (owner == 0)
+                {
+                    if (ownerAt >= 0) record.RemoveAt(ownerAt);
+                }
+                else if (ownerAt >= 0)
+                {
+                    record[ownerAt] = new(record[ownerAt].Key, Text(owner));
+                }
+                else
+                {
+                    record.Insert(record.Count > 0 && IsKey(record[0].Key, "RECORD") ? 1 : 0, new("OwnerIndex", Text(owner)));
+                }
+            }
+            return Add(record, read);
+        }
+
+        private int Add(List<KeyValuePair<string, string>> record, SchOrderedRecord? read)
+        {
+            var at = _records.Count;
+            _records.Add(record);
+            if (read is { RecordIndex: >= 0 })
+                _writtenAt[read.RecordIndex] = at;
+            return at;
+        }
     }
 
     /// <summary>
@@ -186,12 +385,7 @@ public sealed class SchDocWriter
             .Concat(document.EllipticalArcs).Concat(document.TextFrames).Concat(document.Images).Concat(document.Symbols)
             .Concat(document.Notes).Concat(document.Hyperlinks).Concat(document.CompileMasks)
             .Concat(document.ParameterSets).Concat(document.Blankets);
-        // Harnesses read from the "Additional" stream are kept there, as read.
-        if (!document.HarnessesInAdditionalStream)
-        {
-            all = all.Concat(document.HarnessConnectors).Concat(document.HarnessEntries).Concat(document.HarnessTypes)
-                .Concat(document.SignalHarnesses);
-        }
+        // Harness connectors (with their entries and type labels) and signal harnesses go in the Additional stream.
         // Junctions last: Altium Designer writes the junctions it places itself after every other object.
         return all.Concat(document.Junctions);
     }
@@ -229,7 +423,13 @@ public sealed class SchDocWriter
             {
                 if (record.Model is not SchRawRecord)
                     _read.TryAdd(record.Model, record);
-                if (IndexInSheetOnSheet(record) is { } indexInSheet)
+                if (IndexInSheetOnSheet(record.OrderedParams) is { } indexInSheet)
+                    _nextIndexInSheet = Math.Max(_nextIndexInSheet, indexInSheet + 1);
+            }
+            // The objects in the Additional stream are numbered on the same sheet.
+            foreach (var record in document.ReadAdditionalRecords ?? [])
+            {
+                if (IndexInSheetOnSheet(record.OrderedParams) is { } indexInSheet)
                     _nextIndexInSheet = Math.Max(_nextIndexInSheet, indexInSheet + 1);
             }
         }
@@ -673,19 +873,20 @@ public sealed class SchDocWriter
             return at;
         }
 
-        // The IndexInSheet of a record read from the file that sits on the sheet itself (has no owner).
-        private static int? IndexInSheetOnSheet(SchOrderedRecord record)
+    }
+
+    // The IndexInSheet of a record that sits on the sheet itself (has no owner); null for one that has an owner.
+    private static int? IndexInSheetOnSheet(List<KeyValuePair<string, string>> record)
+    {
+        int? indexInSheet = 0;
+        foreach (var (key, value) in record)
         {
-            int? indexInSheet = 0;
-            foreach (var (key, value) in record.OrderedParams)
-            {
-                if (IsKey(key, "OwnerIndex"))
-                    return null;
-                if (IsKey(key, "IndexInSheet"))
-                    indexInSheet = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : null;
-            }
-            return indexInSheet;
+            if (IsKey(key, "OwnerIndex") || IsKey(key, "OwnerIndexAdditionalList"))
+                return null;
+            if (IsKey(key, "IndexInSheet"))
+                indexInSheet = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : null;
         }
+        return indexInSheet;
     }
 
     private static bool IsKey(string key, string name) =>
@@ -729,20 +930,6 @@ public sealed class SchDocWriter
     private static void WriteAdditionalStreams(CompoundFileAccessor cf, SchDocument document)
     {
         var streams = document.AdditionalStreams;
-
-        // Altium Designer gives every document an Additional stream, holding the objects (harnesses) kept apart from
-        // the FileHeader; a document built in code gets the empty one, its header alone.
-        if (streams == null || !streams.ContainsKey("Additional"))
-        {
-            using var ms = new MemoryStream();
-            using (var writer = new BinaryFormatWriter(ms, leaveOpen: true))
-            {
-                writer.WriteCStringParameterBlockRaw("|HEADER=" + SchDocRecords.FileHeader);
-                writer.Flush();
-            }
-            cf.RootStorage.AddStream("Additional").SetData(ms.ToArray());
-        }
-
         if (streams == null || streams.Count == 0)
             return;
 

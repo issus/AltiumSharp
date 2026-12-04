@@ -438,6 +438,137 @@ public sealed partial class SchDocAuthoringTests
     }
 
     [Fact]
+    public void HarnessesBuiltInCode_AreWrittenAsAltiumWritesThem()
+    {
+        // As Altium Designer writes them: its re-save of this sheet has the same records. A sheet's harness objects are
+        // kept apart from its other objects, in the Additional stream: each connector, then its entries (numbered
+        // within it, owned by it) and its type label, then the signal harnesses, all numbered on with the sheet's
+        // other objects. A connector is 800 by 200 mil with its bundle on the right; one is given a type label with no
+        // harness type set ("*") at its top-left corner, as Altium Designer gives each connector it places.
+        var document = new SchDocument();
+        var spi = new SchHarnessConnector { Location = P(2000, 3000), YSize = Coord.FromMils(300) };
+        spi.Entries.Add(new SchHarnessEntry { Text = "SCK", DistanceFromTop = Coord.FromMils(100) });
+        spi.Entries.Add(new SchHarnessEntry { Text = "MOSI", DistanceFromTop = Coord.FromMils(200) });
+        spi.TypeLabel = new SchHarnessType { Text = "SPI", Location = P(2000, 3000) };
+        document.AddPrimitive(spi);
+        var sub = new SchHarnessConnector
+        {
+            Location = P(4000, 3000), Side = 0, XSize = Coord.FromMils(600), YSize = Coord.FromMils(250),
+            PrimaryConnectionPosition = Coord.FromMils(150),
+        };
+        sub.Entries.Add(new SchHarnessEntry
+        {
+            Text = "\u00B5A", Side = 1, DistanceFromTop = Coord.FromMils(150), HarnessType = "SUB", TextStyle = 1,
+        });
+        document.AddPrimitive(sub);
+        var bundle = new SchSignalHarness();
+        foreach (var (x, y) in new[] { (2800, 2900), (3500, 2900), (3500, 2850), (4000, 2850) })
+            bundle.Vertices.Add(P(x, y));
+        document.AddPrimitive(bundle);
+        var red = new SchSignalHarness { LineWidth = 3, Color = 255 };
+        red.Vertices.Add(P(1000, 1000));
+        red.Vertices.Add(P(1500, 1000));
+        document.AddPrimitive(red);
+        document.AddPrimitive(new SchNetLabel { Text = "AFTER", Location = P(1000, 500) });
+
+        var file = Write(document);
+
+        const string entry = "|Color=7354880|AreaColor=8454143|TextColor=7354880|TextFontID=1";
+        const string connector = "|LineWidth=1|Color=13213327|AreaColor=16511725";
+        const string label = "|Color=8388608|FontID=1";
+        Assert.Equal(
+            [
+                "|HEADER=Protel for Windows - Schematic Capture Binary File Version 5.0|Weight=9",
+                "|RECORD=215|IndexInSheet=28|OwnerPartId=-1|Location.X=200|Location.Y=300|XSize=80|YSize=30" + connector +
+                "|PrimaryConnectionPosition=10|HarnessConnectorSide=1|UniqueID=X",
+                "|RECORD=216|OwnerIndexAdditionalList=T|OwnerPartId=-1|DistanceFromTop=1" + entry +
+                "|TextStyle=Full|Name=SCK|UniqueID=X",
+                "|RECORD=216|OwnerIndexAdditionalList=T|IndexInSheet=1|OwnerPartId=-1|DistanceFromTop=2" + entry +
+                "|TextStyle=Full|Name=MOSI|UniqueID=X",
+                "|RECORD=217|OwnerIndexAdditionalList=T|IndexInSheet=-1|OwnerPartId=-1|Location.X=200|Location.Y=300" + label +
+                "|Text=SPI|NotAutoPosition=T|UniqueID=X",
+                "|RECORD=215|IndexInSheet=29|OwnerPartId=-1|Location.X=400|Location.Y=300|XSize=60|YSize=25" + connector +
+                "|PrimaryConnectionPosition=15|UniqueID=X",
+                "|RECORD=216|OwnerIndex=4|OwnerIndexAdditionalList=T|OwnerPartId=-1|Side=1|DistanceFromTop=1" +
+                "|DistanceFromTop_Frac1=500000" + entry + "|TextStyle=Prefix|%UTF8%Name=\u00C2\u00B5A|||Name=\u00B5A" +
+                "|HarnessType=SUB|UniqueID=X",
+                "|RECORD=217|OwnerIndex=4|OwnerIndexAdditionalList=T|IndexInSheet=-1|OwnerPartId=-1|Location.X=400" +
+                "|Location.Y=300" + label + "|Text=*|NotAutoPosition=T|UniqueID=X",
+                "|RECORD=218|IndexInSheet=30|OwnerPartId=-1|LineWidth=2|Color=15187117|LocationCount=4|X1=280|Y1=290" +
+                "|X2=350|Y2=290|X3=350|Y3=285|X4=400|Y4=285|UniqueID=X",
+                "|RECORD=218|IndexInSheet=31|OwnerPartId=-1|LineWidth=3|Color=255|LocationCount=2|X1=100|Y1=100|X2=150" +
+                "|Y2=100|UniqueID=X",
+            ],
+            Records(file, "Additional"));
+        Assert.StartsWith("|RECORD=25|IndexInSheet=27|", Assert.Single(Records(file).Skip(29)));
+
+        var read = Read(file);
+        Assert.Equal([1, 0], read.HarnessConnectors.Select(c => c.Side));
+        Assert.Equal(["SPI", "*"], read.HarnessConnectors.Select(c => c.TypeLabel?.Text));
+        Assert.Equal(["SCK", "MOSI"], read.HarnessConnectors[0].Entries.Select(e => e.Text));
+        var subEntry = Assert.Single(read.HarnessConnectors[1].Entries);
+        Assert.Equal(("\u00B5A", "SUB", 1, 150.0), (subEntry.Text, subEntry.HarnessType, subEntry.TextStyle,
+            Math.Round(subEntry.DistanceFromTop.ToMils(), 3)));
+        Assert.Equal([2, 3], read.SignalHarnesses.Select(h => h.LineWidth));
+
+        // Saved again, and read and saved, it is the same file.
+        Assert.Equal(Records(file, "Additional", maskIds: false), Records(Write(document), "Additional", maskIds: false));
+        Assert.Equal(Records(file, "Additional", maskIds: false), Records(Write(read), "Additional", maskIds: false));
+    }
+
+    [Fact]
+    public void LoadedSheet_HarnessEdits_AreWrittenOverTheirRecords()
+    {
+        var document = new SchDocument();
+        var spi = new SchHarnessConnector { Location = P(2000, 3000), YSize = Coord.FromMils(300) };
+        spi.Entries.Add(new SchHarnessEntry { Text = "SCK", DistanceFromTop = Coord.FromMils(100) });
+        spi.Entries.Add(new SchHarnessEntry { Text = "MOSI", DistanceFromTop = Coord.FromMils(200) });
+        document.AddPrimitive(spi);
+        var sub = new SchHarnessConnector { Location = P(4000, 3000) };
+        sub.Entries.Add(new SchHarnessEntry { Text = "IRQ", DistanceFromTop = Coord.FromMils(100) });
+        document.AddPrimitive(sub);
+        var bundle = new SchSignalHarness();
+        bundle.Vertices.Add(P(2800, 2900));
+        bundle.Vertices.Add(P(4000, 2900));
+        document.AddPrimitive(bundle);
+        var reference = Write(document);
+
+        var loaded = Read(reference);
+        loaded.HarnessConnectors[0].Entries[0].Text = "CLK";
+        loaded.HarnessConnectors[0].Entries.Add(new SchHarnessEntry { Text = "MISO", DistanceFromTop = Coord.FromMils(300) });
+        loaded.HarnessConnectors[1].Location = P(4100, 3000); // its type label goes with it
+        var added = new SchSignalHarness();
+        added.Vertices.Add(P(1000, 1000));
+        added.Vertices.Add(P(1500, 1000));
+        loaded.AddPrimitive(added);
+
+        var before = Records(reference, "Additional", maskIds: false);
+        var after = Records(Write(loaded), "Additional", maskIds: false);
+
+        // Only the edited records change; the new entry is numbered after its connector's others, the new harness
+        // after the sheet's other objects, and the records owned by the second connector point at where it is now.
+        Assert.Equal(before[0].Replace("|Weight=8", "|Weight=10"), after[0]);
+        Assert.Equal(before[1], after[1]);
+        Assert.Equal(before[2].Replace("|Name=SCK|", "|Name=CLK|"), after[2]);
+        Assert.Equal(before[3], after[3]);
+        Assert.Matches(@"^\|RECORD=216\|OwnerIndexAdditionalList=T\|IndexInSheet=2\|OwnerPartId=-1\|DistanceFromTop=3\|.*\|Name=MISO\|", after[4]);
+        Assert.Equal(before[4], after[5]);
+        Assert.Equal(before[5].Replace("|Location.X=400|", "|Location.X=410|"), after[6]);
+        Assert.Equal(before[6].Replace("|OwnerIndex=4|", "|OwnerIndex=5|"), after[7]);
+        Assert.Equal(before[7].Replace("|OwnerIndex=4|", "|OwnerIndex=5|").Replace("|Location.X=400|", "|Location.X=410|"),
+            after[8]);
+        Assert.Equal(before[8], after[9]);
+        Assert.Matches(@"^\|RECORD=218\|IndexInSheet=30\|OwnerPartId=-1\|LineWidth=2\|", after[10]);
+        Assert.Equal(11, after.Count);
+
+        var read = Read(Write(loaded));
+        Assert.Equal(["CLK", "MOSI", "MISO"], read.HarnessConnectors[0].Entries.Select(e => e.Text));
+        Assert.Equal("IRQ", Assert.Single(read.HarnessConnectors[1].Entries).Text);
+        Assert.Equal(4100.0, Math.Round(read.HarnessConnectors[1].TypeLabel!.Location.X.ToMils(), 3));
+        Assert.Equal(2, read.SignalHarnesses.Count);
+    }
+
+    [Fact]
     public void LoadedSheet_SheetSymbolEdits_AreWrittenOverTheirRecords()
     {
         var path = Path.Combine(Path.GetDirectoryName(FixturePath())!, "Overview.SchDoc");
