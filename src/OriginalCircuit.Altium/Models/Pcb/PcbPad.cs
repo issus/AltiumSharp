@@ -68,25 +68,30 @@ public sealed class PcbPad : IPcbPad
     /// <inheritdoc />
     public CoordPoint Location { get; set; }
 
+    // Altium's default pad: 60 mil round on every layer, 30 mil hole, multi-layer.
+    private static readonly CoordPoint DefaultSize = new(Coord.FromMils(60), Coord.FromMils(60));
+    private CoordPoint? _sizeMiddle, _sizeBottom;
+    private PadShape? _shapeMiddle, _shapeBottom;
+
     /// <summary>
     /// Size of the pad on the top layer.
     /// </summary>
-    public CoordPoint SizeTop { get; set; }
+    public CoordPoint SizeTop { get; set; } = DefaultSize;
 
     /// <summary>
-    /// Size of the pad on middle layers.
+    /// Size of the pad on middle layers. Follows <see cref="SizeTop"/> until set, as a simple pad stack does.
     /// </summary>
-    public CoordPoint SizeMiddle { get; set; }
+    public CoordPoint SizeMiddle { get => _sizeMiddle ?? SizeTop; set => _sizeMiddle = value; }
 
     /// <summary>
-    /// Size of the pad on the bottom layer.
+    /// Size of the pad on the bottom layer. Follows <see cref="SizeTop"/> until set, as a simple pad stack does.
     /// </summary>
-    public CoordPoint SizeBottom { get; set; }
+    public CoordPoint SizeBottom { get => _sizeBottom ?? SizeTop; set => _sizeBottom = value; }
 
     /// <summary>
     /// Hole diameter for through-hole pads.
     /// </summary>
-    public Coord HoleSize { get; set; }
+    public Coord HoleSize { get; set; } = Coord.FromMils(30);
 
     /// <summary>
     /// Shape of the pad on top layer.
@@ -94,14 +99,14 @@ public sealed class PcbPad : IPcbPad
     public PadShape ShapeTop { get; set; } = PadShape.Round;
 
     /// <summary>
-    /// Shape of the pad on middle layers.
+    /// Shape of the pad on middle layers. Follows <see cref="ShapeTop"/> until set, as a simple pad stack does.
     /// </summary>
-    public PadShape ShapeMiddle { get; set; } = PadShape.Round;
+    public PadShape ShapeMiddle { get => _shapeMiddle ?? ShapeTop; set => _shapeMiddle = value; }
 
     /// <summary>
-    /// Shape of the pad on bottom layer.
+    /// Shape of the pad on bottom layer. Follows <see cref="ShapeTop"/> until set, as a simple pad stack does.
     /// </summary>
-    public PadShape ShapeBottom { get; set; } = PadShape.Round;
+    public PadShape ShapeBottom { get => _shapeBottom ?? ShapeTop; set => _shapeBottom = value; }
 
     /// <summary>
     /// Hole type.
@@ -130,7 +135,7 @@ public sealed class PcbPad : IPcbPad
     /// <summary>
     /// Layer this pad is on (for SMD pads).
     /// </summary>
-    public int Layer { get; set; }
+    public int Layer { get; set; } = 74;
 
     /// <summary>
     /// Component index this pad belongs to (0xFFFF = free primitive, not in any component).
@@ -202,17 +207,17 @@ public sealed class PcbPad : IPcbPad
     /// <summary>
     /// Width of thermal relief conductors.
     /// </summary>
-    public Coord ReliefConductorWidth { get; set; }
+    public Coord ReliefConductorWidth { get; set; } = Coord.FromMils(10);
 
     /// <summary>
     /// Number of thermal relief entries.
     /// </summary>
-    public int ReliefEntries { get; set; }
+    public int ReliefEntries { get; set; } = 4;
 
     /// <summary>
     /// Air gap for thermal relief.
     /// </summary>
-    public Coord ReliefAirGap { get; set; }
+    public Coord ReliefAirGap { get; set; } = Coord.FromMils(10);
 
     /// <summary>
     /// Paste mask expansion override.
@@ -343,12 +348,12 @@ public sealed class PcbPad : IPcbPad
     /// <summary>
     /// Power plane clearance.
     /// </summary>
-    public Coord PowerPlaneClearance { get; set; }
+    public Coord PowerPlaneClearance { get; set; } = Coord.FromMils(20);
 
     /// <summary>
     /// Power plane relief expansion.
     /// </summary>
-    public Coord PowerPlaneReliefExpansion { get; set; }
+    public Coord PowerPlaneReliefExpansion { get; set; } = Coord.FromMils(20);
 
     /// <summary>
     /// Whether this is a surface mount pad.
@@ -659,15 +664,15 @@ public sealed class PcbPad : IPcbPad
 
     /// <summary>
     /// Per-pad unique identity GUID (SubRecord-5 offsets 126-141, "GUID-A"). Round-tripped from a
-    /// loaded pad; freshly generated per pad when authored from scratch (Altium does not enforce
-    /// uniqueness — duplicates load fine — but distinct ids match how Altium authors new primitives).
+    /// loaded pad; a fresh GUID for a new pad (Altium does not enforce uniqueness — duplicates load
+    /// fine — but distinct ids match how Altium creates primitives).
     /// </summary>
-    public Guid IdentityGuid { get; set; }
+    public Guid IdentityGuid { get; set; } = Guid.NewGuid();
 
     /// <summary>
-    /// Pad-stack / footprint-scoped identity GUID (SubRecord-5 offsets 142-157, "GUID-B"). Shared by
-    /// all pads of one footprint and distinct per footprint; round-tripped from a loaded pad, generated
-    /// once per component when authored from scratch.
+    /// Library-scoped identity GUID (SubRecord-5 offsets 142-157, "GUID-B"): Altium gives every pad and via
+    /// of a library it creates the same value (zero in older libraries). Round-tripped from a loaded pad; left
+    /// empty on a new pad, which the PcbLib writer gives its library's value.
     /// </summary>
     public Guid IdentityGuidB { get; set; }
 
@@ -690,11 +695,15 @@ public sealed class PcbPad : IPcbPad
     /// </summary>
     internal int SolderMaskCache { get; set; }
 
+    /// <summary>SubRecord-5 reserved byte at offset 125: 0, or 1 in a few older libraries. Modeled so it round-trips.</summary>
+    internal byte ReservedByte125 { get; set; }
+
     /// <summary>
-    /// SubRecord-5 reserved marker byte at offset 185 (observed values 0x03/0x01/0x11; default 0x03).
-    /// Modeled so a loaded pad round-trips exactly; Altium does not require a specific value here.
+    /// SubRecord-5 reserved marker byte at offset 185 (observed values 0x00/0x01/0x03/0x11). Modeled so a
+    /// loaded pad round-trips exactly; null for a new pad, which is written as Altium Designer 26 writes a pad
+    /// it creates: 0x01 for a multi-layer pad, 0x03 for a single-layer one.
     /// </summary>
-    internal byte ReservedMarker185 { get; set; } = 0x03;
+    internal byte? ReservedMarker185 { get; set; }
 
     /// <summary>
     /// The main-block base shapes (ShapeTop/Middle/Bottom) modeled separately from the typed
@@ -760,9 +769,6 @@ public sealed class PadBuilder
     internal PadBuilder(string? designator)
     {
         _pad.Designator = designator;
-        // Fresh identity for from-scratch authoring (loaded pads overwrite these from the file).
-        _pad.IdentityGuid = Guid.NewGuid();   // GUID-A: per-pad
-        _pad.IdentityGuidB = Guid.NewGuid();  // GUID-B: per pad-stack (Altium tolerates per-pad ids)
     }
 
     /// <summary>

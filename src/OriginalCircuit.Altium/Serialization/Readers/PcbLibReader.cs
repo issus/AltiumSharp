@@ -191,58 +191,35 @@ public sealed class PcbLibReader
         var keyCount = reader.ReadInt32();
         for (var i = 0; i < keyCount; i++)
         {
-            var libRef = ReadPascalString(reader);
+            var libRef = ReadSectionKeyLibRef(reader, out var nulTerminated);
             var sectionKey = reader.ReadStringBlock();
             _sectionKeys[libRef] = sectionKey;
+            library.SectionKeyLibRefsNulTerminated |= nulTerminated;
         }
 
         // Preserve section keys for round-trip fidelity
         library.SectionKeys = new Dictionary<string, string>(_sectionKeys, StringComparer.OrdinalIgnoreCase);
     }
 
-    private static string ReadPascalString(BinaryFormatReader reader)
+    /// <summary>
+    /// Reads a SectionKeys lib-ref: an int32 size, then either a length byte and that many characters (current
+    /// libraries) or, in some older ones, the characters themselves ending in a NUL.
+    /// </summary>
+    private static string ReadSectionKeyLibRef(BinaryFormatReader reader, out bool nulTerminated)
     {
+        nulTerminated = false;
         var size = reader.ReadInt32();
         if (size <= 0)
             return string.Empty;
 
-        // Read null-terminated string
-        var length = reader.ReadByte();
-        if (length == 0)
-        {
-            reader.Skip(size - 1);
-            return string.Empty;
-        }
-
-        // Use stack for small strings, rent for larger ones
+        var bytes = reader.ReadBytes(size);
         var encoding = AltiumEncoding.Windows1252;
-        int stringLength = length; // byte fits in int, avoid Math.Min ambiguity
-        Span<byte> buffer = stackalloc byte[Math.Min(stringLength, 256)];
-
-        if (stringLength <= 256)
+        if (bytes[0] + 1 != size && bytes[^1] == 0)
         {
-            reader.ReadExact(buffer.Slice(0, length));
-            var consumed = 1 + length;
-            if (consumed < size)
-                reader.Skip(size - consumed);
-            return encoding.GetString(buffer.Slice(0, length));
+            nulTerminated = true;
+            return encoding.GetString(bytes, 0, size - 1);
         }
-        else
-        {
-            var rentedBuffer = ArrayPool<byte>.Shared.Rent(length);
-            try
-            {
-                reader.ReadExact(rentedBuffer.AsSpan(0, length));
-                var consumed = 1 + length;
-                if (consumed < size)
-                    reader.Skip(size - consumed);
-                return encoding.GetString(rentedBuffer, 0, length);
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(rentedBuffer);
-            }
-        }
+        return encoding.GetString(bytes, 1, Math.Min(bytes[0], size - 1));
     }
 
     private void ReadLibrary(CompoundFileAccessor accessor, PcbLibrary library, CancellationToken cancellationToken)
@@ -276,10 +253,14 @@ public sealed class PcbLibReader
             cancellationToken.ThrowIfCancellationRequested();
             var refName = reader.ReadStringBlock();
             var sectionKey = GetSectionKeyFromRefName(refName);
+            string? storageName = null;
+            if (accessor.TryGetStorage(sectionKey) is null)
+                storageName = FindStorageByAnsiName(accessor, sectionKey);
 
-            var component = ReadFootprint(accessor, sectionKey, cancellationToken);
+            var component = ReadFootprint(accessor, storageName ?? sectionKey, cancellationToken);
             if (component != null)
             {
+                component.StorageName = storageName;
                 library.Add(component);
             }
         }
@@ -459,6 +440,8 @@ public sealed class PcbLibReader
     internal static void ReadPrimitiveUniqueIds(CompoundStorage parentStorage, PcbComponent component)
     {
         if (!parentStorage.TryGetStorage("UniqueIDPrimitiveInformation", out var storage)) return;
+        if (storage.Name != "UniqueIDPrimitiveInformation")
+            component.UniqueIdStorageName = storage.Name;   // older libraries: "UniqueIdPrimitiveInformation"
         if (!storage.TryGetStream("Data", out var stream)) return;
         component.PrimitiveUniqueIds.AddRange(ParsePrimitiveUniqueIdRecords(stream.GetData()));
     }
@@ -496,6 +479,35 @@ public sealed class PcbLibReader
         var len = BitConverter.ToInt32(data, 0);
         if (len <= 0 || 4 + len > data.Length) return;
         var text = AltiumEncoding.Windows1252.GetString(data, 4, len).TrimEnd('\0');
+
+        // Altium writes the TOC through its parameter-string writer, so non-ASCII text in the LAST
+        // footprint's values is wrapped: "|UNICODE=EXISTS" + lines + "|UNICODE__<KEY>=<UTF-16 code units>"
+        // ... + "|UNICODE=EXISTS". (Older versions included the line break in the description's codes.)
+        Dictionary<string, string>? unicode = null;
+        if (text.StartsWith(UnicodeMarker, StringComparison.Ordinal))
+        {
+            text = text[UnicodeMarker.Length..];
+            var tail = text.LastIndexOf("\r\n", StringComparison.Ordinal);
+            if (tail >= 0)
+            {
+                unicode = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var part in text[(tail + 2)..].Split('|'))
+                {
+                    if (!part.StartsWith("UNICODE__", StringComparison.OrdinalIgnoreCase)) continue;
+                    var eq = part.IndexOf('=');
+                    if (eq < 0) continue;
+                    var value = DecodeUnicodeCodes(part[(eq + 1)..]);
+                    if (value.EndsWith("\r\n", StringComparison.Ordinal))
+                    {
+                        value = value[..^2];
+                        library.ComponentParamsTocUnicodeLineBreak = true;
+                    }
+                    unicode[part["UNICODE__".Length..eq]] = value;
+                }
+                text = text[..(tail + 2)];
+            }
+        }
+
         foreach (var line in text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries))
         {
             var entry = new PcbComponentParamsTocEntry();
@@ -512,6 +524,26 @@ public sealed class PcbLibReader
             }
             library.ComponentParamsToc.Add(entry);
         }
+
+        if (unicode is not null && library.ComponentParamsToc.Count > 0)
+        {
+            var last = library.ComponentParamsToc[^1];
+            if (unicode.TryGetValue("NAME", out var name)) last.Name = name;
+            if (unicode.TryGetValue("HEIGHT", out var height)) last.Height = height;
+            if (unicode.TryGetValue("DESCRIPTION", out var description)) last.Description = description;
+        }
+    }
+
+    private const string UnicodeMarker = "|UNICODE=EXISTS";
+
+    // Decodes a UNICODE__ value: comma-separated decimal UTF-16 code units.
+    private static string DecodeUnicodeCodes(string codes)
+    {
+        var sb = new System.Text.StringBuilder(codes.Length / 3);
+        foreach (var code in codes.Split(','))
+            if (int.TryParse(code, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var unit))
+                sb.Append((char)unit);
+        return sb.ToString();
     }
 
     private string GetSectionKeyFromRefName(string refName)
@@ -524,13 +556,29 @@ public sealed class PcbLibReader
         return refName.Substring(0, maxLength).Replace('/', '_');
     }
 
+    // The footprint list stores names in the ANSI code page, so a name with a character outside it
+    // ("TDK ICS‐40720", U+2010) is listed by its best-fit form ("TDK ICS-40720") while its storage keeps
+    // the real name. Finds the storage whose name has that ANSI form.
+    private static string? FindStorageByAnsiName(CompoundFileAccessor accessor, string ansiName)
+    {
+        foreach (var entry in accessor.RootStorage.EnumerateEntries())
+        {
+            if (!entry.IsStorage) continue;
+            var ansi = AltiumEncoding.Windows1252.GetString(AltiumEncoding.Windows1252.GetBytes(entry.Name));
+            if (ansi == ansiName) return entry.Name;
+        }
+        return null;
+    }
+
+    internal const string Utf8PatternKey = "%UTF8%PATTERN";
+
     private PcbComponent? ReadFootprint(CompoundFileAccessor accessor, string sectionKey, CancellationToken cancellationToken = default)
     {
         var storage = accessor.TryGetStorage(sectionKey);
         if (storage == null)
             return null;
 
-        var component = new PcbComponent();
+        var component = new PcbComponent { IsLoadedFromLibrary = true };
 
         // Read header (record count - not currently used beyond validation)
         GetChildStream(storage, "Header");
@@ -544,7 +592,33 @@ public sealed class PcbLibReader
             using var paramReader = new BinaryFormatReader(paramMs, leaveOpen: true);
 
             var parameters = ReadParameterBlock(paramReader);
+            // A value with non-ASCII text is stored with a UNICODE__<KEY> companion holding the full text.
+            // The companion is written trimmed, so a trailing space kept in the plain value is restored.
+            var plain = new Dictionary<string, string>(parameters, StringComparer.OrdinalIgnoreCase);
+            PcbDocReader.DecodeUnicodeParameters(parameters);
+            foreach (var (key, value) in plain)
+            {
+                if (!parameters.TryGetValue(key, out var decoded) || decoded == value) continue;
+                var trailing = value.Length - value.TrimEnd().Length;
+                if (trailing > 0 && decoded.Length == decoded.TrimEnd().Length)
+                    parameters[key] = decoded + value[^trailing..];
+            }
+            var keyOrder = parameters.Keys.ToList();
+            // Older libraries can leave empty segments before a key ("…|||PATTERN=…"), which the parser keeps
+            // on the key; it is read as the key itself, and the key order keeps the spelling for the writer.
+            foreach (var raw in keyOrder)
+            {
+                var name = raw.TrimStart('|');
+                if (name.Length == raw.Length || name.Length == 0 || parameters.ContainsKey(name)) continue;
+                parameters[name] = parameters[raw];
+                parameters.Remove(raw);
+            }
             ApplyComponentParameters(component, parameters);
+            // Older libraries give a name with non-ANSI characters (a U+2010 hyphen) as a %UTF8%PATTERN key
+            // holding its UTF-8 bytes, beside the ANSI PATTERN.
+            if (parameters.TryGetValue(Utf8PatternKey, out var utf8Pattern) && utf8Pattern.Length > 0)
+                component.Name = AltiumEncoding.DecodeUtf8ParameterValue(utf8Pattern);
+            component.ParameterKeyOrder = keyOrder;
         }
 
         // Read wide strings (Unicode text for Text primitives)
@@ -661,6 +735,8 @@ public sealed class PcbLibReader
             }
         }
 
+        // Pin the identity tables to the primitives they describe while their positions are still valid.
+        PcbFootprintIdentity.Attach(component);
         return component;
     }
 
@@ -867,7 +943,9 @@ public sealed class PcbLibReader
         {
             if (double.TryParse(span.Slice(0, span.Length - 3), NumberStyles.Float, CultureInfo.InvariantCulture, out var mils))
             {
-                result = Coord.FromMils(mils);
+                // Round to the nearest internal unit: "80.7087mil" is 807086.9999… in floating point,
+                // which truncation would read one unit short (and write back as "80.7086mil").
+                result = Coord.FromRaw(checked((int)Math.Round(mils * 10000.0)));
                 return true;
             }
         }
@@ -875,7 +953,7 @@ public sealed class PcbLibReader
         {
             if (double.TryParse(span.Slice(0, span.Length - 2), NumberStyles.Float, CultureInfo.InvariantCulture, out var mm))
             {
-                result = Coord.FromMm(mm);
+                result = Coord.FromRaw(checked((int)Math.Round(mm / 0.0254 * 10000.0)));
                 return true;
             }
         }
@@ -1139,6 +1217,7 @@ public sealed class PcbLibReader
             pad.CachePasteMaskExpansionValid = TB(103);
             pad.CacheSolderMaskExpansionValid = TB(104);
             pad.SolderMaskCache = TI32(121);
+            pad.ReservedByte125 = TB(125);
             // Offset 172 is derived from the SubRecord-5 length (pad-record format), not captured.
             pad.ReservedMarker185 = TB(185);
         }
@@ -1365,6 +1444,8 @@ public sealed class PcbLibReader
         via.ReservedByte70 = B(70);                                // 70
         via.ReservedByte72 = B(72);                                // 72
         via.SolderMaskBackRaw = I32(242);                          // 242-245 back-side mask
+        via.ReservedByte241 = B(241);                              // 241
+        if (Has(304, 1)) via.ReservedByte304 = B(304);             // 304
         if (sr1.Length >= 259 + 16) via.IdentityGuid = new Guid(sr1.AsSpan(259, 16));   // uid
         if (sr1.Length >= 275 + 16) via.IdentityGuidB = new Guid(sr1.AsSpan(275, 16));  // sig
         return via;

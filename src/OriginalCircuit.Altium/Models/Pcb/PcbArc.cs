@@ -17,12 +17,12 @@ public sealed class PcbArc : IPcbArc
     public double StartAngle { get; set; }
 
     /// <inheritdoc />
-    public double EndAngle { get; set; }
+    public double EndAngle { get; set; } = 270;
 
     /// <summary>
     /// Width of the arc stroke.
     /// </summary>
-    public Coord Width { get; set; }
+    public Coord Width { get; set; } = Coord.FromMils(10);
 
     /// <summary>
     /// Layer this arc is on.

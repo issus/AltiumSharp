@@ -16,6 +16,8 @@
     <EmbeddedResource Include="Templates\Blank2L.PcbDoc" LogicalName="OriginalCircuit.Altium.Templates.Blank2L.PcbDoc" />
     <EmbeddedResource Include="Templates\Blank4L.PcbDoc" LogicalName="OriginalCircuit.Altium.Templates.Blank4L.PcbDoc" />
     <EmbeddedResource Include="Templates\Blank6L.PcbDoc" LogicalName="OriginalCircuit.Altium.Templates.Blank6L.PcbDoc" />
+    <!-- A blank PcbLib Altium Designer saved, the source of the library header written for a new PcbLib -->
+    <EmbeddedResource Include="Templates\Blank.PcbLib" LogicalName="OriginalCircuit.Altium.Templates.Blank.PcbLib" />
   </ItemGroup>
 
   <ItemGroup>

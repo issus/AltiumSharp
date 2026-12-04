@@ -31,7 +31,7 @@ public sealed class PcbComponentBody : IPcbComponentBody
     /// <summary>
     /// Body name/identifier.
     /// </summary>
-    public string? Name { get; set; }
+    public string? Name { get; set; } = " ";
 
     /// <summary>
     /// Kind of body (0=Extruded, 1=Generic, etc.).
@@ -51,12 +51,12 @@ public sealed class PcbComponentBody : IPcbComponentBody
     /// <summary>
     /// Overall height of the body.
     /// </summary>
-    public Coord OverallHeight { get; set; }
+    public Coord OverallHeight { get; set; } = Coord.FromMils(10);
 
     /// <summary>
     /// 3D body color (RGB).
     /// </summary>
-    public int BodyColor3D { get; set; } = 0xE0E0E0; // Light gray default
+    public int BodyColor3D { get; set; } = 0x808080;
 
     /// <summary>
     /// 3D body opacity (0.0-1.0).
@@ -325,10 +325,10 @@ public sealed class PcbComponentBody : IPcbComponentBody
     public int SubPolyIndex { get; set; } = -1;
 
     /// <summary>Arc resolution from the region-level prefix (the first <c>ARCRESOLUTION</c> key).</summary>
-    public Coord ArcResolutionPrefix { get; set; }
+    public Coord ArcResolutionPrefix { get; set; } = Coord.FromMils(0.5);
 
     /// <summary>Arc resolution for the 3D body (the second, duplicate <c>ARCRESOLUTION</c> key).</summary>
-    public Coord ArcResolutionBody { get; set; }
+    public Coord ArcResolutionBody { get; set; } = Coord.FromMils(0.5);
 
     /// <summary>
     /// Identifier string for this body (the <c>IDENTIFIER</c> key; stored as comma-separated codepoints).

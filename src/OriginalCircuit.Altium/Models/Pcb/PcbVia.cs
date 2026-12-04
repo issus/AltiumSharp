@@ -11,7 +11,7 @@ public sealed class PcbVia : IPcbVia
     public CoordPoint Location { get; set; }
 
     /// <inheritdoc />
-    public Coord Diameter { get; set; }
+    public Coord Diameter { get; set; } = Coord.FromMils(50);
 
     /// <summary>Net index into the board's net list (0xFFFF = no net).</summary>
     public ushort NetIndex { get; set; } = 0xFFFF;
@@ -20,7 +20,7 @@ public sealed class PcbVia : IPcbVia
     public int ComponentIndex { get; set; } = -1;
 
     /// <inheritdoc />
-    public Coord HoleSize { get; set; }
+    public Coord HoleSize { get; set; } = Coord.FromMils(28);
 
     /// <summary>
     /// Starting layer for the via.
@@ -125,27 +125,27 @@ public sealed class PcbVia : IPcbVia
     /// <summary>
     /// Thermal relief air gap width.
     /// </summary>
-    public Coord ThermalReliefAirGap { get; set; }
+    public Coord ThermalReliefAirGap { get; set; } = Coord.FromMils(10);
 
     /// <summary>
     /// Number of thermal relief conductors (spokes).
     /// </summary>
-    public int ThermalReliefConductors { get; set; }
+    public int ThermalReliefConductors { get; set; } = 4;
 
     /// <summary>
     /// Thermal relief conductor width.
     /// </summary>
-    public Coord ThermalReliefConductorsWidth { get; set; }
+    public Coord ThermalReliefConductorsWidth { get; set; } = Coord.FromMils(10);
 
     /// <summary>
     /// Power plane clearance.
     /// </summary>
-    public Coord PowerPlaneClearance { get; set; }
+    public Coord PowerPlaneClearance { get; set; } = Coord.FromMils(20);
 
     /// <summary>
     /// Power plane relief expansion.
     /// </summary>
-    public Coord PowerPlaneReliefExpansion { get; set; }
+    public Coord PowerPlaneReliefExpansion { get; set; } = Coord.FromMils(20);
 
     /// <summary>
     /// Power plane connection style (Altium TPlaneConnectStyle: 0=Relief, 1=Direct, 2=NoConnect).
@@ -304,24 +304,26 @@ public sealed class PcbVia : IPcbVia
 
     /// <summary>
     /// Per-via unique identity GUID (SubRecord-1 offsets 259-274, "uid"). Round-tripped from a loaded
-    /// via; freshly generated per via when authored from scratch.
+    /// via; a fresh GUID for a new via.
     /// </summary>
-    public Guid IdentityGuid { get; set; }
+    public Guid IdentityGuid { get; set; } = Guid.NewGuid();
 
     /// <summary>
-    /// Footprint/component-scoped identity GUID (SubRecord-1 offsets 275-290, "sig"). Shared across a
-    /// component's vias and distinct per footprint; round-tripped from a loaded via, generated when
-    /// authored from scratch.
+    /// Library-scoped identity GUID (SubRecord-1 offsets 275-290, "sig"): Altium gives every pad and via of a
+    /// library it creates the same value. Round-tripped from a loaded via; left empty on a new via, which the
+    /// PcbLib writer gives its library's value.
     /// </summary>
     public Guid IdentityGuidB { get; set; }
 
     // --- SubRecord-1 cache / reserved bytes modeled (not replayed) so a loaded via round-trips
     // byte-for-byte while a from-scratch via gets sensible defaults Altium revalidates. ---
-    internal int CacheValid61 { get; set; } = 0x01010101;   // 61-64 cache-validity word
-    internal byte CacheValid67 { get; set; } = 0x01;        // 67 cache-validity byte
+    internal int CacheValid61 { get; set; }                 // 61-64 cache-validity word (0 in a new via)
+    internal byte CacheValid67 { get; set; }                // 67 cache-validity byte (0 in a new via)
     internal byte ReservedByte70 { get; set; }              // 70 (low-cardinality reserved/index byte)
     internal byte ReservedByte72 { get; set; }              // 72 (flag byte 0x00/0x10/0x20)
     internal int SolderMaskBackRaw { get; set; }            // 242-245 back-side mask (usually == front, 0 for some)
+    internal byte ReservedByte241 { get; set; }             // 241 (0 in a new via; 1 in some older libraries)
+    internal byte ReservedByte304 { get; set; } = 0x1E;     // 304 (0x1E in a new via; 0x17/0x1D/0xFF in older libraries)
 
     /// <inheritdoc />
     public CoordRect Bounds => CoordRect.FromCenter(Location, Diameter, Diameter);
@@ -356,9 +358,6 @@ public sealed class ViaBuilder
 
     internal ViaBuilder()
     {
-        // Fresh identity for from-scratch authoring (loaded vias overwrite these from the file).
-        _via.IdentityGuid = Guid.NewGuid();   // uid: per-via
-        _via.IdentityGuidB = Guid.NewGuid();  // sig: per pad-stack
     }
 
     /// <summary>

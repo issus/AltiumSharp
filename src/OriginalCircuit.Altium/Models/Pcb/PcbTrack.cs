@@ -14,7 +14,7 @@ public sealed class PcbTrack : IPcbTrack
     public CoordPoint End { get; set; }
 
     /// <inheritdoc />
-    public Coord Width { get; set; }
+    public Coord Width { get; set; } = Coord.FromMils(10);
 
     /// <summary>
     /// Layer this track is on.

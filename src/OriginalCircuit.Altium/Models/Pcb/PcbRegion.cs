@@ -59,7 +59,7 @@ public sealed class PcbRegion : IPcbRegion
     /// <summary>
     /// Region name/identifier.
     /// </summary>
-    public string? Name { get; set; }
+    public string? Name { get; set; } = " ";
 
     /// <summary>
     /// Cavity height for embedded components.
@@ -220,7 +220,7 @@ public sealed class PcbRegion : IPcbRegion
     /// <summary>
     /// Arc approximation tolerance.
     /// </summary>
-    public Coord ArcApproximation { get; set; }
+    public Coord ArcApproximation { get; set; } = Coord.FromMils(0.5);
 
     /// <inheritdoc />
     public CoordRect Bounds

@@ -2,6 +2,8 @@ using OriginalCircuit.Altium.Models.Pcb;
 using OriginalCircuit.Eda.Primitives;
 using OriginalCircuit.Altium.Serialization.Binary;
 using OriginalCircuit.Altium.Serialization.Compound;
+using PadShape = OriginalCircuit.Altium.Models.Pcb.PadShape;
+using PadHoleType = OriginalCircuit.Altium.Models.Pcb.PadHoleType;
 
 namespace OriginalCircuit.Altium.Serialization.Writers;
 
@@ -36,7 +38,7 @@ public sealed class PcbLibWriter
     {
         // Write synchronously to memory, then copy to output stream
         using var ms = new MemoryStream();
-        Write(library, ms, cancellationToken);
+        Write(library, ms, FileNameOf(stream), cancellationToken);
         ms.Position = 0;
         await ms.CopyToAsync(stream, cancellationToken).ConfigureAwait(false);
     }
@@ -46,20 +48,33 @@ public sealed class PcbLibWriter
     /// </summary>
     /// <param name="library">The PCB footprint library to write.</param>
     /// <param name="stream">Destination stream.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <remarks>This instance is stateless and thread-safe.</remarks>
     public void Write(PcbLibrary library, Stream stream, CancellationToken cancellationToken = default)
+        => Write(library, stream, FileNameOf(stream), cancellationToken);
+
+    // fileName: the full path of the file being written (Altium records it in the library header of a
+    // library it saves), or null when writing to a stream that is not a file.
+    private static void Write(PcbLibrary library, Stream stream, string? fileName, CancellationToken cancellationToken)
     {
         using var cf = CompoundFileAccessor.Create();
         var sectionKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         WriteFileHeader(cf, library);
         WriteSectionKeys(cf, library, sectionKeys);
-        WriteLibrary(cf, library, sectionKeys, cancellationToken);
-        WriteFileVersionInfo(cf.RootStorage, library.FileVersionInfo);
+        WriteLibrary(cf, library, sectionKeys, fileName, cancellationToken);
+        WriteFileVersionInfo(cf.RootStorage, library.IsAuthored && IsEmpty(library.FileVersionInfo)
+            ? PcbBlankLibrary.CreateFileVersionInfo()   // the version messages Altium writes in a new library
+            : library.FileVersionInfo);
         WriteAdditionalRootStreams(cf, library);
 
         cf.Save(stream);
     }
+
+    private static string? FileNameOf(Stream stream) => stream is FileStream fs ? Path.GetFullPath(fs.Name) : null;
+
+    private static bool IsEmpty(PcbFileVersionInfo info) =>
+        !info.Present && info.Parameters.Count == 0 && info.OrderedParameters is null;
 
     private static void WriteFileHeader(CompoundFileAccessor cf, PcbLibrary library)
     {
@@ -125,9 +140,23 @@ public sealed class PcbLibWriter
         writer.Write(componentsNeedingKeys.Count);
         foreach (var component in componentsNeedingKeys)
         {
+            // The lib-ref as read keeps its casing (some older libraries store it uppercased).
+            var libRef = library.SectionKeys?.Keys.FirstOrDefault(k => string.Equals(k, component.Name, StringComparison.OrdinalIgnoreCase))
+                ?? component.Name;
             // Name and key are both string blocks with no trailing null (WritePascalString would
-            // append one, growing the stream by one byte per entry).
-            writer.WriteStringBlock(component.Name);
+            // append one, growing the stream by one byte per entry). Some older libraries store the name
+            // as NUL-terminated characters with no length byte instead.
+            if (library.SectionKeyLibRefsNulTerminated)
+            {
+                var name = AltiumEncoding.Windows1252.GetBytes(libRef);
+                writer.Write(name.Length + 1);
+                writer.Write(name);
+                writer.Write((byte)0);
+            }
+            else
+            {
+                writer.WriteStringBlock(libRef);
+            }
             writer.WriteStringBlock(sectionKeys[component.Name]);
         }
 
@@ -135,7 +164,7 @@ public sealed class PcbLibWriter
         sectionKeysStream.SetData(ms.ToArray());
     }
 
-    private static void WriteLibrary(CompoundFileAccessor cf, PcbLibrary library, Dictionary<string, string> sectionKeys, CancellationToken cancellationToken = default)
+    private static void WriteLibrary(CompoundFileAccessor cf, PcbLibrary library, Dictionary<string, string> sectionKeys, string? fileName, CancellationToken cancellationToken = default)
     {
         var libraryStorage = cf.RootStorage.AddStorage("Library");
 
@@ -143,7 +172,7 @@ public sealed class PcbLibWriter
         WriteStorageHeader(libraryStorage, 1);
 
         // Write library data
-        WriteLibraryData(cf, libraryStorage, library, sectionKeys, cancellationToken);
+        WriteLibraryData(cf, libraryStorage, library, sectionKeys, fileName, cancellationToken);
 
         // Write models
         WriteLibraryModels(libraryStorage, library);
@@ -161,6 +190,10 @@ public sealed class PcbLibWriter
             WriteStorageHeader(emptyStorage, 0);
             emptyStorage.AddStream("Data").SetData([]);
         }
+
+        // A library Altium creates has an EmbeddedFonts stream (an empty font table).
+        if (library.IsAuthored && library.AdditionalLibraryStreams?.ContainsKey("EmbeddedFonts") != true)
+            libraryStorage.AddStream("EmbeddedFonts").SetData(PcbBlankLibrary.CreateEmbeddedFonts());
 
         // Write additional library-level streams (ComponentParamsTOC, EmbeddedFonts, etc.)
         WriteAdditionalLibraryStreams(libraryStorage, library);
@@ -193,28 +226,34 @@ public sealed class PcbLibWriter
 
     private static void WriteComponentParamsToc(CompoundStorage libraryStorage, PcbLibrary library)
     {
-        // Rebuild from the captured TOC entries (byte-exact); from-scratch libraries derive entries
-        // from their components. Each footprint is "Name=..|Pad Count=..|Height=..|Description=..\r\n",
-        // all concatenated into one NUL-terminated chunk.
-        var entries = library.ComponentParamsToc;
-        if (entries.Count == 0)
-        {
-            foreach (var c in library.Components)
-                entries.Add(new PcbComponentParamsTocEntry
-                {
-                    Name = c.Name,
-                    PadCount = c.Pads.Count,
-                    Height = "0",
-                    Description = c.Description ?? string.Empty,
-                });
-        }
+        // One entry per footprint, "Name=..|Pad Count=..|Height=..|Description=..\r\n", all concatenated
+        // into one NUL-terminated chunk. Rebuilt from the footprints; an entry read from the file is kept
+        // as read while it still matches its footprint (its height token may carry more digits).
+        var entries = BuildComponentParamsToc(library);
         if (entries.Count == 0) return;
 
         var sb = new System.Text.StringBuilder();
         foreach (var e in entries)
             sb.Append("Name=").Append(e.Name).Append("|Pad Count=").Append(e.PadCount.ToString(System.Globalization.CultureInfo.InvariantCulture))
               .Append("|Height=").Append(e.Height).Append("|Description=").Append(e.Description).Append("\r\n");
-        var payload = AltiumEncoding.Windows1252.GetBytes(sb.ToString() + '\0');
+
+        // Altium writes the TOC through its parameter-string writer: as for a key repeated in a parameter
+        // list, the last footprint's values are the ones checked for non-ASCII text, and only they get
+        // UNICODE__ companions, bracketed by UNICODE=EXISTS markers.
+        var last = entries[^1];
+        var unicode = new List<(string Key, string Value)>();
+        if (NeedsUnicode(last.Name)) unicode.Add(("NAME", last.Name));
+        if (NeedsUnicode(last.Height)) unicode.Add(("HEIGHT", last.Height));
+        if (NeedsUnicode(last.Description))
+            unicode.Add(("DESCRIPTION", library.ComponentParamsTocUnicodeLineBreak ? last.Description + "\r\n" : last.Description));
+        var text = sb.ToString();
+        if (unicode.Count > 0)
+        {
+            var wrapped = new System.Text.StringBuilder("|UNICODE=EXISTS").Append(text);
+            foreach (var (key, value) in unicode) AppendUnicodeCompanion(wrapped, key, value);
+            text = wrapped.Append("|UNICODE=EXISTS").ToString();
+        }
+        var payload = AltiumEncoding.Windows1252.GetBytes(text + '\0');
 
         var storage = libraryStorage.AddStorage("ComponentParamsTOC");
         WriteStorageHeader(storage, 1);
@@ -222,6 +261,48 @@ public sealed class PcbLibWriter
         ms.Write(BitConverter.GetBytes(payload.Length));
         ms.Write(payload);
         storage.AddStream("Data").SetData(ms.ToArray());
+    }
+
+    private static string AnsiForm(string text) =>
+        AltiumEncoding.Windows1252.GetString(AltiumEncoding.Windows1252.GetBytes(text));
+
+    private static bool NeedsUnicode(string? value)
+    {
+        if (value is null) return false;
+        foreach (var ch in value) if (ch > 127) return true;
+        return false;
+    }
+
+    // The TOC entries for the library's footprints, in footprint order.
+    private static List<PcbComponentParamsTocEntry> BuildComponentParamsToc(PcbLibrary library)
+    {
+        var read = new Dictionary<string, PcbComponentParamsTocEntry>(StringComparer.Ordinal);
+        foreach (var e in library.ComponentParamsToc) read.TryAdd(e.Name, e);
+
+        var entries = new List<PcbComponentParamsTocEntry>(library.Components.Count);
+        foreach (var c in library.Components)
+        {
+            var description = c.Description ?? string.Empty;
+            var heightMils = c.Height.ToMils();
+            // The height is written in the saving machine's number format ("70.8661" or "70,8661").
+            if (read.TryGetValue(c.Name, out var e) && e.PadCount == c.Pads.Count && e.Description == description
+                && double.TryParse(e.Height.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var h)
+                && Math.Abs(h - heightMils) < 0.00015)
+            {
+                entries.Add(e);
+                continue;
+            }
+            entries.Add(new PcbComponentParamsTocEntry
+            {
+                Name = c.Name,
+                PadCount = c.Pads.Count,
+                // The footprint height in mils to four decimals ("0" for none), in the local number format
+                // as Altium writes it.
+                Height = heightMils.ToString("0.####", System.Globalization.CultureInfo.CurrentCulture),
+                Description = description,
+            });
+        }
+        return entries;
     }
 
     private static void WritePadViaLibrary(CompoundStorage libraryStorage, PcbLibrary library)
@@ -263,7 +344,7 @@ public sealed class PcbLibWriter
         headerStream.SetData(ms.ToArray());
     }
 
-    private static void WriteLibraryData(CompoundFileAccessor cf, CompoundStorage libraryStorage, PcbLibrary library, Dictionary<string, string> sectionKeys, CancellationToken cancellationToken = default)
+    private static void WriteLibraryData(CompoundFileAccessor cf, CompoundStorage libraryStorage, PcbLibrary library, Dictionary<string, string> sectionKeys, string? fileName, CancellationToken cancellationToken = default)
     {
         var dataStream = libraryStorage.AddStream("Data");
         using var ms = new MemoryStream();
@@ -288,12 +369,13 @@ public sealed class PcbLibWriter
         }
         else
         {
-            var headerParams = new Dictionary<string, string>
-            {
-                ["HEADER"] = "PCB 6.0 Binary Library File",
-                ["WEIGHT"] = library.Components.Count.ToString()
-            };
-            writer.WriteCStringParameterBlock(headerParams);
+            // A library built in code: the header Altium Designer writes for a library it created (layer
+            // stack, colours, rules, view settings), with this file's path, the save time, the library's
+            // own GUIDs and the layers its current footprint uses.
+            var sb = new System.Text.StringBuilder();
+            foreach (var kvp in PcbBlankLibrary.CreateHeader(library, fileName, DateTime.Now))
+                sb.Append('|').Append(kvp.Key).Append('=').Append(kvp.Value);
+            writer.WriteCStringParameterBlockRaw(sb.ToString());
         }
 
         // Write component count and names
@@ -302,6 +384,7 @@ public sealed class PcbLibWriter
         {
             cancellationToken.ThrowIfCancellationRequested();
             writer.WriteStringBlock(component.Name);
+            AssignPadViaGuids(library, component);
             WriteFootprint(cf, component, sectionKeys);
         }
 
@@ -309,11 +392,25 @@ public sealed class PcbLibWriter
         dataStream.SetData(ms.ToArray());
     }
 
+    // Pads and vias of a library Altium creates share one identity GUID ("GUID-B"); give a new pad or via
+    // without one the library's. A footprint read from a file keeps what it had (zero in older libraries).
+    private static void AssignPadViaGuids(PcbLibrary library, PcbComponent component)
+    {
+        if (component.IsLoadedFromLibrary) return;
+        foreach (var pad in component.Pads.Cast<PcbPad>())
+            if (pad.IdentityGuidB == Guid.Empty) pad.IdentityGuidB = library.PadViaGuid;
+        foreach (var via in component.Vias.Cast<PcbVia>())
+            if (via.IdentityGuidB == Guid.Empty) via.IdentityGuidB = library.PadViaGuid;
+    }
+
     private static void WriteFootprint(CompoundFileAccessor cf, PcbComponent component, Dictionary<string, string> sectionKeys)
     {
         var sectionKey = sectionKeys.TryGetValue(component.Name, out var key)
             ? key
             : GetSectionKeyFromName(component.Name);
+        // A storage read under a name outside the ANSI code page keeps it while the footprint keeps its name.
+        if (component.StorageName is { } storageName && AnsiForm(storageName) == AnsiForm(sectionKey))
+            sectionKey = storageName;
 
         var footprintStorage = cf.RootStorage.AddStorage(sectionKey);
 
@@ -334,11 +431,12 @@ public sealed class PcbLibWriter
 
     internal static void WritePrimitiveGuids(CompoundStorage parentStorage, PcbComponent component)
     {
-        if (component.PrimitiveGuids.Count == 0) return;   // from-scratch footprints omit the cache
+        var table = PcbFootprintIdentity.BuildPrimitiveGuids(component);
+        if (table.Count == 0) return;   // a footprint read from a library too old to carry the table
         var storage = parentStorage.AddStorage("PrimitiveGuids");
-        WriteStorageHeader(storage, component.PrimitiveGuids.Count);
+        WriteStorageHeader(storage, table.Count);
         using var ms = new MemoryStream();
-        foreach (var g in component.PrimitiveGuids)
+        foreach (var g in table)
         {
             ms.Write(BitConverter.GetBytes(g.TypeId));
             ms.Write(BitConverter.GetBytes(g.Index));
@@ -363,21 +461,80 @@ public sealed class PcbLibWriter
                 parameters[kvp.Key] = kvp.Value;
         }
         parameters["PATTERN"] = component.Name;
+        // An older library's %UTF8%PATTERN (the name as UTF-8 bytes) follows the name.
+        if (parameters.ContainsKey(OriginalCircuit.Altium.Serialization.Readers.PcbLibReader.Utf8PatternKey))
+            parameters[OriginalCircuit.Altium.Serialization.Readers.PcbLibReader.Utf8PatternKey] = AltiumEncoding.EncodeUtf8ParameterValue(component.Name);
         // Altium serializes HEIGHT as a mil-suffixed coordinate string (e.g. "0mil"),
         // not a raw integer, with trailing zeros trimmed.
         parameters["HEIGHT"] = FormatMilCoord(component.Height);
         // Emit DESCRIPTION whenever it was present — Altium keeps an empty "DESCRIPTION=" entry, and
         // the reader leaves Description null only when the key was absent (empty string = present but
         // blank). Writing only on non-empty would drop a blank DESCRIPTION and break byte fidelity.
-        if (component.Description != null)
-            parameters["DESCRIPTION"] = component.Description;
+        // A footprint built in code always gets one, as a footprint created in Altium does.
+        if (component.Description != null || !component.IsLoadedFromLibrary)
+            parameters["DESCRIPTION"] = component.Description ?? string.Empty;
         // Altium always emits ITEMGUID and REVISIONGUID, even when empty.
         parameters["ITEMGUID"] = component.ItemGUID ?? "";
         parameters["REVISIONGUID"] = component.ItemRevisionGUID ?? "";
-        writer.WriteCStringParameterBlock(parameters);
+        // Keep a read footprint's parameters in their order (an extra key such as AREA stays last).
+        if (component.ParameterKeyOrder is { } keyOrder)
+        {
+            var ordered = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var key in keyOrder)
+            {
+                // A key read after empty segments ("…|||PATTERN=") is written with them again.
+                var name = parameters.ContainsKey(key) ? key : key.TrimStart('|');
+                if (parameters.TryGetValue(name, out var value) && placed.Add(name)) ordered[key] = value;
+            }
+            foreach (var (key, value) in parameters)
+                if (placed.Add(key)) ordered[key] = value;
+            parameters = ordered;
+        }
+        writer.WriteCStringParameterBlockRaw(BuildFootprintParamString(parameters));
 
         writer.Flush();
         paramsStream.SetData(ms.ToArray());
+    }
+
+    // The footprint parameter string. Non-ASCII text (e.g. "-40°C") is written as Altium writes it: the
+    // ANSI value inline, then a UNICODE__<KEY> companion with the full text as UTF-16 code units, all
+    // bracketed by UNICODE=EXISTS markers. The companion is trimmed (Altium trims a description on load,
+    // and older versions kept the trailing space only in the plain value); the PATTERN companion comes
+    // last, as in the libraries old enough to have one (Altium Designer Develop keeps names ANSI). A key with an
+    // older %UTF8% form (whose value is UTF-8 bytes, not text) gets no companion.
+    private static string BuildFootprintParamString(Dictionary<string, string> parameters)
+    {
+        var sb = new System.Text.StringBuilder();
+        var unicode = new List<KeyValuePair<string, string>>();
+        foreach (var (key, value) in parameters)
+        {
+            sb.Append('|').Append(key).Append('=').Append(value);
+            var name = key.TrimStart('|');
+            if (NeedsUnicode(value) && !name.StartsWith("%UTF8%", StringComparison.OrdinalIgnoreCase)
+                && !parameters.ContainsKey("%UTF8%" + name))
+                unicode.Add(new KeyValuePair<string, string>(name, value ?? string.Empty));
+        }
+        if (unicode.Count == 0) return sb.ToString();
+
+        unicode.Sort((a, b) => IsPattern(a.Key).CompareTo(IsPattern(b.Key)));
+        var wrapped = new System.Text.StringBuilder("|UNICODE=EXISTS").Append(sb);
+        foreach (var (key, value) in unicode)
+            AppendUnicodeCompanion(wrapped, key.ToUpperInvariant(), value.TrimEnd());
+        return wrapped.Append("|UNICODE=EXISTS").ToString();
+
+        static bool IsPattern(string key) => key.Equals("PATTERN", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Appends "|UNICODE__<KEY>=<code unit>,<code unit>,...".
+    private static void AppendUnicodeCompanion(System.Text.StringBuilder sb, string key, string value)
+    {
+        sb.Append("|UNICODE__").Append(key).Append('=');
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (i > 0) sb.Append(',');
+            sb.Append(((int)value[i]).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
     }
 
     /// <summary>
@@ -458,6 +615,24 @@ public sealed class PcbLibWriter
         Add("TEXTURESIZEX", FormatMilCoord(body.TextureSizeX));
         Add("TEXTURESIZEY", FormatMilCoord(body.TextureSizeY));
         Add("TEXTUREROTATION", PcbDocWriter.DelphiExp(body.TextureRotation));
+        // A body with no 3D model (no MODELID key) has no MODEL.* keys at all.
+        if (body.ModelId is not null)
+            AddModel(body, Add, ci, B, F3);
+        if (body.AdditionalParameters != null)
+            foreach (var kvp in body.AdditionalParameters) Add(kvp.Key, kvp.Value);
+
+        var sb = new System.Text.StringBuilder();
+        for (var i = 0; i < pairs.Count; i++)
+        {
+            if (i > 0) sb.Append('|');
+            sb.Append(pairs[i].Key).Append('=').Append(pairs[i].Value);
+        }
+        return sb.ToString();
+    }
+
+    private static void AddModel(PcbComponentBody body, Action<string, string> Add, System.Globalization.CultureInfo ci,
+        Func<bool, string> B, Func<double, string> F3)
+    {
         Add("MODELID", body.ModelId ?? string.Empty);
         Add("MODEL.CHECKSUM", body.ModelChecksum.ToString(ci));
         Add("MODEL.EMBED", B(body.ModelEmbed));
@@ -484,16 +659,6 @@ public sealed class PcbLibWriter
         if (body.ModelSource is { } ms) Add("MODEL.MODELSOURCE", ms);
         if (body.ModelExtrudedMinZ is { } minZ) Add("MODEL.EXTRUDED.MINZ", FormatMilCoord(minZ));
         if (body.ModelExtrudedMaxZ is { } maxZ) Add("MODEL.EXTRUDED.MAXZ", FormatMilCoord(maxZ));
-        if (body.AdditionalParameters != null)
-            foreach (var kvp in body.AdditionalParameters) Add(kvp.Key, kvp.Value);
-
-        var sb = new System.Text.StringBuilder();
-        for (var i = 0; i < pairs.Count; i++)
-        {
-            if (i > 0) sb.Append('|');
-            sb.Append(pairs[i].Key).Append('=').Append(pairs[i].Value);
-        }
-        return sb.ToString();
     }
 
     // Encodes a string as the comma-separated codepoint list Altium stores for IDENTIFIER (empty -> "").
@@ -542,54 +707,47 @@ public sealed class PcbLibWriter
         // Write pattern name
         writer.WriteStringBlock(component.Name);
 
-        // Write primitives
-        foreach (var arc in component.Arcs)
-        {
-            writer.Write((byte)1); // Arc object ID
-            WriteArc(writer, (PcbArc)arc);
-        }
-
-        foreach (var pad in component.Pads)
-        {
-            writer.Write((byte)2); // Pad object ID
-            WritePad(writer, (PcbPad)pad);
-        }
-
-        foreach (var via in component.Vias)
-        {
-            writer.Write((byte)3); // Via object ID
-            WriteVia(writer, (PcbVia)via);
-        }
-
-        foreach (var track in component.Tracks)
-        {
-            writer.Write((byte)4); // Track object ID
-            WriteTrack(writer, (PcbTrack)track);
-        }
-
+        // Write primitives in the order they were added (read order for a loaded footprint): Altium
+        // stores them in creation order, types interleaved, and the identity tables address them by
+        // that position.
         var textIndex = 0;
-        foreach (var text in component.Texts)
+        foreach (var primitive in component.PrimitivesInOrder)
         {
-            writer.Write((byte)5); // Text object ID
-            WriteText(writer, (PcbText)text, textIndex++);
-        }
-
-        foreach (var fill in component.Fills)
-        {
-            writer.Write((byte)6); // Fill object ID
-            WriteFill(writer, (PcbFill)fill);
-        }
-
-        foreach (var region in component.Regions)
-        {
-            writer.Write((byte)11); // Region object ID
-            WriteRegion(writer, (PcbRegion)region);
-        }
-
-        foreach (var body in component.ComponentBodies)
-        {
-            writer.Write((byte)12); // ComponentBody object ID
-            WriteComponentBody(writer, (PcbComponentBody)body);
+            switch (primitive)
+            {
+                case PcbArc arc:
+                    writer.Write((byte)1); // Arc object ID
+                    WriteArc(writer, arc);
+                    break;
+                case PcbPad pad:
+                    writer.Write((byte)2); // Pad object ID
+                    WritePad(writer, pad);
+                    break;
+                case PcbVia via:
+                    writer.Write((byte)3); // Via object ID
+                    WriteVia(writer, via);
+                    break;
+                case PcbTrack track:
+                    writer.Write((byte)4); // Track object ID
+                    WriteTrack(writer, track);
+                    break;
+                case PcbText text:
+                    writer.Write((byte)5); // Text object ID
+                    WriteText(writer, text, textIndex++);
+                    break;
+                case PcbFill fill:
+                    writer.Write((byte)6); // Fill object ID
+                    WriteFill(writer, fill);
+                    break;
+                case PcbRegion region:
+                    writer.Write((byte)11); // Region object ID
+                    WriteRegion(writer, region);
+                    break;
+                case PcbComponentBody body:
+                    writer.Write((byte)12); // ComponentBody object ID
+                    WriteComponentBody(writer, body);
+                    break;
+            }
         }
 
         writer.Flush();
@@ -684,6 +842,10 @@ public sealed class PcbLibWriter
         writer.WriteStringBlock(pad.PadNetString ?? "|&|0"); // SubRecord 3 (usually "|&|0")
         writer.WriteBlock(new byte[] { 0 }); // SubRecord 4 (always empty)
 
+        // A pad that was not read with a size/shape block but needs one (built in code, or edited to a
+        // rounded rectangle or a non-round hole) gets the block Altium writes for it.
+        var synthesize = !pad.HasSizeShapeBlock && NeedsSizeShapeBlock(pad);
+
         // Main pad data block (114 bytes standard)
         writer.WriteBlock(w =>
         {
@@ -703,6 +865,12 @@ public sealed class PcbLibWriter
                 w.Write(baseShapes.Middle);
                 w.Write(baseShapes.Bottom);
             }
+            else if (synthesize)
+            {
+                w.Write(BaseShape(pad.ShapeTop));
+                w.Write(BaseShape(pad.ShapeMiddle));
+                w.Write(BaseShape(pad.ShapeBottom));
+            }
             else
             {
                 w.Write((byte)pad.ShapeTop);
@@ -718,6 +886,11 @@ public sealed class PcbLibWriter
         });
 
         // Size/shape block (596 bytes standard, or empty if not present in original)
+        if (synthesize)
+        {
+            writer.WriteBlock(w => WriteSynthesizedSizeShapeBlock(w, pad));
+            return;
+        }
         if (!pad.HasSizeShapeBlock)
         {
             writer.WriteBlock(Array.Empty<byte>());
@@ -771,6 +944,61 @@ public sealed class PcbLibWriter
                 }
             }
         });
+    }
+
+    // Whether Altium writes a size/shape block for the pad: it does for a rounded-rectangle pad and for a
+    // square or slotted hole, and for an offset from the hole; a simple round or rectangular pad has none.
+    private static bool NeedsSizeShapeBlock(PcbPad pad) =>
+        pad.ShapeTop == PadShape.RoundedRectangle || pad.ShapeMiddle == PadShape.RoundedRectangle
+        || pad.ShapeBottom == PadShape.RoundedRectangle || pad.HoleType != PadHoleType.Round
+        || pad.OffsetXFromHoleCenter.Any(o => o != 0) || pad.OffsetYFromHoleCenter.Any(o => o != 0);
+
+    // The main-block shape Altium keeps for a layer whose real shape is a per-layer override: a rounded
+    // rectangle is stored there as round.
+    private static byte BaseShape(PadShape shape) =>
+        shape == PadShape.RoundedRectangle ? (byte)PadShape.Round : (byte)shape;
+
+    // The size/shape block as Altium Designer writes it for a simple pad it creates (checked against the
+    // corpus): every inner layer at the middle size and base shape; per-layer shapes and corner radii only
+    // when a layer is a rounded rectangle (otherwise all round and 0); one full-stack entry for the pad.
+    private static void WriteSynthesizedSizeShapeBlock(BinaryFormatWriter w, PcbPad pad)
+    {
+        var middleX = pad.SizeMiddle.X.ToRaw();
+        var middleY = pad.SizeMiddle.Y.ToRaw();
+        for (var i = 0; i < 29; i++) w.Write(middleX);
+        for (var i = 0; i < 29; i++) w.Write(middleY);
+        for (var i = 0; i < 29; i++) w.Write(BaseShape(pad.ShapeMiddle));
+        w.Write((byte)0);
+        w.Write((byte)pad.HoleType);
+        w.Write(pad.HoleSlotLength);
+        w.Write(pad.HoleRotation);
+        for (var i = 0; i < 32; i++) w.Write(pad.OffsetXFromHoleCenter[i]);
+        for (var i = 0; i < 32; i++) w.Write(pad.OffsetYFromHoleCenter[i]);
+
+        var rounded = pad.ShapeTop == PadShape.RoundedRectangle || pad.ShapeMiddle == PadShape.RoundedRectangle
+            || pad.ShapeBottom == PadShape.RoundedRectangle;
+        var corner = (byte)Math.Clamp(pad.CornerRadiusPercentage, 0, 100);
+        w.Write(rounded ? (byte)1 : (byte)0);
+        for (var i = 0; i < 32; i++)
+        {
+            var shape = i == 0 ? pad.ShapeTop : i == 31 ? pad.ShapeBottom : pad.ShapeMiddle;
+            w.Write(rounded ? (byte)shape : (byte)PadShape.Round);
+        }
+        for (var i = 0; i < 32; i++) w.Write(rounded ? corner : (byte)0);
+
+        // Full-stack tail: [32 reserved][u32 count][u32 stride=15][15-byte entry].
+        w.Write(new byte[32]);
+        w.Write(1);
+        w.Write(15);
+        w.Write((byte)4);
+        w.Write((byte)0);
+        w.Write((byte)128);
+        w.Write((byte)1);
+        w.Write((byte)pad.ShapeTop);
+        w.Write(pad.SizeTop.X.ToRaw());
+        w.Write(pad.SizeTop.Y.ToRaw());
+        w.Write(corner);
+        w.Write((byte)0);
     }
 
     // First offset of the pad SubRecord-5 extended tail (after the basic geometry).
@@ -837,12 +1065,14 @@ public sealed class PcbLibWriter
         PutI16(110, (short)pad.JumperID);                                // 110-111
         PutI32(114, unchecked((int)V7LayerId(pad.Layer)));               // 114-117 v7 layer id (derived)
         PutI32(121, pad.SolderMaskCache);                                // 121-124 solder-mask cache word (modeled)
+        ext[125 - PadExtendedStart] = pad.ReservedByte125;               // 125 (modeled)
         PutGuid(126, pad.IdentityGuid);                                  // 126-141 GUID-A (per-pad identity)
         PutGuid(142, pad.IdentityGuidB);                                 // 142-157 GUID-B (footprint/stack identity)
         PutI32(162, pad.HolePositiveTolerance.ToRaw());                  // 162-165
         PutI32(166, pad.HoleNegativeTolerance.ToRaw());                  // 166-169
-        ext[172 - PadExtendedStart] = (byte)(pad.Sr5Length == 202 ? 0x1A : 0x12); // 172: derived from pad-record format (RE: tracks Sr5Length, not editable)
-        ext[185 - PadExtendedStart] = pad.ReservedMarker185;             // 185 reserved marker
+        ext[172 - PadExtendedStart] = (byte)(pad.Sr5Length - 176);  // 172: the record length past offset 176 (202→26, 194→18, 185→9, 180→4)
+        ext[185 - PadExtendedStart] = pad.ReservedMarker185              // 185 reserved marker
+            ?? (byte)(pad.Layer == 74 ? 0x01 : 0x03);
 
         // Reproduce the original SubRecord-5 length (PcbLib pads are 202 bytes, PcbDoc pads 194).
         var targetTailLength = pad.Sr5Length - PadExtendedStart;
@@ -935,7 +1165,9 @@ public sealed class PcbLibWriter
         var defaultDiameter = via.Diameter.ToRaw();
         for (var i = 0; i < 32; i++)
             PutI32(75 + i * 4, hasPerLayerDiameters ? via.Diameters[i].ToRaw() : defaultDiameter);
+        b[241] = via.ReservedByte241;                     // 241 (modeled)
         PutI32(242, via.SolderMaskBackRaw);               // 242-245 back-side mask (modeled)
+        b[304] = via.ReservedByte304;                     // 304 (modeled)
         b[258] = (byte)(via.SolderMaskExpansionFromHoleEdge ? 1 : 0);
         PutGuid(259, via.IdentityGuid);                   // 259-274 uid (per-via identity)
         PutGuid(275, via.IdentityGuidB);                  // 275-290 sig (footprint/stack identity)
@@ -1176,10 +1408,11 @@ public sealed class PcbLibWriter
 
     private static void WriteUniqueIdPrimitiveInformation(CompoundStorage parentStorage, PcbComponent component)
     {
-        if (component.PrimitiveUniqueIds.Count == 0) return;   // optional; from-scratch footprints omit it
-        var storage = parentStorage.AddStorage("UniqueIDPrimitiveInformation");
-        WriteStorageHeader(storage, component.PrimitiveUniqueIds.Count);
-        storage.AddStream("Data").SetData(BuildPrimitiveUniqueIdData(component.PrimitiveUniqueIds));
+        var records = PcbFootprintIdentity.BuildPrimitiveUniqueIds(component);
+        if (records.Count == 0) return;   // no pads (or a library too old to carry the table)
+        var storage = parentStorage.AddStorage(component.UniqueIdStorageName ?? "UniqueIDPrimitiveInformation");
+        WriteStorageHeader(storage, records.Count);
+        storage.AddStream("Data").SetData(BuildPrimitiveUniqueIdData(records));
     }
 
     // Emits a FileVersionInfo/Data stream ([u32 len][|KEY=VALUE| block]) from the typed record.
@@ -1244,7 +1477,7 @@ public sealed class PcbLibWriter
         using var dataMs = new MemoryStream();
         foreach (var model in models)
         {
-            var paramStr = string.Join("|",
+            var paramStr = model.OrderedParameters is { } ordered ? BuildModelParamString(model, ordered) : string.Join("|",
                 $"EMBED={( model.IsEmbedded ? "TRUE" : "FALSE" )}",
                 $"MODELSOURCE={model.ModelSource}",
                 $"ID={model.Id}",
@@ -1254,7 +1487,15 @@ public sealed class PcbLibWriter
                 $"DZ={model.Dz}",
                 $"CHECKSUM={model.Checksum}",
                 $"NAME={model.Name}");
-            var paramBytes = System.Text.Encoding.ASCII.GetBytes(paramStr + '\0');
+            // Non-ASCII text (a model named "Würth ….step") is written as Altium writes it: the ANSI form
+            // inline, wrapped as "|UNICODE=EXISTS" + record + "|UNICODE__NAME=<code units>|UNICODE=EXISTS".
+            if (NeedsUnicode(model.Name))
+            {
+                var wrapped = new System.Text.StringBuilder("|UNICODE=EXISTS").Append(paramStr);
+                AppendUnicodeCompanion(wrapped, "NAME", model.Name);
+                paramStr = wrapped.Append("|UNICODE=EXISTS").ToString();
+            }
+            var paramBytes = AltiumEncoding.Windows1252.GetBytes(paramStr + '\0');
             var lenBytes = BitConverter.GetBytes(paramBytes.Length);
             dataMs.Write(lenBytes);
             dataMs.Write(paramBytes);
@@ -1285,6 +1526,40 @@ public sealed class PcbLibWriter
             var modelStream = modelsStorage.AddStream(i.ToString());
             modelStream.SetData(compressedData);
         }
+    }
+
+    // A model record read from a file, in its own key order and number formats, with the current values.
+    private static string BuildModelParamString(PcbModel model, List<KeyValuePair<string, string>> ordered)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        static int Decimals(string v) => v.IndexOf('.') is var dot and >= 0 ? v.Length - dot - 1 : 0;
+        string Rotation(string v, double current) =>
+            double.TryParse(v, System.Globalization.NumberStyles.Float, inv, out var read) && read == current
+                ? v : current.ToString("F" + Decimals(v), inv);
+        string Integer(string v, int current) =>
+            int.TryParse(v, System.Globalization.NumberStyles.Integer, inv, out var read) && read == current
+                ? v : current.ToString(inv);
+
+        var sb = new System.Text.StringBuilder();
+        foreach (var (key, value) in ordered)
+        {
+            var text = key.ToUpperInvariant() switch
+            {
+                "ID" => model.Id,
+                "NAME" => model.Name,
+                "EMBED" => value.Length == 1 ? (model.IsEmbedded ? "T" : "F") : (model.IsEmbedded ? "TRUE" : "FALSE"),
+                "MODELSOURCE" => model.ModelSource,
+                "ROTX" => Rotation(value, model.RotationX),
+                "ROTY" => Rotation(value, model.RotationY),
+                "ROTZ" => Rotation(value, model.RotationZ),
+                "DZ" => Integer(value, model.Dz),
+                "CHECKSUM" => Integer(value, model.Checksum),
+                _ => value,
+            };
+            if (sb.Length > 0 || model.LeadingSeparator) sb.Append('|');
+            sb.Append(key).Append('=').Append(text);
+        }
+        return sb.ToString();
     }
 
     private static void WriteAdditionalComponentStreams(CompoundStorage storage, PcbComponent component)

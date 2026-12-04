@@ -16,6 +16,12 @@ public sealed class PcbComponent : IPcbComponent
     private readonly List<PcbRegion> _regions = new();
     private readonly List<PcbComponentBody> _componentBodies = new();
 
+    // Every primitive in the order it was added (read order for a loaded footprint). Altium writes a
+    // footprint's primitives in creation order, interleaving types, and its PrimitiveGuids /
+    // UniqueIDPrimitiveInformation tables address them by that overall position, so the writer emits
+    // this order rather than grouping by type.
+    private readonly List<IPrimitive> _primitiveOrder = new();
+
     /// <summary>
     /// The document this component belongs to, set when it is added via
     /// <see cref="PcbDocument.AddComponent(PcbComponent)"/>. Lets <see cref="TranslateBy"/> reach the
@@ -422,6 +428,28 @@ public sealed class PcbComponent : IPcbComponent
     public List<PcbPrimitiveUniqueId> PrimitiveUniqueIds { get; } = new();
 
     /// <summary>
+    /// True for a footprint read from a PcbLib. Such a footprint keeps the identity tables and parameters
+    /// it was stored with; one built in code is written as Altium writes a footprint it created (a blank
+    /// <c>DESCRIPTION</c>, a fresh <c>PrimitiveGuids</c> table and a short id for every pad).
+    /// </summary>
+    internal bool IsLoadedFromLibrary { get; set; }
+
+    /// <summary>
+    /// The footprint's storage name when it was read from a storage whose name has characters outside the
+    /// ANSI code page (the library's footprint list holds only the ANSI form); null otherwise.
+    /// </summary>
+    internal string? StorageName { get; set; }
+
+    /// <summary>The name of the footprint's unique-id storage when read with other casing (older libraries).</summary>
+    internal string? UniqueIdStorageName { get; set; }
+
+    /// <summary>The footprint's parameter keys in the order they were read (null for one built in code).</summary>
+    internal List<string>? ParameterKeyOrder { get; set; }
+
+    /// <summary>The primitives the footprint had when it was read (null for one built in code).</summary>
+    internal HashSet<IPrimitive>? PrimitivesAsRead { get; set; }
+
+    /// <summary>
     /// Additional parameters from the Parameters stream that are not modeled as typed properties.
     /// Preserved for round-trip fidelity.
     /// </summary>
@@ -472,91 +500,111 @@ public sealed class PcbComponent : IPcbComponent
     /// <summary>
     /// Adds a pad to the component.
     /// </summary>
-    public void AddPad(PcbPad pad) => _pads.Add(pad);
+    public void AddPad(PcbPad pad) => AddOrdered(_pads, pad);
 
     /// <summary>
     /// Adds a track to the component.
     /// </summary>
-    public void AddTrack(PcbTrack track) => _tracks.Add(track);
+    public void AddTrack(PcbTrack track) => AddOrdered(_tracks, track);
 
     /// <summary>
     /// Adds a via to the component.
     /// </summary>
-    public void AddVia(PcbVia via) => _vias.Add(via);
+    public void AddVia(PcbVia via) => AddOrdered(_vias, via);
 
     /// <summary>
     /// Adds an arc to the component.
     /// </summary>
-    public void AddArc(PcbArc arc) => _arcs.Add(arc);
+    public void AddArc(PcbArc arc) => AddOrdered(_arcs, arc);
 
     /// <summary>
     /// Adds text to the component.
     /// </summary>
-    public void AddText(PcbText text) => _texts.Add(text);
+    public void AddText(PcbText text) => AddOrdered(_texts, text);
 
     /// <summary>
     /// Adds a fill to the component.
     /// </summary>
-    public void AddFill(PcbFill fill) => _fills.Add(fill);
+    public void AddFill(PcbFill fill) => AddOrdered(_fills, fill);
 
     /// <summary>
     /// Adds a region to the component.
     /// </summary>
-    public void AddRegion(PcbRegion region) => _regions.Add(region);
+    public void AddRegion(PcbRegion region) => AddOrdered(_regions, region);
 
     /// <summary>
     /// Adds a component body to the component.
     /// </summary>
-    public void AddComponentBody(PcbComponentBody body) => _componentBodies.Add(body);
+    public void AddComponentBody(PcbComponentBody body) => AddOrdered(_componentBodies, body);
+
+    /// <summary>
+    /// The component's own primitives in the order they were added (for a loaded footprint, the order
+    /// Altium stored them). The writer emits footprint primitives in this order.
+    /// </summary>
+    internal IReadOnlyList<IPrimitive> PrimitivesInOrder => _primitiveOrder;
+
+    private void AddOrdered<T>(List<T> list, T primitive) where T : IPrimitive
+    {
+        list.Add(primitive);
+        _primitiveOrder.Add(primitive);
+    }
+
+    private bool RemoveOrdered<T>(List<T> list, T primitive) where T : class, IPrimitive
+    {
+        if (!list.Remove(primitive)) return false;
+        var i = _primitiveOrder.FindIndex(x => ReferenceEquals(x, primitive));
+        if (i >= 0) _primitiveOrder.RemoveAt(i);
+        return true;
+    }
 
     // Explicit interface implementations for IPcbComponent
     void IPcbComponent.AddPad(IPcbPad pad)
     {
         if (pad is not PcbPad p) throw new ArgumentException($"Expected {nameof(PcbPad)}", nameof(pad));
-        _pads.Add(p);
+        AddOrdered(_pads, p);
     }
 
-    bool IPcbComponent.RemovePad(IPcbPad pad) => pad is PcbPad p && _pads.Remove(p);
+    bool IPcbComponent.RemovePad(IPcbPad pad) => pad is PcbPad p && RemoveOrdered(_pads, p);
 
     void IPcbComponent.AddTrack(IPcbTrack track)
     {
         if (track is not PcbTrack t) throw new ArgumentException($"Expected {nameof(PcbTrack)}", nameof(track));
-        _tracks.Add(t);
+        AddOrdered(_tracks, t);
     }
 
-    bool IPcbComponent.RemoveTrack(IPcbTrack track) => track is PcbTrack t && _tracks.Remove(t);
+    bool IPcbComponent.RemoveTrack(IPcbTrack track) => track is PcbTrack t && RemoveOrdered(_tracks, t);
 
     void IPcbComponent.AddVia(IPcbVia via)
     {
         if (via is not PcbVia v) throw new ArgumentException($"Expected {nameof(PcbVia)}", nameof(via));
-        _vias.Add(v);
+        AddOrdered(_vias, v);
     }
 
-    bool IPcbComponent.RemoveVia(IPcbVia via) => via is PcbVia v && _vias.Remove(v);
+    bool IPcbComponent.RemoveVia(IPcbVia via) => via is PcbVia v && RemoveOrdered(_vias, v);
 
     void IPcbComponent.AddArc(IPcbArc arc)
     {
         if (arc is not PcbArc a) throw new ArgumentException($"Expected {nameof(PcbArc)}", nameof(arc));
-        _arcs.Add(a);
+        AddOrdered(_arcs, a);
     }
 
-    bool IPcbComponent.RemoveArc(IPcbArc arc) => arc is PcbArc a && _arcs.Remove(a);
+    bool IPcbComponent.RemoveArc(IPcbArc arc) => arc is PcbArc a && RemoveOrdered(_arcs, a);
 
     void IPcbComponent.AddText(IPcbText text)
     {
         if (text is not PcbText t) throw new ArgumentException($"Expected {nameof(PcbText)}", nameof(text));
-        _texts.Add(t);
+        AddOrdered(_texts, t);
     }
 
-    bool IPcbComponent.RemoveText(IPcbText text) => text is PcbText t && _texts.Remove(t);
+    bool IPcbComponent.RemoveText(IPcbText text) => text is PcbText t && RemoveOrdered(_texts, t);
 
     void IPcbComponent.AddRegion(IPcbRegion region)
     {
         if (region is not PcbRegion r) throw new ArgumentException($"Expected {nameof(PcbRegion)}", nameof(region));
-        _regions.Add(r);
+        AddOrdered(_regions, r);
     }
 
-    bool IPcbComponent.RemoveRegion(IPcbRegion region) => region is PcbRegion r && _regions.Remove(r);
+    bool IPcbComponent.RemoveRegion(IPcbRegion region) => region is PcbRegion r && RemoveOrdered(_regions, r);
 
     /// <summary>
     /// Every primitive this component owns, as a single de-duplicated sequence: pads, tracks, vias, arcs,

@@ -93,6 +93,18 @@ public sealed class PcbModel
     public void RecomputeChecksum()
         => Checksum = unchecked((int)ComputeChecksum(Encoding.UTF8.GetBytes(StepData)));
 
+    /// <summary>
+    /// The metadata record's keys and values in file order, as read; null for a model built in code. Older
+    /// libraries write a different key set and order (<c>|ID=…|ROTZ=360.000000|CHECKSUM=…|EMBED=T|NAME=…</c>),
+    /// which the writer keeps, overlaying the current values.
+    /// </summary>
+    internal List<KeyValuePair<string, string>>? OrderedParameters { get; set; }
+
+    /// <summary>Whether the metadata record as read began with a '|' separator (older libraries).</summary>
+    internal bool LeadingSeparator { get; set; }
+
+    private const string UnicodeMarker = "|UNICODE=EXISTS";
+
     /// <param name="dataStreamBytes">Raw bytes of the <c>Data</c> metadata stream, or null/empty if absent.</param>
     /// <param name="getModelStream">Returns numbered payload stream i, or null to stop.</param>
     /// <param name="budget">What the payloads may inflate to; a payload left out keeps an empty <see cref="StepData"/>.</param>
@@ -104,6 +116,7 @@ public sealed class PcbModel
 
         // Parse the metadata records (one per model, in order).
         var modelMetadata = new List<Dictionary<string, string>>();
+        var modelOrdered = new List<(List<KeyValuePair<string, string>> Pairs, bool LeadingSeparator)>();
         if (dataStreamBytes is { Length: > 0 })
         {
             using var ms = new MemoryStream(dataStreamBytes);
@@ -115,15 +128,24 @@ public sealed class PcbModel
                 if (paramLen <= 0 || ms.Position + paramLen > ms.Length)
                     break;
 
-                var paramStr = Encoding.ASCII.GetString(br.ReadBytes(paramLen)).TrimEnd('\0');
+                var paramStr = OriginalCircuit.Altium.Serialization.AltiumEncoding.Windows1252.GetString(br.ReadBytes(paramLen)).TrimEnd('\0');
+                // A record with non-ASCII text (a model named "Würth ….step") starts "|UNICODE=EXISTS" with no
+                // separator before EMBED, and ends with UNICODE__<KEY> companions holding the full text.
+                if (paramStr.StartsWith(UnicodeMarker, StringComparison.Ordinal))
+                    paramStr = paramStr[UnicodeMarker.Length..];
                 var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var ordered = new List<KeyValuePair<string, string>>();
                 foreach (var part in paramStr.Split('|', StringSplitOptions.RemoveEmptyEntries))
                 {
                     var eqIdx = part.IndexOf('=');
-                    if (eqIdx > 0)
-                        meta[part[..eqIdx]] = part[(eqIdx + 1)..];
+                    if (eqIdx <= 0) continue;
+                    meta[part[..eqIdx]] = part[(eqIdx + 1)..];
+                    if (!part.StartsWith("UNICODE", StringComparison.OrdinalIgnoreCase))
+                        ordered.Add(new KeyValuePair<string, string>(part[..eqIdx], part[(eqIdx + 1)..]));
                 }
+                OriginalCircuit.Altium.Serialization.Readers.PcbDocReader.DecodeUnicodeParameters(meta);
                 modelMetadata.Add(meta);
+                modelOrdered.Add((ordered, paramStr.StartsWith('|')));
             }
         }
 
@@ -139,9 +161,12 @@ public sealed class PcbModel
             if (i < modelMetadata.Count)
             {
                 var meta = modelMetadata[i];
+                (model.OrderedParameters, model.LeadingSeparator) = modelOrdered[i];
                 if (meta.TryGetValue("ID", out var id)) model.Id = id;
                 if (meta.TryGetValue("NAME", out var name)) model.Name = name;
-                if (meta.TryGetValue("EMBED", out var embed)) model.IsEmbedded = string.Equals(embed, "TRUE", StringComparison.OrdinalIgnoreCase);
+                // Older libraries write EMBED=T / EMBED=F.
+                if (meta.TryGetValue("EMBED", out var embed))
+                    model.IsEmbedded = embed.Equals("TRUE", StringComparison.OrdinalIgnoreCase) || embed.Equals("T", StringComparison.OrdinalIgnoreCase);
                 if (meta.TryGetValue("MODELSOURCE", out var source)) model.ModelSource = source;
                 if (meta.TryGetValue("ROTX", out var rotx) && double.TryParse(rotx, CultureInfo.InvariantCulture, out var rx)) model.RotationX = rx;
                 if (meta.TryGetValue("ROTY", out var roty) && double.TryParse(roty, CultureInfo.InvariantCulture, out var ry)) model.RotationY = ry;

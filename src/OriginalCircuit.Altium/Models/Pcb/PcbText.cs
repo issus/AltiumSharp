@@ -81,12 +81,12 @@ public sealed class PcbText : IPcbText
     /// <summary>
     /// Height of the text.
     /// </summary>
-    public Coord Height { get; set; }
+    public Coord Height { get; set; } = Coord.FromMils(60);
 
     /// <summary>
     /// Width of the text stroke.
     /// </summary>
-    public Coord StrokeWidth { get; set; }
+    public Coord StrokeWidth { get; set; } = Coord.FromMils(10);
 
     /// <summary>
     /// Rotation angle in degrees.
@@ -116,7 +116,7 @@ public sealed class PcbText : IPcbText
     /// <summary>
     /// Font name for TrueType fonts.
     /// </summary>
-    public string? FontName { get; set; }
+    public string? FontName { get; set; } = "Arial";
 
     /// <summary>
     /// Text kind (stroke, TrueType, or barcode).
@@ -174,7 +174,7 @@ public sealed class PcbText : IPcbText
     /// Altium PCB encoding (<see cref="PcbTextJustification"/>), which differs from the schematic
     /// <c>TextJustification</c> ordering.
     /// </summary>
-    public PcbTextJustification InvertedRectJustification { get; set; }
+    public PcbTextJustification InvertedRectJustification { get; set; } = PcbTextJustification.LeftBottom;
 
     /// <summary>
     /// Text offset within the inverted rectangle.
@@ -290,12 +290,12 @@ public sealed class PcbText : IPcbText
     /// <summary>
     /// Barcode full height.
     /// </summary>
-    public Coord BarCodeFullHeight { get; set; }
+    public Coord BarCodeFullHeight { get; set; } = Coord.FromMils(210);
 
     /// <summary>
     /// Barcode full width.
     /// </summary>
-    public Coord BarCodeFullWidth { get; set; }
+    public Coord BarCodeFullWidth { get; set; } = Coord.FromMils(1050);
 
     /// <summary>
     /// Barcode minimum width.
@@ -305,7 +305,7 @@ public sealed class PcbText : IPcbText
     /// <summary>
     /// Whether to show text below barcode.
     /// </summary>
-    public bool BarCodeShowText { get; set; }
+    public bool BarCodeShowText { get; set; } = true;
 
     /// <summary>
     /// Snap point X.
@@ -523,27 +523,27 @@ public sealed class PcbText : IPcbText
     /// <summary>
     /// Whether the barcode is inverted.
     /// </summary>
-    public bool BarCodeInverted { get; set; }
+    public bool BarCodeInverted { get; set; } = true;
 
     /// <summary>
     /// Barcode render mode.
     /// </summary>
-    public int BarCodeRenderMode { get; set; }
+    public int BarCodeRenderMode { get; set; } = 1;
 
     /// <summary>
     /// Barcode font name.
     /// </summary>
-    public string? BarCodeFontName { get; set; }
+    public string? BarCodeFontName { get; set; } = "Arial";
 
     /// <summary>
     /// Barcode X margin.
     /// </summary>
-    public Coord BarCodeXMargin { get; set; }
+    public Coord BarCodeXMargin { get; set; } = Coord.FromMils(20);
 
     /// <summary>
     /// Barcode Y margin.
     /// </summary>
-    public Coord BarCodeYMargin { get; set; }
+    public Coord BarCodeYMargin { get; set; } = Coord.FromMils(20);
 
     /// <summary>
     /// Whether advance snapping is enabled.

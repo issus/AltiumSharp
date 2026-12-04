@@ -176,7 +176,8 @@ public sealed class FromScratchCreationTests
         });
         library.Add(withEmpty);
 
-        // A second component with no Description at all stays absent (no spurious DESCRIPTION=).
+        // A footprint built in code with no Description still gets a blank DESCRIPTION=, as a footprint
+        // created in Altium does.
         var withNull = PcbComponent.Create("NoDesc").Build();
         Assert.Null(withNull.Description);
         withNull.AddPad(new PcbPad
@@ -197,7 +198,16 @@ public sealed class FromScratchCreationTests
         Assert.Equal("", roundTrippedEmpty.Description);
 
         var roundTrippedNull = (PcbComponent)readBack.Components.First(c => c.Name == "NoDesc");
-        Assert.Null(roundTrippedNull.Description);
+        Assert.Equal("", roundTrippedNull.Description);
+
+        // A footprint read from a file without the key (Description null) stays without it: no spurious
+        // DESCRIPTION= is added to a loaded footprint.
+        roundTrippedNull.Description = null;
+        using var ms2 = new MemoryStream();
+        new PcbLibWriter().Write(readBack, ms2);
+        ms2.Position = 0;
+        var readBack2 = (PcbLibrary)new PcbLibReader().Read(ms2);
+        Assert.Null(((PcbComponent)readBack2.Components.First(c => c.Name == "NoDesc")).Description);
     }
 
     [Fact]

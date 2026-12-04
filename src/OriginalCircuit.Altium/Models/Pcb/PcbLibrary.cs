@@ -24,6 +24,12 @@ public sealed class PcbLibrary : IPcbLibrary
     internal Dictionary<string, string>? SectionKeys { get; set; }
 
     /// <summary>
+    /// Whether the SectionKeys stream as read stored each lib-ref as NUL-terminated characters rather than with a
+    /// length byte, as some older libraries do; reproduced on write so the file round-trips.
+    /// </summary>
+    internal bool SectionKeyLibRefsNulTerminated { get; set; }
+
+    /// <summary>
     /// Library-level parameters from the Library/Data stream.
     /// Contains the full set of PCB library metadata (layer stacks, design rules, etc.).
     /// When null, defaults (HEADER + WEIGHT) are used for new files.
@@ -37,6 +43,24 @@ public sealed class PcbLibrary : IPcbLibrary
     /// sub-records). Written verbatim when non-null; null falls back to <see cref="LibraryParameters"/>.
     /// </summary>
     public List<KeyValuePair<string, string>>? LibraryParametersOrdered { get; set; }
+
+    /// <summary>
+    /// For a library built in code (no <see cref="LibraryParametersOrdered"/>): the GUIDs its header was given
+    /// on first save, keyed by the blank template's GUID, so every save of this library writes the same ones.
+    /// </summary>
+    internal Dictionary<string, string>? HeaderGuids { get; set; }
+
+    /// <summary>
+    /// The identity GUID Altium shares between all pads and vias of a library it creates (their "GUID-B"),
+    /// given on save to new pads and vias that have none.
+    /// </summary>
+    internal Guid PadViaGuid { get; set; } = Guid.NewGuid();
+
+    /// <summary>
+    /// True for a library built in code rather than read from a file: it is written with the library header,
+    /// version messages and font table Altium Designer gives a library it creates.
+    /// </summary>
+    internal bool IsAuthored => LibraryParametersOrdered is null && LibraryParameters is null;
 
     /// <summary>
     /// Unique identifier for this library (8-character random string).
@@ -94,10 +118,17 @@ public sealed class PcbLibrary : IPcbLibrary
     public PcbPadViaLibrary PadViaLibrary { get; set; } = new();
 
     /// <summary>
-    /// The <c>Library/ComponentParamsTOC</c> per-footprint summary table. Rebuilt from the components on
-    /// write; populated on read for inspection.
+    /// The <c>Library/ComponentParamsTOC</c> per-footprint summary table (what Altium's library panel lists
+    /// without opening each footprint), as read. On write it is rebuilt from the footprints, keeping an
+    /// entry as read while it still matches its footprint.
     /// </summary>
     public List<PcbComponentParamsTocEntry> ComponentParamsToc { get; } = new();
+
+    /// <summary>
+    /// Whether the TOC read had its last description's line break inside the <c>UNICODE__DESCRIPTION</c>
+    /// code units, as older Altium versions wrote it; reproduced on write so the file round-trips.
+    /// </summary>
+    internal bool ComponentParamsTocUnicodeLineBreak { get; set; }
 
     /// <inheritdoc />
     public IReadOnlyList<IPcbComponent> Components => _components;
