@@ -83,7 +83,8 @@ public sealed class SchLibWriter
         byte[] Data,
         int RecordCount,
         Dictionary<int, (int x, int y, int length)> PinFrac,
-        Dictionary<int, Dictionary<string, string>> PinSymbolLineWidth);
+        Dictionary<int, Dictionary<string, string>> PinSymbolLineWidth,
+        Dictionary<int, Dictionary<string, string>> PinFunctions);
 
     private const string FileHeaderText = "Protel for Windows - Schematic Library Editor Binary File Version 5.0";
 
@@ -356,6 +357,7 @@ public sealed class SchLibWriter
         componentStorage.AddStream("Data").SetData(payload.Data);
         WritePinFrac(componentStorage, payload.PinFrac);
         WritePinSymbolLineWidth(componentStorage, payload.PinSymbolLineWidth);
+        WritePinParameterStream(componentStorage, "PinFunctionData", payload.PinFunctions);
     }
 
     private static ComponentPayload SerializeComponent(SchComponent component)
@@ -366,6 +368,7 @@ public sealed class SchLibWriter
         // Track pin data for separate streams
         var pinsFrac = new Dictionary<int, (int x, int y, int length)>();
         var pinsSymbolLineWidth = new Dictionary<int, Dictionary<string, string>>();
+        var pinFunctions = new Dictionary<int, Dictionary<string, string>>();
 
         var index = 0;
         var pinIndex = 0;
@@ -380,6 +383,8 @@ public sealed class SchLibWriter
             {
                 case SchPin pin:
                     WritePinRecord(writer, pin, pinIndex, pinsFrac, pinsSymbolLineWidth);
+                    if (pin.Functions is { Count: > 0 } functions)
+                        pinFunctions[pinIndex] = PinFunctionParameters(functions);
                     pinIndex++; index++;
                     break;
                 case SchLine line: WriteLineRecord(writer, line, ref index, indexInSheet: indexInSheet); break;
@@ -415,7 +420,19 @@ public sealed class SchLibWriter
         WriteImplementationRecords(writer, component, ref index);
 
         writer.Flush();
-        return new ComponentPayload(ms.ToArray(), index, pinsFrac, pinsSymbolLineWidth);
+        return new ComponentPayload(ms.ToArray(), index, pinsFrac, pinsSymbolLineWidth, pinFunctions);
+    }
+
+    /// <summary>A pin's functions as Altium stores them: the count, then each function numbered from 1.</summary>
+    private static Dictionary<string, string> PinFunctionParameters(List<string> functions)
+    {
+        var parameters = new Dictionary<string, string>
+        {
+            ["PINDEFINEDFUNCTIONSCOUNT"] = functions.Count.ToString(CultureInfo.InvariantCulture),
+        };
+        for (var i = 0; i < functions.Count; i++)
+            parameters[$"PINDEFINEDFUNCTION{i + 1}"] = functions[i] ?? string.Empty;
+        return parameters;
     }
 
     /// <summary>
@@ -1718,23 +1735,30 @@ public sealed class SchLibWriter
         pinFracStream.SetData(ms.ToArray());
     }
 
-    internal static void WritePinSymbolLineWidth(CompoundStorage storage, Dictionary<int, Dictionary<string, string>> data)
+    internal static void WritePinSymbolLineWidth(CompoundStorage storage, Dictionary<int, Dictionary<string, string>> data) =>
+        WritePinParameterStream(storage, "PinSymbolLineWidth", data);
+
+    /// <summary>
+    /// Writes a per-pin auxiliary stream (PinSymbolLineWidth, PinFunctionData): a header naming the stream and how
+    /// many pins it holds, then one compressed UTF-16 parameter block per pin, named by the pin's index.
+    /// </summary>
+    private static void WritePinParameterStream(CompoundStorage storage, string streamName,
+        Dictionary<int, Dictionary<string, string>> data)
     {
         if (data.Count == 0) return;
 
-        var lineWidthStream = storage.AddStream("PinSymbolLineWidth");
+        var stream = storage.AddStream(streamName);
         using var ms = new MemoryStream();
         using var writer = new BinaryFormatWriter(ms, leaveOpen: true);
 
         // Write header (C-string format for section-level blocks)
         var headerParams = new Dictionary<string, string>
         {
-            ["HEADER"] = "PinSymbolLineWidth",
+            ["HEADER"] = streamName,
             ["Weight"] = data.Count.ToString(CultureInfo.InvariantCulture)
         };
         writer.WriteCStringParameterBlock(headerParams);
 
-        // Write each pin's symbol line width
         foreach (var kvp in data)
         {
             WriteCompressedStorage(writer, kvp.Key.ToString(CultureInfo.InvariantCulture), w =>
@@ -1744,7 +1768,7 @@ public sealed class SchLibWriter
         }
 
         writer.Flush();
-        lineWidthStream.SetData(ms.ToArray());
+        stream.SetData(ms.ToArray());
     }
 
     private static void WriteCompressedStorage(BinaryFormatWriter writer, string name, Action<BinaryFormatWriter> writeContent)
@@ -1949,7 +1973,7 @@ public sealed class SchLibWriter
     /// Returns true when <paramref name="value"/> contains characters that Windows-1252 cannot
     /// represent (so the value must be written as a %UTF8% parameter to avoid lossy '?' substitution).
     /// </summary>
-    private static bool RequiresUtf8(string? value)
+    internal static bool RequiresUtf8(string? value)
     {
         if (string.IsNullOrEmpty(value)) return false;
         var enc = AltiumEncoding.Windows1252;

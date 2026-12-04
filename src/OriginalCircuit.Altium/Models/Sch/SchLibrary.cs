@@ -34,6 +34,7 @@ public sealed class SchLibrary : ISchLibrary
 
     /// <summary>
     /// The library's identifier (its FileHeader <c>UniqueID</c>): eight uppercase letters, fresh for a new library.
+    /// Empty for a library read from a file that has none (saved by an older Altium Designer).
     /// </summary>
     public string UniqueId { get; set; } = AltiumUniqueId.New();
 

@@ -1115,6 +1115,8 @@ public sealed class BinaryComparisonTests
             var name = Path.GetFileName(file);
             var isSch = name.EndsWith(".SchLib", StringComparison.OrdinalIgnoreCase);
             var originalBytes = File.ReadAllBytes(file);
+            if (isSch && McdfTestExtensions.IsOlderUppercaseSchLib(originalBytes))
+                continue;
 
             var originalStreams = new Dictionary<string, byte[]>();
             using (var ocf = RootStorage.Open(new MemoryStream(originalBytes), StorageModeFlags.LeaveOpen))
@@ -1172,7 +1174,7 @@ public sealed class BinaryComparisonTests
         // emits different bytes than Altium's (madler) zlib, but the payload decompresses identically.
         if (streamKey.Contains("/Models/", StringComparison.OrdinalIgnoreCase))
             return true;
-        foreach (var aux in new[] { "PinFrac", "PinSymbolLineWidth", "PinWideText", "PinTextData", "Storage" })
+        foreach (var aux in new[] { "PinFrac", "PinSymbolLineWidth", "PinFunctionData", "PinWideText", "PinTextData", "Storage" })
             if (streamKey.Contains(aux, StringComparison.OrdinalIgnoreCase))
                 return true;
         // Pad/via records carry a 32-byte opaque identity-GUID block that is template-hardcoded/random

@@ -633,6 +633,21 @@ public sealed class SchDocWriter
         if (!string.IsNullOrEmpty(pin.UniqueId))
             parameters["UNIQUEID"] = pin.UniqueId;
 
+        // The pin's functions follow, as Altium Designer writes them on a placed pin; a function that is not plain
+        // ANSI is also given as UTF-8 under a %UTF8% key, ahead of its ANSI fallback.
+        if (pin.Functions is { Count: > 0 } functions)
+        {
+            parameters["PinDefinedFunctionsCount"] = functions.Count.ToString(CultureInfo.InvariantCulture);
+            for (var i = 0; i < functions.Count; i++)
+            {
+                var key = "PinDefinedFunction" + (i + 1).ToString(CultureInfo.InvariantCulture);
+                var function = functions[i] ?? string.Empty;
+                if (SchLibWriter.RequiresUtf8(function))
+                    parameters["%UTF8%" + key] = AltiumEncoding.EncodeUtf8ParameterValue(function);
+                parameters[key] = function;
+            }
+        }
+
         writer.WriteCStringParameterBlock(parameters);
         index++;
     }

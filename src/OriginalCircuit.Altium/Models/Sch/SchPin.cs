@@ -269,6 +269,14 @@ public sealed class SchPin : ISchPin, ISchComponentChild
     public int OwnerPartDisplayMode { get; set; }
 
     /// <summary>
+    /// The pin's functions (Altium's "Functions" pin property): the roles a multi-function pin can take, such as
+    /// <c>TC0_OCA</c> or <c>AC_AIN0</c> on a microcontroller port pin, in the order they are listed. Empty for a
+    /// pin with none. A library keeps them beside the symbol's records, in its PinFunctionData stream; a schematic
+    /// keeps them in the placed pin's own record.
+    /// </summary>
+    public List<string> Functions { get; set; } = new();
+
+    /// <summary>
     /// Whether this primitive is graphically locked.
     /// </summary>
     public bool GraphicallyLocked { get; set; }

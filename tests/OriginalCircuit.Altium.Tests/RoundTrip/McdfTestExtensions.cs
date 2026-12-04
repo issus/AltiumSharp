@@ -49,6 +49,20 @@ internal static class McdfTestExtensions
     }
 
     /// <summary>
+    /// Whether a schematic library was saved by an older Altium Designer in the all-uppercase parameter format
+    /// (<c>|WEIGHT=</c>, <c>|LIBREFERENCE=</c>). Such a library is written back in the current format, as Altium
+    /// Designer itself does when it saves one, so it cannot round-trip byte for byte.
+    /// </summary>
+    public static bool IsOlderUppercaseSchLib(byte[] file)
+    {
+        using var root = RootStorage.Open(new MemoryStream(file));
+        if (!root.TryReadStreamData("FileHeader", out var header) || header.Length < 4)
+            return false;
+        var text = System.Text.Encoding.Latin1.GetString(header, 4, Math.Min(header.Length - 4, 256));
+        return text.Contains("|WEIGHT=", StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Recursively collects every stream in <paramref name="storage"/> keyed by its '/'-joined path.
     /// </summary>
     public static void CollectStreams(Storage storage, string path, Dictionary<string, byte[]> result)

@@ -683,6 +683,7 @@ public sealed class SchDocReader
         pin.SymbolLineWidth = dto.SymbolLineWidth;
         pin.SwapIdPart = dto.SwapIdPart.ToString(CultureInfo.InvariantCulture);
         pin.PinPropagationDelay = (int)dto.PinPropagationDelay;
+        pin.Functions = SchLibReader.ReadPinFunctions(parameters);
         pin.DesignatorCustomFontId = dto.DesignatorCustomFontId;
         pin.NameCustomFontId = dto.NameCustomFontId;
         pin.Width = dto.Width;

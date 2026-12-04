@@ -267,8 +267,9 @@ public sealed class SchLibReader
         var parameters = ReadParameterBlock(reader, out var rawHeader);
         library.HeaderParameters = ParseParametersOrdered(rawHeader);
         library.Fonts = ParseFontTable(parameters);
-        if (parameters.TryGetValue("UNIQUEID", out var libraryUniqueId))
-            library.UniqueId = libraryUniqueId;
+        // Libraries saved by older Altium versions have no UniqueID; the library then has none rather than a made-up
+        // one that saving cannot keep.
+        library.UniqueId = parameters.TryGetValue("UNIQUEID", out var libraryUniqueId) ? libraryUniqueId : string.Empty;
 
         // Check if there's more data after parameters (binary component list)
         if (reader.HasMore)
@@ -325,10 +326,13 @@ public sealed class SchLibReader
         // Read auxiliary streams for pin data
         byte[]? pinFracRawData = null;
         byte[]? pinSymLineWidthRawData = null;
+        byte[]? pinFunctionRawData = null;
         if (storage.TryGetStream("PinFrac", out var pinFracStream))
             pinFracRawData = pinFracStream.GetData();
         if (storage.TryGetStream("PinSymbolLineWidth", out var pinSymLineWidthStream))
             pinSymLineWidthRawData = pinSymLineWidthStream.GetData();
+        if (storage.TryGetStream("PinFunctionData", out var pinFunctionStream))
+            pinFunctionRawData = pinFunctionStream.GetData();
 
         // Parse PinFrac data to get fractional coordinate values for binary pin records
         var pinFracData = ParsePinFracData(pinFracRawData);
@@ -425,6 +429,8 @@ public sealed class SchLibReader
         // Parse PinSymbolLineWidth auxiliary stream to set per-pin SymbolLineWidth values.
         if (pinSymLineWidthRawData is { Length: > 0 })
             ApplyPinSymbolLineWidths(component, pinSymLineWidthRawData);
+        if (pinFunctionRawData is { Length: > 0 })
+            ApplyPinFunctions(component, pinFunctionRawData);
 
         return component;
     }
@@ -959,7 +965,53 @@ public sealed class SchLibReader
         }
     }
 
-    private void ApplyPinSymbolLineWidths(SchComponent component, byte[] data)
+    private void ApplyPinSymbolLineWidths(SchComponent component, byte[] data) =>
+        ReadPinParameterEntries(component, data, "PinSymbolLineWidth", (pin, parameters) =>
+        {
+            if (parameters.TryGetValue("SYMBOL_LINEWIDTH", out var lwStr) &&
+                int.TryParse(lwStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var lineWidth))
+                pin.SymbolLineWidth = lineWidth;
+        });
+
+    /// <summary>
+    /// Parses the PinFunctionData auxiliary stream (a pin's "Functions" property) and applies the functions, in
+    /// order, to the corresponding pins: <c>PINDEFINEDFUNCTIONSCOUNT=n</c> then <c>PINDEFINEDFUNCTION1..n</c>.
+    /// </summary>
+    private void ApplyPinFunctions(SchComponent component, byte[] data) =>
+        ReadPinParameterEntries(component, data, "PinFunctionData",
+            (pin, parameters) => pin.Functions = ReadPinFunctions(parameters));
+
+    /// <summary>
+    /// A pin's functions from its parameters: <c>PINDEFINEDFUNCTIONSCOUNT</c>, then <c>PINDEFINEDFUNCTION1..n</c>.
+    /// A schematic document stores a function that is not plain ANSI twice, as UTF-8 under a <c>%UTF8%</c> key and
+    /// as an ANSI fallback; the UTF-8 form is used.
+    /// </summary>
+    internal static List<string> ReadPinFunctions(Dictionary<string, string> parameters)
+    {
+        if (!parameters.TryGetValue("PINDEFINEDFUNCTIONSCOUNT", out var countStr) ||
+            !int.TryParse(countStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) || count <= 0)
+            return [];
+        var functions = new List<string>(Math.Min(count, 1024));
+        for (var i = 1; i <= count; i++)
+        {
+            var key = "PINDEFINEDFUNCTION" + i.ToString(CultureInfo.InvariantCulture);
+            if (parameters.TryGetValue("%UTF8%" + key, out var utf8))
+                functions.Add(AltiumEncoding.DecodeUtf8ParameterValue(utf8));
+            else if (parameters.TryGetValue(key, out var function))
+                functions.Add(function);
+            else
+                break;
+        }
+        return functions;
+    }
+
+    /// <summary>
+    /// Reads a per-pin auxiliary stream (PinSymbolLineWidth, PinFunctionData): a header parameter block, then
+    /// one compressed entry per pin, named by the pin's index among the component's pins, holding a UTF-16
+    /// parameter block that <paramref name="apply"/> applies to that pin.
+    /// </summary>
+    private void ReadPinParameterEntries(SchComponent component, byte[] data, string streamName,
+        Action<SchPin, Dictionary<string, string>> apply)
     {
         if (data.Length == 0) return;
 
@@ -1003,7 +1055,6 @@ public sealed class SchLibReader
                 var compressedData = new byte[compressedSize];
                 reader.ReadExact(compressedData);
 
-                // Decompress zlib data (skip 2-byte zlib header, use DeflateStream)
                 if (compressedData.Length >= 2)
                 {
                     try
@@ -1017,24 +1068,19 @@ public sealed class SchLibReader
                         if (decompressed.Length >= 4)
                         {
                             var innerSize = BitConverter.ToInt32(decompressed, 0);
-                            if (innerSize > 0 && decompressed.Length >= 4 + innerSize)
+                            if (innerSize > 0 && decompressed.Length >= 4 + innerSize &&
+                                int.TryParse(pinIndexStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var idx) &&
+                                idx >= 0 && idx < component.Pins.Count)
                             {
                                 var paramString = Encoding.Unicode.GetString(decompressed, 4, innerSize);
-                                var parameters = ParseParameters(paramString);
-                                if (parameters.TryGetValue("SYMBOL_LINEWIDTH", out var lwStr) &&
-                                    int.TryParse(lwStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var lineWidth) &&
-                                    int.TryParse(pinIndexStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var idx) &&
-                                    idx >= 0 && idx < component.Pins.Count)
-                                {
-                                    ((SchPin)component.Pins[idx]).SymbolLineWidth = lineWidth;
-                                }
+                                apply((SchPin)component.Pins[idx], ParseParameters(paramString));
                             }
                         }
                     }
                     catch (InvalidDataException)
                     {
                         // Corrupted compressed data; skip this entry
-                        _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning, $"Corrupted compressed data at entry {pinIndexStr}", "PinSymbolLineWidth"));
+                        _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning, $"Corrupted compressed data at entry {pinIndexStr}", streamName));
                     }
                 }
 
@@ -1047,8 +1093,8 @@ public sealed class SchLibReader
         catch (Exception ex) when (ex is EndOfStreamException or InvalidDataException or IOException
             or FormatException or OverflowException or ArgumentOutOfRangeException)
         {
-            // Non-critical: if parsing fails, pins retain default SymbolLineWidth
-            _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning, "Failed to parse pin symbol line widths", "PinSymbolLineWidth"));
+            // Non-critical: if parsing fails, the pins keep their defaults
+            _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning, $"Failed to parse the {streamName} stream", streamName));
         }
     }
 
