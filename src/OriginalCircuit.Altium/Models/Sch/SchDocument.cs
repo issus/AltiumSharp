@@ -61,6 +61,18 @@ public sealed class SchDocument : ISchDocument
     public Dictionary<string, string>? HeaderParameters { get; set; }
 
     /// <summary>
+    /// The document's UniqueID, stored in its file header: eight letters, fresh for a new document and as read for a
+    /// loaded one (empty when its header has none).
+    /// </summary>
+    public string UniqueId { get; set; } = AltiumUniqueId.New();
+
+    /// <summary>
+    /// The UniqueIDs the writer gives the standard document parameters (Title, Author, Revision...) it adds to a
+    /// document built in code, kept so they stay the same each time the document is saved.
+    /// </summary>
+    internal string[]? StandardParameterUniqueIds { get; set; }
+
+    /// <summary>
     /// Sheet settings record (RECORD=31) containing font definitions, grid/border/title-block settings.
     /// Preserved as raw parameters for round-trip fidelity.
     /// </summary>
@@ -482,6 +494,9 @@ public sealed class SchDocument : ISchDocument
          + _hyperlinks.Count + _compileMasks.Count + _harnessConnectors.Count + _harnessEntries.Count
          + _harnessTypes.Count + _signalHarnesses.Count + OpaqueRecords.Count
          + _components.OfType<SchComponent>().Sum(c => c.CountChildPrimitives())
+         + _components.Sum(c => c.Pins.OfType<SchPin>().Sum(p => p.OwnedParameters.Count))
+         + _components.Sum(c => c.Implementations.OfType<SchImplementation>()
+             .Sum(i => 1 + i.MapDefiners.Count + i.OwnedParameters.Count))
          + _sheetSymbols.Sum(s => s.Entries.Count)
          + _parameterSets.Sum(p => p.Parameters.Count)
          + _blankets.Sum(b => b.Parameters.Count)

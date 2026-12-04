@@ -1,4 +1,5 @@
 using System.Globalization;
+using OriginalCircuit.Altium.Models;
 using OriginalCircuit.Altium.Models.Sch;
 using OriginalCircuit.Altium.Serialization.Compound;
 using OriginalCircuit.Altium.Serialization.Binary;
@@ -48,6 +49,7 @@ public sealed class SchDocWriter
     /// </summary>
     /// <param name="document">The schematic document to write.</param>
     /// <param name="stream">Destination stream.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <remarks>This instance is stateless and thread-safe.</remarks>
     public void Write(SchDocument document, Stream stream, CancellationToken cancellationToken = default)
     {
@@ -60,648 +62,590 @@ public sealed class SchDocWriter
         cf.Save(stream);
     }
 
-    private static void WriteTemplateRecord(BinaryFormatWriter writer, SchTemplate template, ref int index)
+    private static void WriteFileHeader(CompoundFileAccessor cf, SchDocument document, CancellationToken cancellationToken)
     {
-        var parameters = new Dictionary<string, string>
-        {
-            ["RECORD"] = "39",
-        };
-        if (template.IsNotAccessible) parameters["IsNotAccesible"] = "T";
-        parameters["OwnerPartId"] = template.OwnerPartId.ToString(CultureInfo.InvariantCulture);
-        if (!string.IsNullOrEmpty(template.FileName)) parameters["FileName"] = template.FileName;
+        var (header, records) = CanWriteAsRead(document)
+            ? WriteAsRead(document, cancellationToken)
+            : new RecordBuilder(document, cancellationToken).Build();
 
-        writer.WriteCStringParameterBlock(parameters);
-        index++;
+        using var ms = new MemoryStream();
+        using (var writer = new BinaryFormatWriter(ms, leaveOpen: true))
+        {
+            writer.WriteCStringParameterBlockRaw(SchDocRecords.ToText(header));
+            foreach (var record in records)
+                writer.WriteCStringParameterBlockRaw(SchDocRecords.ToText(record));
+            writer.Flush();
+        }
+        cf.RootStorage.AddStream("FileHeader").SetData(ms.ToArray());
     }
 
     /// <summary>
-    /// Writes a single primitive owned by a sheet template, dispatching on its concrete type and pointing
-    /// its <c>OWNERINDEX</c> at the template record. Covers the graphic/text types a title block uses
-    /// (lines, rectangles, labels, parameters, images, arcs, curves). Types a template never contains are
-    /// ignored so an unexpected primitive can't corrupt the record stream.
+    /// Whether a document read from a file still has the records it was read with: none added, none taken away. Its
+    /// records are then written in the order they were read, each as it was read unless its object was edited.
     /// </summary>
-    private static void WriteOwnedPrimitive(BinaryFormatWriter writer, object primitive, int ownerIndex, ref int index)
+    private static bool CanWriteAsRead(SchDocument document)
     {
-        switch (primitive)
-        {
-            case SchLine line: SchLibWriter.WriteLineRecord(writer, line, ref index, ownerIndex); break;
-            case SchRectangle rect: SchLibWriter.WriteRectangleRecord(writer, rect, ref index, ownerIndex); break;
-            case SchLabel label: SchLibWriter.WriteLabelRecord(writer, label, ref index, ownerIndex); break;
-            case SchArc arc: SchLibWriter.WriteArcRecord(writer, arc, ref index, ownerIndex); break;
-            case SchPolygon polygon: SchLibWriter.WritePolygonRecord(writer, polygon, ref index, ownerIndex); break;
-            case SchPolyline polyline: SchLibWriter.WritePolylineRecord(writer, polyline, ref index, ownerIndex); break;
-            case SchBezier bezier: SchLibWriter.WriteBezierRecord(writer, bezier, ref index, ownerIndex); break;
-            case SchEllipse ellipse: SchLibWriter.WriteEllipseRecord(writer, ellipse, ref index, ownerIndex); break;
-            case SchRoundedRectangle roundedRect: SchLibWriter.WriteRoundedRectangleRecord(writer, roundedRect, ref index, ownerIndex); break;
-            case SchPie pie: SchLibWriter.WritePieRecord(writer, pie, ref index, ownerIndex); break;
-            case SchEllipticalArc ellipticalArc: SchLibWriter.WriteEllipticalArcRecord(writer, ellipticalArc, ref index, ownerIndex); break;
-            case SchParameter param: SchLibWriter.WriteParameterRecord(writer, param, ref index, ownerIndex); break;
-            case SchNetLabel netLabel: SchLibWriter.WriteNetLabelRecord(writer, netLabel, ref index, ownerIndex); break;
-            case SchJunction junction: SchLibWriter.WriteJunctionRecord(writer, junction, ref index, ownerIndex); break;
-            case SchTextFrame textFrame: SchLibWriter.WriteTextFrameRecord(writer, textFrame, ref index, ownerIndex); break;
-            case SchImage image: SchLibWriter.WriteImageRecord(writer, image, ref index, ownerIndex); break;
-            case SchSymbol symbol: SchLibWriter.WriteSymbolRecord(writer, symbol, ref index, ownerIndex); break;
-            case SchPowerObject powerObj: SchLibWriter.WritePowerObjectRecord(writer, powerObj, ref index, ownerIndex); break;
-        }
+        if (document.ReadOrderedRecords is not { Count: > 0 } records
+            || document.HeaderParametersOrdered is not { Count: > 0 }
+            || document.LoadedPrimitiveCount != document.CountModeledPrimitives())
+            return false;
+
+        var live = LiveObjects(document);
+        return records.TrueForAll(r => r.Model is SchRawRecord || live.Contains(r.Model));
     }
 
-    private static void WriteSignalHarnessRecord(BinaryFormatWriter writer, SchSignalHarness harness, ref int index)
+    private static (List<KeyValuePair<string, string>> Header, List<List<KeyValuePair<string, string>>> Records) WriteAsRead(
+        SchDocument document, CancellationToken cancellationToken)
     {
-        var parameters = new Dictionary<string, string>
-        {
-            ["RECORD"] = "218",
-            ["LOCATIONCOUNT"] = harness.Vertices.Count.ToString(CultureInfo.InvariantCulture),
-        };
-        if (harness.OwnerIndex >= 0) parameters["OWNERINDEX"] = harness.OwnerIndex.ToString(CultureInfo.InvariantCulture);
-        for (var i = 0; i < harness.Vertices.Count; i++)
-        {
-            SchLibWriter.AddSchVertex(parameters, i + 1, harness.Vertices[i].X, harness.Vertices[i].Y, omitZero: false);
-        }
-        if (harness.Color != 0) parameters["Color"] = harness.Color.ToString(CultureInfo.InvariantCulture);
-        if (harness.LineWidth != 0) parameters["LineWidth"] = harness.LineWidth.ToString(CultureInfo.InvariantCulture);
-        if (harness.IsNotAccessible) parameters["IsNotAccesible"] = "T";
-        if (harness.IndexInSheet != 0) parameters["IndexInSheet"] = harness.IndexInSheet.ToString(CultureInfo.InvariantCulture);
-        if (harness.OwnerPartId != 0) parameters["OwnerPartId"] = harness.OwnerPartId.ToString(CultureInfo.InvariantCulture);
-        if (!string.IsNullOrEmpty(harness.UniqueId)) parameters["UniqueID"] = harness.UniqueId;
-
-        writer.WriteCStringParameterBlock(parameters);
-        index++;
-    }
-
-    private static void WriteHarnessConnectorRecord(BinaryFormatWriter writer, SchHarnessConnector c, ref int index)
-    {
-        var parameters = new Dictionary<string, string> { ["RECORD"] = "215" };
-        if (c.OwnerIndex >= 0) parameters["OWNERINDEX"] = c.OwnerIndex.ToString(CultureInfo.InvariantCulture);
-        if (c.IsNotAccessible) parameters["IsNotAccesible"] = "T";
-        if (c.IndexInSheet != 0) parameters["IndexInSheet"] = c.IndexInSheet.ToString(CultureInfo.InvariantCulture);
-        if (c.OwnerPartId != 0) parameters["OwnerPartId"] = c.OwnerPartId.ToString(CultureInfo.InvariantCulture);
-        SchLibWriter.AddCoordParam(parameters, "Location.X", c.Corner1.X);
-        SchLibWriter.AddCoordParam(parameters, "Location.Y", c.Corner1.Y);
-        SchLibWriter.AddCoordParam(parameters, "Corner.X", c.Corner2.X);
-        SchLibWriter.AddCoordParam(parameters, "Corner.Y", c.Corner2.Y);
-        if (c.Color != 0) parameters["Color"] = c.Color.ToString(CultureInfo.InvariantCulture);
-        if (c.AreaColor != 0) parameters["AreaColor"] = c.AreaColor.ToString(CultureInfo.InvariantCulture);
-        if (!string.IsNullOrEmpty(c.UniqueId)) parameters["UniqueID"] = c.UniqueId;
-
-        writer.WriteCStringParameterBlock(parameters);
-        index++;
-    }
-
-    private static void WriteHarnessEntryRecord(BinaryFormatWriter writer, SchHarnessEntry e, ref int index)
-    {
-        var parameters = new Dictionary<string, string> { ["RECORD"] = "216" };
-        if (e.OwnerIndex >= 0) parameters["OWNERINDEX"] = e.OwnerIndex.ToString(CultureInfo.InvariantCulture);
-        if (e.IsNotAccessible) parameters["IsNotAccesible"] = "T";
-        if (e.IndexInSheet != 0) parameters["IndexInSheet"] = e.IndexInSheet.ToString(CultureInfo.InvariantCulture);
-        if (e.OwnerPartId != 0) parameters["OwnerPartId"] = e.OwnerPartId.ToString(CultureInfo.InvariantCulture);
-        if (e.Side != 0) parameters["Side"] = e.Side.ToString(CultureInfo.InvariantCulture);
-        var dftRaw = e.DistanceFromTop.ToRaw();
-        if (dftRaw / 100_000 != 0) parameters["DistanceFromTop"] = (dftRaw / 100_000).ToString(CultureInfo.InvariantCulture);
-        if (dftRaw % 100_000 != 0) parameters["DistanceFromTop_Frac1"] = (dftRaw % 100_000).ToString(CultureInfo.InvariantCulture);
-        parameters["Text"] = e.Text;
-        if (e.Color != 0) parameters["Color"] = e.Color.ToString(CultureInfo.InvariantCulture);
-        if (e.AreaColor != 0) parameters["AreaColor"] = e.AreaColor.ToString(CultureInfo.InvariantCulture);
-        if (e.TextColor != 0) parameters["TextColor"] = e.TextColor.ToString(CultureInfo.InvariantCulture);
-        if (e.TextFontId != 0) parameters["TextFontID"] = e.TextFontId.ToString(CultureInfo.InvariantCulture);
-        if (!string.IsNullOrEmpty(e.UniqueId)) parameters["UniqueID"] = e.UniqueId;
-
-        writer.WriteCStringParameterBlock(parameters);
-        index++;
-    }
-
-    private static void WriteHarnessTypeRecord(BinaryFormatWriter writer, SchHarnessType t, ref int index)
-    {
-        var parameters = new Dictionary<string, string> { ["RECORD"] = "217" };
-        if (t.OwnerIndex >= 0) parameters["OWNERINDEX"] = t.OwnerIndex.ToString(CultureInfo.InvariantCulture);
-        if (t.IsNotAccessible) parameters["IsNotAccesible"] = "T";
-        if (t.IndexInSheet != 0) parameters["IndexInSheet"] = t.IndexInSheet.ToString(CultureInfo.InvariantCulture);
-        if (t.OwnerPartId != 0) parameters["OwnerPartId"] = t.OwnerPartId.ToString(CultureInfo.InvariantCulture);
-        SchLibWriter.AddCoordParam(parameters, "Location.X", t.Location.X);
-        SchLibWriter.AddCoordParam(parameters, "Location.Y", t.Location.Y);
-        parameters["Text"] = t.Text;
-        if (t.Color != 0) parameters["Color"] = t.Color.ToString(CultureInfo.InvariantCulture);
-        if (t.TextColor != 0) parameters["TextColor"] = t.TextColor.ToString(CultureInfo.InvariantCulture);
-        parameters["FontID"] = t.FontId.ToString(CultureInfo.InvariantCulture);
-        if (!string.IsNullOrEmpty(t.UniqueId)) parameters["UniqueID"] = t.UniqueId;
-
-        writer.WriteCStringParameterBlock(parameters);
-        index++;
-    }
-
-    private static void WriteCompileMaskRecord(BinaryFormatWriter writer, SchCompileMask mask, ref int index)
-    {
-        var parameters = new Dictionary<string, string> { ["RECORD"] = "211" };
-        if (mask.IsNotAccessible) parameters["IsNotAccesible"] = "T";
-        if (mask.IndexInSheet != 0) parameters["IndexInSheet"] = mask.IndexInSheet.ToString(CultureInfo.InvariantCulture);
-        if (mask.OwnerPartId != 0) parameters["OwnerPartId"] = mask.OwnerPartId.ToString(CultureInfo.InvariantCulture);
-        SchLibWriter.AddCoordParam(parameters, "Location.X", mask.Corner1.X);
-        SchLibWriter.AddCoordParam(parameters, "Location.Y", mask.Corner1.Y);
-        SchLibWriter.AddCoordParam(parameters, "Corner.X", mask.Corner2.X);
-        SchLibWriter.AddCoordParam(parameters, "Corner.Y", mask.Corner2.Y);
-        if (mask.Color != 0) parameters["Color"] = mask.Color.ToString(CultureInfo.InvariantCulture);
-        if (mask.AreaColor != 0) parameters["AreaColor"] = mask.AreaColor.ToString(CultureInfo.InvariantCulture);
-        if (!string.IsNullOrEmpty(mask.UniqueId)) parameters["UniqueID"] = mask.UniqueId;
-
-        writer.WriteCStringParameterBlock(parameters);
-        index++;
-    }
-
-    private static void WriteNoteRecord(BinaryFormatWriter writer, SchNote note, ref int index)
-    {
-        var parameters = new Dictionary<string, string> { ["RECORD"] = "209" };
-        if (note.IsNotAccessible) parameters["IsNotAccesible"] = "T";
-        if (note.IndexInSheet != 0) parameters["IndexInSheet"] = note.IndexInSheet.ToString(CultureInfo.InvariantCulture);
-        if (note.OwnerPartId != 0) parameters["OwnerPartId"] = note.OwnerPartId.ToString(CultureInfo.InvariantCulture);
-        SchLibWriter.AddCoordParam(parameters, "Location.X", note.Corner1.X);
-        SchLibWriter.AddCoordParam(parameters, "Location.Y", note.Corner1.Y);
-        SchLibWriter.AddCoordParam(parameters, "Corner.X", note.Corner2.X);
-        SchLibWriter.AddCoordParam(parameters, "Corner.Y", note.Corner2.Y);
-        if (note.Color != 0) parameters["Color"] = note.Color.ToString(CultureInfo.InvariantCulture);
-        if (note.AreaColor != 0) parameters["AreaColor"] = note.AreaColor.ToString(CultureInfo.InvariantCulture);
-        if (note.TextColor != 0) parameters["TextColor"] = note.TextColor.ToString(CultureInfo.InvariantCulture);
-        parameters["Text"] = note.Text;
-        parameters["FontID"] = note.FontId.ToString(CultureInfo.InvariantCulture);
-        if (note.Alignment != 0) parameters["Alignment"] = note.Alignment.ToString(CultureInfo.InvariantCulture);
-        if (note.WordWrap) parameters["WordWrap"] = "T";
-        if (note.ClipToRect) parameters["ClipToRect"] = "T";
-        if (!string.IsNullOrEmpty(note.Author)) parameters["Author"] = note.Author;
-        if (!string.IsNullOrEmpty(note.UniqueId)) parameters["UniqueID"] = note.UniqueId;
-
-        writer.WriteCStringParameterBlock(parameters);
-        index++;
-    }
-
-    private static void WriteHyperlinkRecord(BinaryFormatWriter writer, SchHyperlink hyperlink, ref int index)
-    {
-        var parameters = new Dictionary<string, string> { ["RECORD"] = "226" };
-        if (hyperlink.IsNotAccessible) parameters["IsNotAccesible"] = "T";
-        if (hyperlink.IndexInSheet != 0) parameters["IndexInSheet"] = hyperlink.IndexInSheet.ToString(CultureInfo.InvariantCulture);
-        if (hyperlink.OwnerPartId != 0) parameters["OwnerPartId"] = hyperlink.OwnerPartId.ToString(CultureInfo.InvariantCulture);
-        SchLibWriter.AddCoordParam(parameters, "Location.X", hyperlink.Location.X);
-        SchLibWriter.AddCoordParam(parameters, "Location.Y", hyperlink.Location.Y);
-        if (hyperlink.Color != 0) parameters["Color"] = hyperlink.Color.ToString(CultureInfo.InvariantCulture);
-        parameters["Text"] = hyperlink.Text;
-        if (!string.IsNullOrEmpty(hyperlink.Url)) parameters["URL"] = hyperlink.Url;
-        parameters["FontID"] = hyperlink.FontId.ToString(CultureInfo.InvariantCulture);
-        if (hyperlink.Orientation != 0) parameters["Orientation"] = hyperlink.Orientation.ToString(CultureInfo.InvariantCulture);
-        if (hyperlink.Justification != 0) parameters["Justification"] = hyperlink.Justification.ToString(CultureInfo.InvariantCulture);
-        if (hyperlink.AreaColor != 0) parameters["AreaColor"] = hyperlink.AreaColor.ToString(CultureInfo.InvariantCulture);
-        if (!string.IsNullOrEmpty(hyperlink.UniqueId)) parameters["UniqueID"] = hyperlink.UniqueId;
-
-        writer.WriteCStringParameterBlock(parameters);
-        index++;
-    }
-
-    private static string BuildOrderedParamString(List<KeyValuePair<string, string>> ordered)
-    {
-        var sb = new System.Text.StringBuilder();
-        foreach (var kvp in ordered)
-            sb.Append('|').Append(kvp.Key).Append('=').Append(kvp.Value);
-        return sb.ToString();
-    }
-
-    private static void WriteFileHeader(CompoundFileAccessor cf, SchDocument document, CancellationToken cancellationToken = default)
-    {
-        var headerStream = cf.RootStorage.AddStream("FileHeader");
-        using var ms = new MemoryStream();
-        using var writer = new BinaryFormatWriter(ms, leaveOpen: true);
-
-        // Byte-faithful path: when the document was read from a file and is unedited, walk the captured
-        // record order (each entry linked to its model object) and re-emit each record's parameters
-        // verbatim — preserving order, duplicate keys and unmodeled parameters. Files built from scratch,
-        // edited (primitive added/removed), or containing binary-pin records fall through to the typed
-        // serialization below.
-        if (document.ReadOrderedRecords is { Count: > 0 } orderedRecords &&
-            document.HeaderParametersOrdered is { Count: > 0 } headerOrdered &&
-            document.LoadedPrimitiveCount == document.CountModeledPrimitives())
-        {
-            writer.WriteCStringParameterBlockRaw(BuildOrderedParamString(headerOrdered));
-            foreach (var rec in orderedRecords)
-                writer.WriteCStringParameterBlockRaw(BuildOrderedParamString(rec.OrderedParams));
-            writer.Flush();
-            headerStream.SetData(ms.ToArray());
-            return;
-        }
-
-        // Write document header record (C-string format, same as SchLib/PCB)
-        // Use preserved header parameters for round-trip fidelity, or defaults for new files
-        Dictionary<string, string> headerParams;
-        if (document.HeaderParameters != null && document.HeaderParameters.Count > 0)
-        {
-            headerParams = new Dictionary<string, string>(document.HeaderParameters, StringComparer.OrdinalIgnoreCase);
-            // Ensure required keys are present
-            headerParams.TryAdd("HEADER", "Protel for Windows - Schematic Capture Binary File Version 5.0");
-            headerParams.TryAdd("WEIGHT", "0");
-        }
-        else
-        {
-            headerParams = new Dictionary<string, string>
-            {
-                ["HEADER"] = "Protel for Windows - Schematic Capture Binary File Version 5.0",
-                ["WEIGHT"] = "0"
-            };
-        }
-        writer.WriteCStringParameterBlock(headerParams);
-
-        // Track pin data
-        var pinsFrac = new Dictionary<int, (int x, int y, int length)>();
-        var pinsSymbolLineWidth = new Dictionary<int, Dictionary<string, string>>();
-
-        // Write all primitives in flat order: components first, then their children
-        var index = 0;
-        var pinIndex = 0;
-
-        // Write Record 31 (Sheet Settings) if present — occupies a primitive index slot
-        if (document.SheetSettings != null && document.SheetSettings.Count > 0)
-        {
-            writer.WriteCStringParameterBlock(document.SheetSettings);
-            index++;
-        }
-
-        foreach (var component in document.Components.Cast<SchComponent>())
+        var records = new List<List<KeyValuePair<string, string>>>(document.ReadOrderedRecords!.Count);
+        foreach (var record in document.ReadOrderedRecords)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var componentIndex = index;
-            SchLibWriter.WriteComponentRecord(writer, component, ref index, writeLocation: true);
-
-            // Write component's children with OWNERINDEX pointing to the component
-            WritePrimitives(writer, component, componentIndex, ref index, ref pinIndex, pinsFrac, pinsSymbolLineWidth);
+            records.Add(Current(record, document));
         }
-
-        // Write document-level primitives (not owned by any component)
-        WriteDocumentPrimitives(writer, document, ref index, ref pinIndex, pinsFrac, pinsSymbolLineWidth);
-
-        writer.Flush();
-        headerStream.SetData(ms.ToArray());
+        return (WithDocumentId(new List<KeyValuePair<string, string>>(document.HeaderParametersOrdered!), document), records);
     }
 
-    private static void WritePrimitives(BinaryFormatWriter writer, SchComponent component,
-        int ownerIndex, ref int index, ref int pinIndex,
-        Dictionary<int, (int x, int y, int length)> pinsFrac,
-        Dictionary<int, Dictionary<string, string>> pinsSymbolLineWidth)
+    /// <summary>
+    /// A record read from a file as it is now: as it was read, with the edits made to its object since written over it.
+    /// </summary>
+    private static List<KeyValuePair<string, string>> Current(SchOrderedRecord record, SchDocument document) =>
+        record.Snapshot is { } before && SchDocRecords.Snapshot(record.Model, document) is { } after
+            ? SchDocRecords.Merge(record.OrderedParams, before, after)
+            : record.OrderedParams;
+
+    /// <summary>The header with the document's UniqueID, when it has one and it was changed.</summary>
+    private static List<KeyValuePair<string, string>> WithDocumentId(List<KeyValuePair<string, string>> header,
+        SchDocument document)
     {
-        // In SchDoc format, write pins as parameter-based records (not binary)
-        // so that OWNERINDEX is preserved for parent assignment.
-        foreach (var pin in component.Pins)
-        {
-            WritePinAsParameterRecord(writer, (SchPin)pin, ownerIndex, ref index);
-            pinIndex++;
-        }
-
-        foreach (var line in component.Lines)
-            SchLibWriter.WriteLineRecord(writer, (SchLine)line, ref index, ownerIndex);
-
-        foreach (var rect in component.Rectangles)
-            SchLibWriter.WriteRectangleRecord(writer, (SchRectangle)rect, ref index, ownerIndex);
-
-        foreach (var label in component.Labels)
-            SchLibWriter.WriteLabelRecord(writer, (SchLabel)label, ref index, ownerIndex);
-
-        foreach (var arc in component.Arcs)
-            SchLibWriter.WriteArcRecord(writer, (SchArc)arc, ref index, ownerIndex);
-
-        foreach (var polygon in component.Polygons)
-            SchLibWriter.WritePolygonRecord(writer, (SchPolygon)polygon, ref index, ownerIndex);
-
-        foreach (var polyline in component.Polylines)
-            SchLibWriter.WritePolylineRecord(writer, (SchPolyline)polyline, ref index, ownerIndex);
-
-        foreach (var bezier in component.Beziers)
-            SchLibWriter.WriteBezierRecord(writer, (SchBezier)bezier, ref index, ownerIndex);
-
-        foreach (var ellipse in component.Ellipses)
-            SchLibWriter.WriteEllipseRecord(writer, (SchEllipse)ellipse, ref index, ownerIndex);
-
-        foreach (var roundedRect in component.RoundedRectangles)
-            SchLibWriter.WriteRoundedRectangleRecord(writer, (SchRoundedRectangle)roundedRect, ref index, ownerIndex);
-
-        foreach (var pie in component.Pies)
-            SchLibWriter.WritePieRecord(writer, (SchPie)pie, ref index, ownerIndex);
-
-        foreach (var ellipticalArc in component.EllipticalArcs)
-            SchLibWriter.WriteEllipticalArcRecord(writer, (SchEllipticalArc)ellipticalArc, ref index, ownerIndex);
-
-        foreach (var param in component.Parameters)
-            SchLibWriter.WriteParameterRecord(writer, (SchParameter)param, ref index, ownerIndex);
-
-        foreach (var netLabel in component.NetLabels)
-            SchLibWriter.WriteNetLabelRecord(writer, (SchNetLabel)netLabel, ref index, ownerIndex);
-
-        foreach (var junction in component.Junctions)
-            SchLibWriter.WriteJunctionRecord(writer, (SchJunction)junction, ref index, ownerIndex);
-
-        foreach (var textFrame in component.TextFrames)
-            SchLibWriter.WriteTextFrameRecord(writer, (SchTextFrame)textFrame, ref index, ownerIndex);
-
-        foreach (var image in component.Images)
-            SchLibWriter.WriteImageRecord(writer, (SchImage)image, ref index, ownerIndex);
-
-        foreach (var symbol in component.Symbols)
-            SchLibWriter.WriteSymbolRecord(writer, (SchSymbol)symbol, ref index, ownerIndex);
-
-        foreach (var powerObj in component.PowerObjects)
-            SchLibWriter.WritePowerObjectRecord(writer, (SchPowerObject)powerObj, ref index, ownerIndex);
-
-        // Write implementation records (records 44-48) with proper OWNERINDEX chain
-        SchLibWriter.WriteImplementationRecords(writer, component, ref index, ownerIndex);
+        if (string.IsNullOrEmpty(document.UniqueId))
+            return header;
+        var at = header.FindIndex(p => string.Equals(p.Key, "UniqueID", StringComparison.OrdinalIgnoreCase));
+        if (at >= 0)
+            header[at] = new(header[at].Key, document.UniqueId);
+        else
+            header.Add(new("UniqueID", document.UniqueId));
+        return header;
     }
 
-    private static void WriteDocumentPrimitives(BinaryFormatWriter writer, SchDocument document,
-        ref int index, ref int pinIndex,
-        Dictionary<int, (int x, int y, int length)> pinsFrac,
-        Dictionary<int, Dictionary<string, string>> pinsSymbolLineWidth)
+    /// <summary>Every object the document holds, at any depth.</summary>
+    private static HashSet<object> LiveObjects(SchDocument document)
     {
-        foreach (var wire in document.Wires)
+        var live = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        foreach (var o in TopLevelObjects(document))
         {
-            WriteWireRecord(writer, (SchWire)wire, -1, ref index);
+            live.Add(o);
+            switch (o)
+            {
+                case SchComponent component:
+                    foreach (var child in component.OrderedChildren)
+                    {
+                        live.Add(child);
+                        if (child is SchPin pin)
+                            live.UnionWith(pin.OwnedParameters);
+                    }
+                    foreach (var implementation in component.Implementations.OfType<SchImplementation>())
+                    {
+                        live.Add(implementation);
+                        live.UnionWith(implementation.MapDefiners);
+                        live.UnionWith(implementation.OwnedParameters);
+                    }
+                    break;
+                case SchSheetSymbol sheetSymbol:
+                    live.UnionWith(sheetSymbol.Entries);
+                    if (sheetSymbol.NameLabel is { } name) live.Add(name);
+                    if (sheetSymbol.FileNameLabel is { } fileName) live.Add(fileName);
+                    break;
+                case SchParameterSet parameterSet:
+                    live.UnionWith(parameterSet.Parameters);
+                    break;
+                case SchBlanket blanket:
+                    live.UnionWith(blanket.Parameters);
+                    break;
+                case SchTemplate template:
+                    live.UnionWith(template.OwnedPrimitives);
+                    break;
+            }
         }
+        return live;
+    }
 
-        foreach (var label in document.Labels)
-            SchLibWriter.WriteLabelRecord(writer, (SchLabel)label, ref index);
-
-        foreach (var param in document.Parameters)
-            SchLibWriter.WriteParameterRecord(writer, (SchParameter)param, ref index);
-
-        foreach (var line in document.Lines)
-            SchLibWriter.WriteLineRecord(writer, (SchLine)line, ref index);
-
-        foreach (var rect in document.Rectangles)
-            SchLibWriter.WriteRectangleRecord(writer, (SchRectangle)rect, ref index);
-
-        foreach (var netLabel in document.NetLabels)
-            SchLibWriter.WriteNetLabelRecord(writer, (SchNetLabel)netLabel, ref index);
-
-        foreach (var junction in document.Junctions)
-            SchLibWriter.WriteJunctionRecord(writer, (SchJunction)junction, ref index);
-
-        foreach (var powerObj in document.PowerObjects)
-            SchLibWriter.WritePowerObjectRecord(writer, (SchPowerObject)powerObj, ref index);
-
-        foreach (var polygon in document.Polygons)
-            SchLibWriter.WritePolygonRecord(writer, (SchPolygon)polygon, ref index);
-
-        foreach (var polyline in document.Polylines)
-            SchLibWriter.WritePolylineRecord(writer, (SchPolyline)polyline, ref index);
-
-        foreach (var arc in document.Arcs)
-            SchLibWriter.WriteArcRecord(writer, (SchArc)arc, ref index);
-
-        foreach (var bezier in document.Beziers)
-            SchLibWriter.WriteBezierRecord(writer, (SchBezier)bezier, ref index);
-
-        foreach (var ellipse in document.Ellipses)
-            SchLibWriter.WriteEllipseRecord(writer, (SchEllipse)ellipse, ref index);
-
-        foreach (var roundedRect in document.RoundedRectangles)
-            SchLibWriter.WriteRoundedRectangleRecord(writer, (SchRoundedRectangle)roundedRect, ref index);
-
-        foreach (var pie in document.Pies)
-            SchLibWriter.WritePieRecord(writer, (SchPie)pie, ref index);
-
-        foreach (var ellipticalArc in document.EllipticalArcs)
-            SchLibWriter.WriteEllipticalArcRecord(writer, (SchEllipticalArc)ellipticalArc, ref index);
-
-        foreach (var textFrame in document.TextFrames)
-            SchLibWriter.WriteTextFrameRecord(writer, (SchTextFrame)textFrame, ref index);
-
-        foreach (var image in document.Images)
-            SchLibWriter.WriteImageRecord(writer, (SchImage)image, ref index);
-
-        foreach (var symbol in document.Symbols)
-            SchLibWriter.WriteSymbolRecord(writer, (SchSymbol)symbol, ref index);
-
-        foreach (var noErc in document.NoErcs)
-            SchLibWriter.WriteNoErcRecord(writer, noErc, ref index);
-
-        foreach (var bus in document.Buses)
-            SchLibWriter.WriteBusRecord(writer, bus, ref index);
-
-        foreach (var busEntry in document.BusEntries)
-            SchLibWriter.WriteBusEntryRecord(writer, busEntry, ref index);
-
-        foreach (var port in document.Ports)
-            SchLibWriter.WritePortRecord(writer, port, ref index);
-
-        foreach (var sheetSymbol in document.SheetSymbols)
-        {
-            var sheetSymbolIndex = index;
-            SchLibWriter.WriteSheetSymbolRecord(writer, sheetSymbol, ref index);
-            foreach (var entry in sheetSymbol.Entries)
-                SchLibWriter.WriteSheetEntryRecord(writer, entry, ref index, sheetSymbolIndex);
-        }
-
-        foreach (var sheetEntry in document.SheetEntries)
-            SchLibWriter.WriteSheetEntryRecord(writer, sheetEntry, ref index);
-
-        foreach (var parameterSet in document.ParameterSets)
-        {
-            var paramSetIndex = index;
-            SchLibWriter.WriteParameterSetRecord(writer, parameterSet, ref index);
-            foreach (var param in parameterSet.Parameters)
-                SchLibWriter.WriteParameterRecord(writer, param, ref index, paramSetIndex);
-        }
-
-        foreach (var blanket in document.Blankets)
-        {
-            var blanketIndex = index;
-            SchLibWriter.WriteBlanketRecord(writer, blanket, ref index);
-            foreach (var param in blanket.Parameters)
-                SchLibWriter.WriteParameterRecord(writer, param, ref index, blanketIndex);
-        }
-
-        foreach (var template in document.Templates)
-        {
-            var templateIndex = index;
-            WriteTemplateRecord(writer, template, ref index);
-            // Emit the template's border/title-block graphics as child records owning back to it, so a
-            // re-read re-attaches them to the template (matching the reader) instead of the document.
-            foreach (var owned in template.OwnedPrimitives)
-                WriteOwnedPrimitive(writer, owned, templateIndex, ref index);
-        }
-
-        foreach (var note in document.Notes)
-            WriteNoteRecord(writer, note, ref index);
-
-        foreach (var hyperlink in document.Hyperlinks)
-            WriteHyperlinkRecord(writer, hyperlink, ref index);
-
-        foreach (var compileMask in document.CompileMasks)
-            WriteCompileMaskRecord(writer, compileMask, ref index);
-
-        // Harnesses read from the "Additional" stream are preserved verbatim there — don't also emit
-        // them here, or a round-trip duplicates every harness object.
+    /// <summary>
+    /// The objects placed on the sheet itself, in the order a document built in code writes them: sheet templates,
+    /// document parameters, components, then every other kind of object, each kind in the order it was added.
+    /// </summary>
+    private static IEnumerable<object> TopLevelObjects(SchDocument document)
+    {
+        IEnumerable<object> all = document.Templates;
+        all = all.Concat(document.Parameters).Concat(document.Components);
+        all = all.Concat(document.Wires).Concat(document.Buses).Concat(document.BusEntries).Concat(document.NetLabels)
+            .Concat(document.PowerObjects).Concat(document.Ports).Concat(document.NoErcs).Concat(document.SheetSymbols)
+            .Concat(document.SheetEntries).Concat(document.Labels).Concat(document.Lines).Concat(document.Rectangles)
+            .Concat(document.Polygons).Concat(document.Polylines).Concat(document.Arcs).Concat(document.Beziers)
+            .Concat(document.Ellipses).Concat(document.RoundedRectangles).Concat(document.Pies)
+            .Concat(document.EllipticalArcs).Concat(document.TextFrames).Concat(document.Images).Concat(document.Symbols)
+            .Concat(document.Notes).Concat(document.Hyperlinks).Concat(document.CompileMasks)
+            .Concat(document.ParameterSets).Concat(document.Blankets);
+        // Harnesses read from the "Additional" stream are kept there, as read.
         if (!document.HarnessesInAdditionalStream)
         {
-            foreach (var harnessConnector in document.HarnessConnectors)
-                WriteHarnessConnectorRecord(writer, harnessConnector, ref index);
-
-            foreach (var harnessEntry in document.HarnessEntries)
-                WriteHarnessEntryRecord(writer, harnessEntry, ref index);
-
-            foreach (var harnessType in document.HarnessTypes)
-                WriteHarnessTypeRecord(writer, harnessType, ref index);
-
-            foreach (var signalHarness in document.SignalHarnesses)
-                WriteSignalHarnessRecord(writer, signalHarness, ref index);
+            all = all.Concat(document.HarnessConnectors).Concat(document.HarnessEntries).Concat(document.HarnessTypes)
+                .Concat(document.SignalHarnesses);
         }
-
-        // Write opaque (unmodeled) records for round-trip fidelity
-        foreach (var record in document.OpaqueRecords)
-        {
-            writer.WriteCStringParameterBlock(record);
-            index++;
-        }
+        // Junctions last: Altium Designer writes the junctions it places itself after every other object.
+        return all.Concat(document.Junctions);
     }
 
-    private static void WritePinAsParameterRecord(BinaryFormatWriter writer, SchPin pin, int ownerIndex, ref int index)
+    /// <summary>
+    /// Builds the records of a document built in code, or of a document read from a file that objects were added to
+    /// or taken from. A document built in code gets the records Altium Designer writes for a new sheet: the sheet's
+    /// settings, the sheet's standard parameters, then its objects, each component followed by its children (each
+    /// placed pin by the parameter that holds its UniqueID), its designator and comment, and its implementation
+    /// list. A document read from a file keeps its records in the order they were read, each as read unless its object
+    /// was edited; the objects added to it follow.
+    /// </summary>
+    private sealed class RecordBuilder
     {
-        var parameters = new Dictionary<string, string>
+        private readonly SchDocument _document;
+        private readonly CancellationToken _cancellationToken;
+        private readonly List<List<KeyValuePair<string, string>>> _records = new();
+
+        // The records each object was read with, and where each record read from the file is written now.
+        private readonly Dictionary<object, SchOrderedRecord> _read = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<int, int> _writtenAt = new();
+
+        // Records read from the file with an owner that is not one of their object's containers (a port's parameters,
+        // a harness connector's entries): their OwnerIndex is pointed at where the owner is written now.
+        private readonly List<int> _ownedByIndex = new();
+
+        // The next IndexInSheet given to an object placed on the sheet.
+        private int _nextIndexInSheet;
+
+        public RecordBuilder(SchDocument document, CancellationToken cancellationToken)
         {
-            ["RECORD"] = "2",
-            ["OWNERINDEX"] = ownerIndex.ToString(CultureInfo.InvariantCulture),
-            // Part 0 holds pins shared by every part; a pin not yet in a component (-1) goes in part 1.
-            ["OWNERPARTID"] = (pin.OwnerPartId < 0 ? 1 : pin.OwnerPartId).ToString(CultureInfo.InvariantCulture),
-            ["OWNERPARTDISPLAYMODE"] = pin.OwnerPartDisplayMode.ToString(CultureInfo.InvariantCulture),
-            ["NAME"] = pin.Name ?? string.Empty,
-            ["DESIGNATOR"] = pin.Designator ?? string.Empty,
-            ["ELECTRICAL"] = ((int)pin.ElectricalType).ToString(CultureInfo.InvariantCulture),
-            ["PINCONGLOMERATE"] = SchLibWriter.GetPinConglomerate(pin).ToString(CultureInfo.InvariantCulture),
-            ["COLOR"] = pin.Color.ToString(CultureInfo.InvariantCulture)
-        };
-        SchLibWriter.AddCoordParam(parameters, "PINLENGTH", pin.Length);
-        SchLibWriter.AddCoordParam(parameters, "LOCATION.X", pin.Location.X);
-        SchLibWriter.AddCoordParam(parameters, "LOCATION.Y", pin.Location.Y);
-
-        if (!string.IsNullOrEmpty(pin.Description))
-            parameters["DESCRIPTION"] = pin.Description;
-
-        // Symbol properties
-        AddNonZero(parameters, "SYMBOL_INNEREDGE", pin.SymbolInnerEdge);
-        AddNonZero(parameters, "SYMBOL_OUTEREDGE", pin.SymbolOuterEdge);
-        AddNonZero(parameters, "SYMBOL_INSIDE", pin.SymbolInside);
-        AddNonZero(parameters, "SYMBOL_OUTSIDE", pin.SymbolOutside);
-        AddNonZero(parameters, "SYMBOL_LINEWIDTH", pin.SymbolLineWidth);
-
-        // Formal type
-        AddNonZero(parameters, "FORMALTYPE", pin.FormalType);
-
-        // Swap ids. The swap part field, "part|&|partpin", is written as Altium writes a '|' in a value: '¦' in its
-        // UTF-8 form and U+008E in its ANSI form.
-        if (!string.IsNullOrEmpty(pin.SwapIdPin))
-            parameters["SwapIdPin"] = pin.SwapIdPin;
-        var swapPart = SchPinSideStreams.SwapIdPartAndPartPin(pin);
-        if (swapPart.Length > 0)
-        {
-            parameters["%UTF8%SwapIDPart"] = AltiumEncoding.EncodeUtf8ParameterValue(swapPart.Replace('|', '¦'));
-            parameters["||SwapIDPart"] = swapPart.Replace('|', '');
+            _document = document;
+            _cancellationToken = cancellationToken;
+            foreach (var record in document.ReadOrderedRecords ?? [])
+            {
+                if (record.Model is not SchRawRecord)
+                    _read.TryAdd(record.Model, record);
+                if (IndexInSheetOnSheet(record) is { } indexInSheet)
+                    _nextIndexInSheet = Math.Max(_nextIndexInSheet, indexInSheet + 1);
+            }
         }
-        if (!string.IsNullOrEmpty(pin.SwapIdPair))
-            parameters["SwapIdPair"] = pin.SwapIdPair;
 
-        // Custom name and designator text settings, as Altium keeps them on a placed pin.
-        AddTextSettings("PinName_PositionConglomerate", "Name", pin.NamePositionMode, pin.NameCustomPositionRotationAnchor,
-            pin.NameCustomPositionRotationRelative, pin.NameCustomPositionMargin, pin.NameCustomPositionVerticalMargin,
-            pin.NameFontMode, pin.NameCustomFontId, pin.NameCustomColor);
-        AddTextSettings("PinDesignator_PositionConglomerate", "Designator", pin.DesignatorPositionMode,
-            pin.DesignatorCustomPositionRotationAnchor, pin.DesignatorCustomPositionRotationRelative,
-            pin.DesignatorCustomPositionMargin, pin.DesignatorCustomPositionVerticalMargin, pin.DesignatorFontMode,
-            pin.DesignatorCustomFontId, pin.DesignatorCustomColor);
+        private bool IsLoaded => _document.ReadOrderedRecords is { Count: > 0 };
 
-        // Propagation delay, in seconds, as .NET's "E" format writes it (1.000000E-009).
-        parameters["PinPropagationDelay"] = pin.PinPropagationDelay.ToString("E", CultureInfo.InvariantCulture);
-
-        void AddTextSettings(string settingsKey, string prefix, int positionMode, int anchor, int rotation, Coord margin,
-            Coord verticalMargin, int fontMode, int fontId, int color)
+        public (List<KeyValuePair<string, string>> Header, List<List<KeyValuePair<string, string>>> Records) Build()
         {
-            if (positionMode != SchPinSideStreams.Custom && fontMode != SchPinSideStreams.Custom)
+            WriteSheetRecord();
+
+            // The objects on the sheet: those read from the file in the order they were read, then those added.
+            var units = new List<(int Order, int Sequence, object Model)>();
+            var sequence = 0;
+            var placed = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            if (!IsLoaded)
+            {
+                foreach (var parameter in StandardParameters())
+                {
+                    units.Add((int.MaxValue, sequence++, parameter));
+                    placed.Add(parameter);
+                }
+            }
+            foreach (var model in TopLevelObjects(_document))
+            {
+                if (placed.Contains(model))
+                    continue;
+                var order = _read.TryGetValue(model, out var read) ? read.RecordIndex : int.MaxValue;
+                units.Add((order, sequence++, model));
+            }
+            foreach (var opaque in _document.OpaqueRecords)
+            {
+                var read = _document.ReadOrderedRecords?.Find(r =>
+                    r.Model is SchRawRecord raw && ReferenceEquals(raw.Parameters, opaque));
+                units.Add((read?.RecordIndex ?? int.MaxValue, sequence++, read ?? (object)opaque));
+            }
+            if (!IsLoaded)
+            {
+                // A new sheet's templates come before its standard parameters.
+                units.Sort((a, b) => Rank(a.Model).CompareTo(Rank(b.Model)) is var r && r != 0 ? r : a.Sequence.CompareTo(b.Sequence));
+            }
+            else
+            {
+                units.Sort((a, b) => a.Order != b.Order ? a.Order.CompareTo(b.Order) : a.Sequence.CompareTo(b.Sequence));
+            }
+
+            foreach (var (_, _, model) in units)
+            {
+                _cancellationToken.ThrowIfCancellationRequested();
+                WriteUnit(model);
+            }
+
+            // Point the owner of each record kept with its own owner at where that owner is written now.
+            foreach (var at in _ownedByIndex)
+            {
+                var record = _records[at];
+                var ownerAt = record.FindIndex(p => IsKey(p.Key, "OwnerIndex"));
+                if (ownerAt < 0)
+                    continue;
+                if (int.TryParse(record[ownerAt].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var old)
+                    && _writtenAt.TryGetValue(old, out var now))
+                    record[ownerAt] = new(record[ownerAt].Key, now.ToString(CultureInfo.InvariantCulture));
+                else
+                    record.RemoveAt(ownerAt); // its owner is gone: the object stays, on the sheet
+            }
+
+            return (Header(), _records);
+
+            int Rank(object model) => model switch
+            {
+                SchTemplate => 0,
+                SchParameter => 1,
+                _ => 2,
+            };
+        }
+
+        private List<KeyValuePair<string, string>> Header()
+        {
+            var weight = _records.Count.ToString(CultureInfo.InvariantCulture);
+            List<KeyValuePair<string, string>> header;
+            if (_document.HeaderParametersOrdered is { Count: > 0 } read)
+            {
+                header = new List<KeyValuePair<string, string>>(read);
+            }
+            else
+            {
+                header = new List<KeyValuePair<string, string>> { new("HEADER", SchDocRecords.FileHeader) };
+                foreach (var (key, value) in _document.HeaderParameters ?? [])
+                {
+                    if (!IsKey(key, "HEADER"))
+                        header.Add(new(key, value));
+                }
+                if (!header.Exists(p => IsKey(p.Key, "MinorVersion")))
+                    header.Add(new("MinorVersion", "13"));
+            }
+
+            var weightAt = header.FindIndex(p => IsKey(p.Key, "Weight"));
+            if (weightAt >= 0)
+                header[weightAt] = new(header[weightAt].Key, weight);
+            else
+                header.Insert(Math.Min(1, header.Count), new("Weight", weight));
+            return WithDocumentId(header, _document);
+        }
+
+        /// <summary>
+        /// The sheet's settings (RECORD=31), always the first record: as read, the settings given to the document, or
+        /// those Altium Designer gives a new sheet.
+        /// </summary>
+        private void WriteSheetRecord()
+        {
+            var read = _document.ReadOrderedRecords?.Find(r => r.Model is SchRawRecord raw && SchDocRecords.IsSheetRecord(raw));
+            if (read != null)
+            {
+                Add(Current(read, _document), read);
                 return;
-            parameters[settingsKey] = SchPinSideStreams.TextSettings(positionMode, anchor, rotation, fontMode)
-                .ToString(CultureInfo.InvariantCulture);
-            if (positionMode == SchPinSideStreams.Custom)
-            {
-                SchLibWriter.AddCoordParam(parameters, prefix + "_CustomPosition_Margin", margin);
-                SchLibWriter.AddCoordParam(parameters, prefix + "_CustomPosition_VerticalMargin", verticalMargin);
             }
-            if (fontMode == SchPinSideStreams.Custom)
+
+            if (_document.SheetSettings is { Count: > 0 } settings)
             {
-                AddNonZero(parameters, prefix + "_CustomFontID", fontId);
-                AddNonZero(parameters, prefix + "_CustomColor", color);
+                var record = new List<KeyValuePair<string, string>> { new("RECORD", "31") };
+                foreach (var (key, value) in settings)
+                {
+                    if (!IsKey(key, "RECORD"))
+                        record.Add(new(key, value));
+                }
+                Add(record, null);
+                return;
+            }
+
+            Add(SchDocRecords.NewSheet(), null);
+        }
+
+        /// <summary>
+        /// The parameters Altium Designer gives every new sheet (CurrentTime, Title, SheetNumber...), in its order,
+        /// hidden and with no value; a parameter the document has of the same name takes its place.
+        /// </summary>
+        private IEnumerable<SchParameter> StandardParameters()
+        {
+            var ids = _document.StandardParameterUniqueIds ??= SchDocRecords.StandardParameterNames
+                .Select(_ => AltiumUniqueId.New()).ToArray();
+            for (var i = 0; i < SchDocRecords.StandardParameterNames.Length; i++)
+            {
+                var name = SchDocRecords.StandardParameterNames[i];
+                if (_document.Parameters.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+                    is SchParameter own)
+                {
+                    yield return own;
+                    continue;
+                }
+                yield return new SchParameter
+                {
+                    Name = name,
+                    Value = "*",
+                    IsVisible = false,
+                    IsReadOnly = true,
+                    UniqueId = ids[i],
+                };
             }
         }
 
-        // Other pin properties
-        AddNonZero(parameters, "WIDTH", pin.Width);
-        AddNonZero(parameters, "AREACOLOR", pin.AreaColor);
-        if (!string.IsNullOrEmpty(pin.DefaultValue))
-            parameters["DEFAULTVALUE"] = pin.DefaultValue;
-        AddBool(parameters, "ISHIDDEN", pin.IsHidden);
-        if (!string.IsNullOrEmpty(pin.HiddenNetName))
-            parameters["HIDDENNETNAME"] = pin.HiddenNetName;
-        SchLibWriter.AddCoordParam(parameters, "PINPACKAGELENGTH", pin.PinPackageLength);
-
-        // Common properties
-        if (pin.IsNotAccessible) parameters["ISNOTACCESIBLE"] = "T";
-        AddNonZero(parameters, "INDEXINSHEET", pin.IndexInSheet);
-        AddBool(parameters, "GRAPHICALLYLOCKED", pin.GraphicallyLocked);
-        AddBool(parameters, "DISABLED", pin.Disabled);
-        AddBool(parameters, "DIMMED", pin.Dimmed);
-        if (!string.IsNullOrEmpty(pin.UniqueId))
-            parameters["UNIQUEID"] = pin.UniqueId;
-
-        // The pin's functions follow, as Altium Designer writes them on a placed pin; a function that is not plain
-        // ANSI is also given as UTF-8 under a %UTF8% key, ahead of its ANSI fallback.
-        if (pin.Functions is { Count: > 0 } functions)
+        private void WriteUnit(object model)
         {
-            parameters["PinDefinedFunctionsCount"] = functions.Count.ToString(CultureInfo.InvariantCulture);
-            for (var i = 0; i < functions.Count; i++)
+            switch (model)
             {
-                var key = "PinDefinedFunction" + (i + 1).ToString(CultureInfo.InvariantCulture);
-                SchLibWriter.AddText(parameters, key, functions[i] ?? string.Empty);
+                case SchComponent component:
+                    WriteComponent(component);
+                    break;
+                case SchSheetSymbol sheetSymbol:
+                {
+                    var owner = Write(sheetSymbol, null, SheetIndex(sheetSymbol));
+                    foreach (var entry in sheetSymbol.Entries)
+                        Write(entry, owner, null);
+                    if (sheetSymbol.NameLabel is { } name)
+                        Write(name, owner, -1, recordType: "32");
+                    if (sheetSymbol.FileNameLabel is { } fileName)
+                        Write(fileName, owner, -1, recordType: "33");
+                    break;
+                }
+                case SchParameterSet parameterSet:
+                {
+                    var owner = Write(parameterSet, null, SheetIndex(parameterSet));
+                    foreach (var parameter in parameterSet.Parameters)
+                        Write(parameter, owner, null);
+                    break;
+                }
+                case SchBlanket blanket:
+                {
+                    var owner = Write(blanket, null, SheetIndex(blanket));
+                    foreach (var parameter in blanket.Parameters)
+                        Write(parameter, owner, null);
+                    break;
+                }
+                case SchTemplate template:
+                {
+                    var owner = Write(template, null, SheetIndex(template));
+                    var position = 0;
+                    foreach (var owned in template.OwnedPrimitives)
+                        Write(owned, owner, _read.ContainsKey(owned) ? null : position++);
+                    break;
+                }
+                case SchOrderedRecord opaque:
+                    Add(new List<KeyValuePair<string, string>>(opaque.OrderedParams), opaque);
+                    break;
+                case Dictionary<string, string> opaque:
+                    Add(SchDocRecords.Primitive(new SchOpaqueRecord(opaque), null, null)!, null);
+                    break;
+                default:
+                    Write(model, null, SheetIndex(model));
+                    break;
             }
         }
 
-        writer.WriteCStringParameterBlock(parameters);
-        index++;
-    }
-
-    private static void WriteWireRecord(BinaryFormatWriter writer, SchWire wire, int ownerIndex, ref int index)
-    {
-        var parameters = new Dictionary<string, string>
+        /// <summary>
+        /// The IndexInSheet of an object placed on the sheet: the one it was read with (null), or the next free one.
+        /// A junction Altium Designer places itself (one not locked) has none (-1).
+        /// </summary>
+        private int? SheetIndex(object model)
         {
-            ["RECORD"] = "27",
-            ["COLOR"] = wire.Color.ToString(CultureInfo.InvariantCulture),
-            ["LOCATIONCOUNT"] = wire.Vertices.Count.ToString(CultureInfo.InvariantCulture)
+            if (_read.ContainsKey(model))
+                return null;
+            if (model is SchJunction { Locked: false })
+                return -1;
+            return _nextIndexInSheet++;
+        }
+
+        private void WriteComponent(SchComponent component)
+        {
+            var owner = Write(component, null, SheetIndex(component));
+            foreach (var (child, indexInSheet) in OrderChildren(component))
+            {
+                // A pin placed in code is given a UniqueID, as Altium Designer gives each placed pin one.
+                if (child is SchPin { UniqueId: null or "" } newPin && !component.IsLoadedChild(newPin))
+                    newPin.UniqueId = AltiumUniqueId.New();
+
+                var at = Write(child, owner, indexInSheet);
+                if (child is not SchPin pin)
+                    continue;
+                foreach (var parameter in pin.OwnedParameters)
+                    Write(parameter, at, null);
+                if (pin.OwnedParameters.Count == 0 && !component.IsLoadedChild(pin))
+                    Write(PinUniqueIdParameter(pin), at, null);
+            }
+
+            Add(new List<KeyValuePair<string, string>> { new("RECORD", "44"), new("OwnerIndex", Text(owner)) }, null);
+            var list = _records.Count - 1;
+            foreach (var implementation in component.Implementations.OfType<SchImplementation>())
+            {
+                var implementationAt = Write(implementation, list, null);
+                Add(new List<KeyValuePair<string, string>> { new("RECORD", "46"), new("OwnerIndex", Text(implementationAt)) }, null);
+                var definers = _records.Count - 1;
+                foreach (var definer in implementation.MapDefiners.OfType<SchMapDefiner>())
+                    Write(definer, definers, null);
+                Add(new List<KeyValuePair<string, string>> { new("RECORD", "48"), new("OwnerIndex", Text(implementationAt)) }, null);
+                var parameters = _records.Count - 1;
+                foreach (var parameter in implementation.OwnedParameters)
+                    Write(parameter, parameters, null);
+            }
+        }
+
+        /// <summary>
+        /// The parameter Altium Designer gives each pin of a placed component, holding the pin's UniqueID: hidden, at
+        /// the pin's location.
+        /// </summary>
+        private static SchParameter PinUniqueIdParameter(SchPin pin) => new()
+        {
+            Name = "PinUniqueId",
+            Value = pin.UniqueId,
+            Location = pin.Location,
+            IsVisible = false,
+            UniqueId = pin.PinUniqueIdParameterId,
         };
 
-        if (ownerIndex >= 0) parameters["OWNERINDEX"] = ownerIndex.ToString(CultureInfo.InvariantCulture);
-
-        for (var i = 0; i < wire.Vertices.Count; i++)
+        /// <summary>
+        /// A component's children in the order they are written, each with the IndexInSheet to write for it (null keeps
+        /// the one it was read with): as the library writer orders a component's children, numbered within the
+        /// component, a component built in code getting its Designator and Comment parameters last (IndexInSheet -1)
+        /// at the places Altium Designer puts them: 50 mil left of the component and 50 mil above it and 150 mil below.
+        /// </summary>
+        private static IEnumerable<(object Child, int? IndexInSheet)> OrderChildren(SchComponent component)
         {
-            SchLibWriter.AddSchVertex(parameters, i + 1, wire.Vertices[i].X, wire.Vertices[i].Y, omitZero: false);
+            var children = component.OrderedChildren;
+            if (component.IsLoaded && children.TrueForAll(component.IsLoadedChild))
+            {
+                foreach (var child in children)
+                    yield return (child, null);
+                yield break;
+            }
+
+            var trailing = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            if (component.IsLoaded)
+            {
+                var loaded = children.Where(component.IsLoadedChild).ToList();
+                for (var i = loaded.Count - 1; i >= 0 && loaded[i] is SchParameter { IndexInSheet: -1 }; i--)
+                    trailing.Add(loaded[i]);
+            }
+            foreach (var child in children)
+            {
+                if (!component.IsLoadedChild(child) && IsStandardParameter(child))
+                    trailing.Add(child);
+            }
+
+            var position = 0;
+            foreach (var child in children)
+            {
+                if (trailing.Contains(child))
+                    continue;
+                yield return (child, component.IsLoadedChild(child) ? null : position);
+                position++;
+            }
+
+            if (component.IsLoaded)
+            {
+                foreach (var child in children)
+                {
+                    if (trailing.Contains(child))
+                        yield return (child, component.IsLoadedChild(child) ? null : -1);
+                }
+                yield break;
+            }
+
+            var added = children.Where(trailing.Contains).Cast<SchParameter>().ToList();
+            var designator = added.Find(p => string.Equals(p.Name, "Designator", StringComparison.OrdinalIgnoreCase));
+            var comment = added.Find(p => string.Equals(p.Name, "Comment", StringComparison.OrdinalIgnoreCase));
+            yield return (designator ?? StandardParameter(component, "Designator"), -1);
+            yield return (comment ?? StandardParameter(component, "Comment"), -1);
+            foreach (var other in added)
+            {
+                if (!ReferenceEquals(other, designator) && !ReferenceEquals(other, comment))
+                    yield return (other, -1);
+            }
         }
 
-        AddNonZero(parameters, "LINEWIDTH", wire.LineWidth);
-        AddNonZero(parameters, "LINESTYLE", (int)wire.LineStyle);
-        AddNonZero(parameters, "AREACOLOR", wire.AreaColor);
-        AddBool(parameters, "ISSOLID", wire.IsSolid);
-        AddBool(parameters, "TRANSPARENT", wire.IsTransparent);
-        AddBool(parameters, "AUTOWIRE", wire.AutoWire);
-        AddNonZero(parameters, "UNDERLINECOLOR", wire.UnderlineColor);
+        private static bool IsStandardParameter(object child) =>
+            child is SchParameter p
+            && (string.Equals(p.Name, "Designator", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(p.Name, "Comment", StringComparison.OrdinalIgnoreCase));
 
-        // Common properties
-        if (wire.IsNotAccessible) parameters["ISNOTACCESIBLE"] = "T";
-        AddNonZero(parameters, "INDEXINSHEET", wire.IndexInSheet);
-        AddNonZero(parameters, "OWNERPARTID", wire.OwnerPartId);
-        AddNonZero(parameters, "OWNERPARTDISPLAYMODE", wire.OwnerPartDisplayMode);
-        AddBool(parameters, "GRAPHICALLYLOCKED", wire.GraphicallyLocked);
-        AddBool(parameters, "DISABLED", wire.Disabled);
-        AddBool(parameters, "DIMMED", wire.Dimmed);
-        if (!string.IsNullOrEmpty(wire.UniqueId))
-            parameters["UNIQUEID"] = wire.UniqueId;
+        private static SchParameter StandardParameter(SchComponent component, string name)
+        {
+            var isDesignator = name == "Designator";
+            var text = isDesignator ? component.DesignatorPrefix : component.Comment;
+            if (isDesignator && !string.IsNullOrEmpty(text) && text.All(char.IsLetter))
+                text += "?"; // a bare prefix ("U") is written unannotated ("U?"), as Altium shows it
+            return new SchParameter
+            {
+                Name = name,
+                Value = string.IsNullOrEmpty(text) ? "*" : text,
+                Location = new CoordPoint(component.Location.X + Coord.FromMils(-50),
+                    component.Location.Y + Coord.FromMils(isDesignator ? 50 : -150)),
+                IsVisible = true,
+                IsReadOnly = isDesignator,
+                IndexInSheet = -1,
+                UniqueId = isDesignator ? component.DesignatorUniqueId : component.CommentUniqueId,
+            };
+        }
 
-        writer.WriteCStringParameterBlock(parameters);
-        index++;
+        /// <summary>
+        /// Writes an object's record, owned by the record at <paramref name="ownerIndex"/>, and returns where it was
+        /// written. An object read from a file keeps the record it was read with, with its edits written over it.
+        /// </summary>
+        private int Write(object model, int? ownerIndex, int? indexInSheet, string? recordType = null)
+        {
+            if (_read.TryGetValue(model, out var read))
+            {
+                var record = Current(read, _document);
+                if (ReferenceEquals(record, read.OrderedParams))
+                    record = new List<KeyValuePair<string, string>>(record);
+                var ownerAt = record.FindIndex(p => IsKey(p.Key, "OwnerIndex"));
+                if (ownerIndex is { } owner)
+                {
+                    if (ownerAt >= 0)
+                        record[ownerAt] = new(record[ownerAt].Key, Text(owner));
+                    else
+                        record.Insert(record.Count > 0 && IsKey(record[0].Key, "RECORD") ? 1 : 0, new("OwnerIndex", Text(owner)));
+                }
+                else if (ownerAt >= 0)
+                {
+                    _ownedByIndex.Add(_records.Count);
+                }
+                return Add(record, read);
+            }
+
+            var built = SchDocRecords.Primitive(model, ownerIndex, indexInSheet)
+                ?? throw new InvalidOperationException($"A {model.GetType().Name} cannot be written to a schematic document.");
+            if (recordType != null && built.Count > 0 && IsKey(built[0].Key, "RECORD"))
+                built[0] = new(built[0].Key, recordType);
+            return Add(built, null);
+        }
+
+        private int Add(List<KeyValuePair<string, string>> record, SchOrderedRecord? read)
+        {
+            var at = _records.Count;
+            _records.Add(record);
+            if (read is { RecordIndex: >= 0 })
+                _writtenAt[read.RecordIndex] = at;
+            return at;
+        }
+
+        // The IndexInSheet of a record read from the file that sits on the sheet itself (has no owner).
+        private static int? IndexInSheetOnSheet(SchOrderedRecord record)
+        {
+            int? indexInSheet = 0;
+            foreach (var (key, value) in record.OrderedParams)
+            {
+                if (IsKey(key, "OwnerIndex"))
+                    return null;
+                if (IsKey(key, "IndexInSheet"))
+                    indexInSheet = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : null;
+            }
+            return indexInSheet;
+        }
     }
+
+    private static bool IsKey(string key, string name) =>
+        string.Equals(key.TrimStart('|'), name, StringComparison.OrdinalIgnoreCase);
+
+    private static string Text(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     private static void WriteStorage(CompoundFileAccessor cf, SchDocument document)
     {
@@ -738,13 +682,28 @@ public sealed class SchDocWriter
 
     private static void WriteAdditionalStreams(CompoundFileAccessor cf, SchDocument document)
     {
-        if (document.AdditionalStreams == null || document.AdditionalStreams.Count == 0)
+        var streams = document.AdditionalStreams;
+
+        // Altium Designer gives every document an Additional stream, holding the objects (harnesses) kept apart from
+        // the FileHeader; a document built in code gets the empty one, its header alone.
+        if (streams == null || !streams.ContainsKey("Additional"))
+        {
+            using var ms = new MemoryStream();
+            using (var writer = new BinaryFormatWriter(ms, leaveOpen: true))
+            {
+                writer.WriteCStringParameterBlockRaw("|HEADER=" + SchDocRecords.FileHeader);
+                writer.Flush();
+            }
+            cf.RootStorage.AddStream("Additional").SetData(ms.ToArray());
+        }
+
+        if (streams == null || streams.Count == 0)
             return;
 
         // Group entries by storage name
         var storageGroups = new Dictionary<string, List<(string StreamName, byte[] Data)>>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var kvp in document.AdditionalStreams)
+        foreach (var kvp in streams)
         {
             var slashIndex = kvp.Key.IndexOf('/');
             if (slashIndex > 0)
@@ -775,15 +734,5 @@ public sealed class SchDocWriter
                 stream.SetData(data);
             }
         }
-    }
-
-    private static void AddNonZero(Dictionary<string, string> parameters, string key, int value)
-    {
-        if (value != 0) parameters[key] = value.ToString(CultureInfo.InvariantCulture);
-    }
-
-    private static void AddBool(Dictionary<string, string> parameters, string key, bool value)
-    {
-        if (value) parameters[key] = "T";
     }
 }

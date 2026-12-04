@@ -213,8 +213,9 @@ public sealed class SchDocRoundTripTests
 
         var readBack = RoundTrip(doc);
 
-        Assert.Single(readBack.Parameters);
-        var p = (SchParameter)readBack.Parameters[0];
+        // After the 27 parameters Altium gives every sheet.
+        Assert.Equal(28, readBack.Parameters.Count);
+        var p = (SchParameter)readBack.Parameters[27];
         Assert.Equal("Value", p.Name);
         Assert.Equal("10k", p.Value);
     }

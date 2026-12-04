@@ -119,6 +119,12 @@ public sealed class SchImplementation : ISchImplementation
     /// </summary>
     internal void AddMapDefiner(SchMapDefiner mapDefiner) => _mapDefiners.Add(mapDefiner);
 
+    /// <summary>
+    /// The parameters a schematic document keeps for the implementation (the records owned by its implementation
+    /// parameters list, RECORD=48), as read; written back under the implementation.
+    /// </summary>
+    internal List<SchParameter> OwnedParameters { get; } = new();
+
     // Standard ownership fields (used in SchDoc flat format)
 
     /// <summary>

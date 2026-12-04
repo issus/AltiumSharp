@@ -1271,9 +1271,11 @@ public sealed class FromScratchCreationTests
         ms.Position = 0;
         var readBack = new SchDocReader().Read(ms);
 
-        Assert.Single(readBack.Parameters);
-        Assert.Equal("Author", ((SchParameter)readBack.Parameters[0]).Name);
-        Assert.Equal("Engineer", ((SchParameter)readBack.Parameters[0]).Value);
+        // "Author" is one of the 27 parameters Altium gives every sheet: the document's own takes its place.
+        Assert.Equal(27, readBack.Parameters.Count);
+        var author = (SchParameter)readBack.Parameters[9];
+        Assert.Equal("Author", author.Name);
+        Assert.Equal("Engineer", author.Value);
     }
 
     [Fact]

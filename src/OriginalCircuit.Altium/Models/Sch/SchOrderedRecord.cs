@@ -19,6 +19,20 @@ public sealed class SchOrderedRecord
 
     /// <summary>The record's parameters in original key order (preserves duplicates and unmodeled keys).</summary>
     public required List<KeyValuePair<string, string>> OrderedParams { get; init; }
+
+    /// <summary>
+    /// What the writer made of <see cref="Model"/> just after the document was read. Saving compares it with what
+    /// the writer makes of the model then: when they differ the model was edited, and only the parameters that
+    /// changed are written over <see cref="OrderedParams"/>; when they match the record is written as it was read.
+    /// Null for a record the writer always writes as read.
+    /// </summary>
+    internal List<KeyValuePair<string, string>>? Snapshot { get; set; }
+
+    /// <summary>
+    /// The record's index in the file as read (the index other records' OwnerIndex refers to), or -1 for a record
+    /// with no type.
+    /// </summary>
+    internal int RecordIndex { get; init; } = -1;
 }
 
 /// <summary>

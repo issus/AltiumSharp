@@ -339,6 +339,20 @@ public sealed class SchPin : ISchPin, ISchComponentChild
     /// </summary>
     public string? UniqueId { get; set; }
 
+    /// <summary>
+    /// The parameters a schematic document stores as owned by this placed pin, in record order: Altium Designer
+    /// follows each placed pin with a hidden <c>PinUniqueId</c> parameter holding the pin's UniqueID.
+    /// </summary>
+    internal List<SchParameter> OwnedParameters { get; } = new();
+
+    private string? _pinUniqueIdParameterId;
+
+    /// <summary>
+    /// The UniqueID of the <c>PinUniqueId</c> parameter the writer adds after a pin placed in code, kept so it stays
+    /// the same each time the document is saved.
+    /// </summary>
+    internal string PinUniqueIdParameterId => _pinUniqueIdParameterId ??= AltiumUniqueId.New();
+
     /// <inheritdoc />
     public CoordRect Bounds
     {

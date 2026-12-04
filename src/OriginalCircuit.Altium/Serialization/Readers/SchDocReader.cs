@@ -6,6 +6,7 @@ using OriginalCircuit.Altium.Primitives;
 using OriginalCircuit.Altium.Serialization.Binary;
 using OriginalCircuit.Altium.Serialization.Compound;
 using OriginalCircuit.Altium.Serialization.Dto.Sch;
+using OriginalCircuit.Altium.Serialization.Writers;
 using System.Globalization;
 using System.Text;
 using PinElectricalType = OriginalCircuit.Altium.Models.Sch.PinElectricalType;
@@ -108,6 +109,26 @@ public sealed class SchDocReader
         // document was edited after load and the byte-faithful captured-order fast path is still valid.
         document.LoadedPrimitiveCount = document.CountModeledPrimitives();
 
+        // What the writer makes of each record's object as read, so that saving can tell the objects edited since
+        // (whose changes are written over their records) from those left as they were (written as read).
+        if (document.ReadOrderedRecords is { } records)
+        {
+            foreach (var record in records)
+            {
+                try
+                {
+                    record.Snapshot = SchDocRecords.Snapshot(record.Model, document);
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException
+                                               or FormatException)
+                {
+                    // The record is then always saved as it was read.
+                    _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning,
+                        $"Record {record.RecordIndex} cannot be rewritten; edits to its object will not be saved: {ex.Message}"));
+                }
+            }
+        }
+
         document.Diagnostics = _diagnostics;
         return document;
     }
@@ -185,6 +206,7 @@ public sealed class SchDocReader
         var headerParams = ReadParameterBlock(reader, out var rawHeader);
         document.HeaderParameters = headerParams;
         document.HeaderParametersOrdered = SchLibReader.ParseParametersOrdered(rawHeader);
+        document.UniqueId = headerParams.TryGetValue("UNIQUEID", out var documentId) ? documentId : string.Empty;
 
         // Capture every record in original order, each linked to the typed model object it produces, for
         // a byte-faithful round-trip (preserving unmodeled params + ordering). This is the document-level
@@ -206,6 +228,9 @@ public sealed class SchDocReader
         var implementationLists = new Dictionary<int, SchComponent>();  // record 44 index → owning component
         var implementations = new Dictionary<int, SchImplementation>(); // record 45 index → impl object
         var mapDefinerLists = new Dictionary<int, SchImplementation>(); // record 46 index → owning impl
+        var implementationParameterLists = new Dictionary<int, SchImplementation>(); // record 48 index → owning impl
+        // Placed pins own a parameter each (PinUniqueId) in a document.
+        var pins = new Dictionary<int, SchPin>();
         var primitiveIndex = 0;
 
         while (reader.HasMore)
@@ -219,6 +244,7 @@ public sealed class SchDocReader
             // record, the container markers and unknown types) get a SchRawRecord holder so the captured
             // order list references a real object rather than a detached parameter blob.
             object model;
+            var recordIndex = -1;
 
             if (!parameters.TryGetValue("RECORD", out var recordTypeStr) ||
                 !int.TryParse(recordTypeStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var recordType))
@@ -265,10 +291,18 @@ public sealed class SchDocReader
                             implementations[primitiveIndex] = impl;
                         else if (primitive is SchTemplate tmpl)
                             templates[primitiveIndex] = tmpl;
+                        else if (primitive is SchPin pin)
+                            pins[primitiveIndex] = pin;
 
                         // Container markers (record 44/46/48) are returned as interned strings; hold them
-                        // so the captured order list keys on a distinct object, not a shared literal.
-                        model = primitive is string ? new SchRawRecord(parameters) : primitive;
+                        // so the captured order list keys on a distinct object, not a shared literal. A sheet symbol's
+                        // name and file name labels key on the label the sheet symbol keeps.
+                        model = primitive switch
+                        {
+                            string => new SchRawRecord(parameters),
+                            SheetLabelMarker label => label.Label,
+                            _ => primitive,
+                        };
                     }
                     else
                     {
@@ -281,14 +315,19 @@ public sealed class SchDocReader
                     }
                 }
 
-                primitiveIndex++;
+                recordIndex = primitiveIndex++;
             }
 
             // Link the captured ordered params to the model object (in original record order).
             if (isBinaryRecord || orderedParams == null)
                 orderedRecordsUsable = false;
             else
-                orderedRecords.Add(new SchOrderedRecord { Model = model, OrderedParams = orderedParams });
+                orderedRecords.Add(new SchOrderedRecord
+                {
+                    Model = model,
+                    OrderedParams = orderedParams,
+                    RecordIndex = recordIndex,
+                });
         }
 
         document.ReadOrderedRecords = orderedRecordsUsable ? orderedRecords : null;
@@ -312,7 +351,17 @@ public sealed class SchDocReader
                     implementationLists[index] = implListOwner;
                 else if (marker == "MapDefinerList" && ownerIndex >= 0 && implementations.TryGetValue(ownerIndex, out var mdlOwner))
                     mapDefinerLists[index] = mdlOwner;
-                // ImplementationParameters (record 48) is ignored — empty container
+                else if (marker == "ImplementationParameters" && ownerIndex >= 0 && implementations.TryGetValue(ownerIndex, out var iplOwner))
+                    implementationParameterLists[index] = iplOwner;
+            }
+            else if (primitive is SchParameter pinParameter && ownerIndex >= 0 && pins.TryGetValue(ownerIndex, out var ownerPin))
+            {
+                ownerPin.OwnedParameters.Add(pinParameter);
+            }
+            else if (primitive is SchParameter implParameter && ownerIndex >= 0
+                && implementationParameterLists.TryGetValue(ownerIndex, out var ownerImplementation))
+            {
+                ownerImplementation.OwnedParameters.Add(implParameter);
             }
             else if (ownerIndex >= 0 && components.TryGetValue(ownerIndex, out var ownerComponent))
             {
@@ -420,6 +469,7 @@ public sealed class SchDocReader
             ConfiguratorName = dto.ConfiguratorName,
             NotUsedBTableName = dto.NotUsedBTableName,
             OwnerPartId = dto.OwnerPartId,
+            IndexInSheet = dto.IndexInSheet,
             DisplayFieldNames = dto.DisplayFieldNames,
             IsMirrored = dto.IsMirrored,
             IsUnmanaged = dto.IsUnmanaged,

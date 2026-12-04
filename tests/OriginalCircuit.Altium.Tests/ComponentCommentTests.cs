@@ -49,15 +49,16 @@ public sealed class ComponentCommentTests
     }
 
     [Fact]
-    public void SchDoc_Comment_IsNullWithoutCommentParameter()
+    public void SchDoc_Comment_WithoutCommentParameter_IsWrittenAsAltiumsPlaceholder()
     {
+        // Altium Designer gives every placed component a Comment parameter; one built in code without a comment gets
+        // the placeholder Altium gives a new symbol, "*".
         var doc = new SchDocument();
         doc.AddComponent(Component("R1"));
 
         var component = (SchComponent)Assert.Single(RoundTrip(doc).Components);
 
-        Assert.Null(component.Comment);
-        Assert.Null(component.GetResolvedComment());
+        Assert.Equal("*", component.Comment);
     }
 
     [SkippableTheory]

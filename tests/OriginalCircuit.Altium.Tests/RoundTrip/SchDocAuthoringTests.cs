@@ -1,0 +1,347 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using OpenMcdf;
+using OriginalCircuit.Altium.Models.Sch;
+using OriginalCircuit.Altium.Serialization.Readers;
+using OriginalCircuit.Altium.Serialization.Writers;
+using OriginalCircuit.Eda.Enums;
+using OriginalCircuit.Eda.Models.Sch;
+using OriginalCircuit.Eda.Primitives;
+
+namespace OriginalCircuit.Altium.Tests.RoundTrip;
+
+/// <summary>
+/// A schematic document built in code must be written as Altium Designer writes a new sheet with the same objects
+/// placed on it, and the edits made to a document read from a file must be written while everything else in it is
+/// kept as read. The reference is <c>Pin Functions Placed.SchDoc</c>, a sheet Altium Designer (Develop 26.8)
+/// created with one symbol placed on it; Altium Designer re-saves the documents these tests write with the same
+/// records (it gives each placed pin's PinUniqueId parameter a new UniqueID on every load, its own files included).
+/// </summary>
+public sealed partial class SchDocAuthoringTests
+{
+    [GeneratedRegex(@"UniqueID=[A-Z]{8}")]
+    private static partial Regex UniqueIdPattern();
+
+    [GeneratedRegex(@"Text=[A-Z]{8}\|Name=PinUniqueId")]
+    private static partial Regex PinUniqueIdTextPattern();
+
+    private static string FixturePath()
+    {
+        var root = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "..", "..", "..", "..", ".."));
+        return Path.Combine(root, "TestData", "Pin Functions Placed.SchDoc");
+    }
+
+    private static byte[] Write(SchDocument document)
+    {
+        using var ms = new MemoryStream();
+        new SchDocWriter().Write(document, ms);
+        return ms.ToArray();
+    }
+
+    private static SchDocument Read(byte[] file) => new SchDocReader().Read(new MemoryStream(file));
+
+    private static CoordPoint P(double x, double y) => new(Coord.FromMils(x), Coord.FromMils(y));
+
+    // The records of a stream (the header first) as their parameter text, the random UniqueIDs masked when asked.
+    private static List<string> Records(byte[] file, string stream = "FileHeader", bool maskIds = true)
+    {
+        using var root = RootStorage.Open(new MemoryStream(file));
+        var data = root.ReadStreamData(stream);
+        var records = new List<string>();
+        for (var pos = 0; pos + 4 <= data.Length;)
+        {
+            var length = BitConverter.ToInt32(data, pos) & 0xFFFFFF;
+            var text = Encoding.Latin1.GetString(data, pos + 4, length).TrimEnd('\0');
+            if (maskIds)
+                text = PinUniqueIdTextPattern().Replace(UniqueIdPattern().Replace(text, "UniqueID=X"), "Text=X|Name=PinUniqueId");
+            records.Add(text);
+            pos += 4 + length;
+        }
+        return records;
+    }
+
+    /// <summary>The symbol of the reference sheet, built in code: MCU_FUNCS placed at (2000, 2000) mil as U1.</summary>
+    private static SchComponent PlacedSymbol()
+    {
+        var component = new SchComponent { Name = "MCU_FUNCS", Location = P(2000, 2000), Comment = "MCU_FUNCS" };
+        component.AddParameter(new SchParameter
+        {
+            Name = "Designator", Value = "U1", Location = P(1950, 2050), IsVisible = true, IsReadOnly = true,
+        });
+        component.AddRectangle(new SchRectangle
+        {
+            Corner1 = P(2000, 1600), Corner2 = P(2800, 2100), Color = 128, FillColor = 11599871, IsFilled = true,
+        });
+        string[][] functions = [["UART1_TX", "SPI1_MOSI", "TIM2_CH1"], [], ["ADC1_IN2"], ["I2C1_SDA", "Résumé_Ω"]];
+        for (var i = 0; i < functions.Length; i++)
+        {
+            component.AddPin(new SchPin
+            {
+                Designator = (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                Name = "PA" + i,
+                Location = P(2000, 2000 - 100 * i),
+                Length = Coord.FromMils(300),
+                Orientation = PinOrientation.Left,
+                ElectricalType = PinElectricalType.Passive,
+                Functions = [.. functions[i]],
+            });
+        }
+        return component;
+    }
+
+    [Fact]
+    public void SheetWithAPlacedSymbol_BuiltInCode_IsWrittenAsAltiumWritesIt()
+    {
+        var document = new SchDocument();
+        document.AddComponent(PlacedSymbol());
+
+        var file = Write(document);
+
+        // The header, the sheet's settings, its 27 standard parameters, then the component: its rectangle, each pin
+        // followed by the parameter holding its UniqueID, its designator and comment, and its implementation list.
+        var reference = File.ReadAllBytes(FixturePath());
+        Assert.Equal(Records(reference), Records(file));
+        Assert.Equal(Records(reference, "Additional"), Records(file, "Additional"));
+        Assert.Equal(Records(reference, "Storage"), Records(file, "Storage"));
+
+        // Each pin's PinUniqueId parameter holds the pin's UniqueID.
+        var records = Records(file, maskIds: false);
+        var pinIds = records.Select(r => Regex.Match(r, @"^\|RECORD=2\|.*\|UniqueID=([A-Z]{8})")).Where(m => m.Success)
+            .Select(m => m.Groups[1].Value).ToList();
+        var heldIds = records.Select(r => Regex.Match(r, @"\|Text=([A-Z]{8})\|Name=PinUniqueId")).Where(m => m.Success)
+            .Select(m => m.Groups[1].Value).ToList();
+        Assert.Equal(4, pinIds.Count);
+        Assert.Equal(pinIds, heldIds);
+    }
+
+    [Fact]
+    public void SheetBuiltInCode_IsTheSameEachTimeItIsSaved()
+    {
+        var document = new SchDocument();
+        document.AddComponent(PlacedSymbol());
+
+        Assert.Equal(Records(Write(document), maskIds: false), Records(Write(document), maskIds: false));
+    }
+
+    [Fact]
+    public void SheetBuiltInCode_IsReadBackWithItsComponent()
+    {
+        var document = new SchDocument();
+        document.AddComponent(PlacedSymbol());
+
+        var read = Read(Write(document));
+
+        var component = (SchComponent)Assert.Single(read.Components);
+        Assert.Equal("U1", component.Designator);
+        Assert.Equal(["PA0", "PA1", "PA2", "PA3"], component.Pins.Select(p => p.Name));
+        Assert.All(component.Pins.Cast<SchPin>(), pin => Assert.Equal(pin.UniqueId, Assert.Single(pin.OwnedParameters).Value));
+        Assert.Equal(27, read.Parameters.Count);
+
+        // Read back, it is saved as it was written.
+        var again = Write(read);
+        Assert.Equal(Records(Write(document), maskIds: false).Count, Records(again, maskIds: false).Count);
+    }
+
+    [Fact]
+    public void ComponentBuiltInCode_WithoutDesignatorOrComment_GetsAltiumsDesignatorAndComment()
+    {
+        var component = new SchComponent { Name = "RES", Location = P(1000, 500), DesignatorPrefix = "R" };
+        var document = new SchDocument();
+        document.AddComponent(component);
+
+        var records = Records(Write(document));
+
+        // 50 mil left of the component, the designator 50 mil above it and the comment 150 mil below.
+        Assert.Contains("|RECORD=34|OwnerIndex=28|IndexInSheet=-1|OwnerPartId=-1|Location.X=95|Location.Y=55" +
+            "|Color=8388608|FontID=1|Text=R?|Name=Designator|ReadOnlyState=1|UniqueID=X", records);
+        Assert.Contains("|RECORD=41|OwnerIndex=28|IndexInSheet=-1|OwnerPartId=-1|Location.X=95|Location.Y=35" +
+            "|Color=8388608|FontID=1|Text=*|Name=Comment|UniqueID=X", records);
+    }
+
+    [Fact]
+    public void SheetObjects_BuiltInCode_AreInNoPart()
+    {
+        Assert.All(new ISchComponentChild[]
+            {
+                new SchWire(), new SchJunction(), new SchNetLabel(), new SchPowerObject(), new SchImage(), new SchSymbol(),
+            },
+            o => Assert.Equal(-1, o.OwnerPartId));
+        Assert.Equal(-1, new SchBus().OwnerPartId);
+        Assert.Equal(-1, new SchBusEntry().OwnerPartId);
+        Assert.Equal(-1, new SchNoErc().OwnerPartId);
+        Assert.Equal(-1, new SchPort().OwnerPartId);
+        Assert.Equal(-1, new SchSheetSymbol().OwnerPartId);
+        Assert.Equal(-1, new SchSheetEntry().OwnerPartId);
+        Assert.Equal(-1, new SchBlanket().OwnerPartId);
+        Assert.Equal(-1, new SchParameterSet().OwnerPartId);
+
+        // As Altium Designer writes them (from its re-save of this sheet): after the sheet's 27 standard parameters,
+        // numbered by their place on the sheet; the junction it places itself at a wire's T has no number.
+        var document = new SchDocument();
+        document.AddPrimitive(SchWire.Create().From(Coord.FromMils(1000), Coord.FromMils(1000))
+            .To(Coord.FromMils(2000), Coord.FromMils(1000)).Color(8388608).LineWidth(1).Build());
+        document.AddPrimitive(new SchNetLabel { Text = "NET_A", Location = P(1500, 1000), FontId = 1, Color = 128 });
+        document.AddPrimitive(new SchPowerObject
+        {
+            Text = "GND", Location = P(2000, 1000), Style = PowerPortStyle.PowerGround, Rotation = 270, FontId = 1, Color = 128,
+        });
+        document.AddPrimitive(new SchJunction { Location = P(1500, 1000), Color = 128 });
+
+        var records = Records(Write(document));
+
+        Assert.Equal(
+            [
+                "|RECORD=27|IndexInSheet=27|OwnerPartId=-1|LineWidth=1|Color=8388608|LocationCount=2|X1=100|Y1=100|X2=200|Y2=100",
+                "|RECORD=25|IndexInSheet=28|OwnerPartId=-1|Location.X=150|Location.Y=100|Color=128|FontID=1|Text=NET_A",
+                "|RECORD=17|IndexInSheet=29|OwnerPartId=-1|Style=4|ShowNetName=T|Location.X=200|Location.Y=100|Orientation=3" +
+                "|Color=128|FontID=1|Text=GND",
+                "|RECORD=29|IndexInSheet=-1|OwnerPartId=-1|Location.X=150|Location.Y=100|Color=128",
+            ],
+            records.Skip(29));
+
+        var read = Read(Write(document));
+        Assert.Equal(-1, ((SchWire)Assert.Single(read.Wires)).OwnerPartId);
+        Assert.Equal(-1, ((SchNetLabel)Assert.Single(read.NetLabels)).OwnerPartId);
+        Assert.Equal(-1, ((SchPowerObject)Assert.Single(read.PowerObjects)).OwnerPartId);
+        Assert.Equal(-1, ((SchJunction)Assert.Single(read.Junctions)).OwnerPartId);
+    }
+
+    [Fact]
+    public void SheetObject_AddedToAComponent_IsPlacedInPartOne()
+    {
+        var component = new SchComponent { Name = "X" };
+        var wire = new SchWire();
+        component.AddWire(wire);
+
+        Assert.Equal(1, wire.OwnerPartId);
+
+        // Part zero (shared by every part) is kept.
+        var shared = new SchNetLabel { OwnerPartId = 0 };
+        component.AddNetLabel(shared);
+        Assert.Equal(0, shared.OwnerPartId);
+    }
+
+    [Fact]
+    public void LoadedSheet_IsWrittenAsRead()
+    {
+        var reference = File.ReadAllBytes(FixturePath());
+
+        Assert.Equal(Records(reference, maskIds: false), Records(Write(Read(reference)), maskIds: false));
+    }
+
+    [Fact]
+    public void LoadedSheet_PinEdits_AreWrittenOverTheirRecords()
+    {
+        var reference = File.ReadAllBytes(FixturePath());
+        var document = Read(reference);
+        var pins = ((SchComponent)document.Components.Single()).Pins.Cast<SchPin>().ToList();
+        pins[0].Name = "TX";
+        pins[1].Functions = ["NEW_FN"];
+        pins[3].Functions = ["I2C1_SDA"];
+
+        var before = Records(reference, maskIds: false);
+        var after = Records(Write(document), maskIds: false);
+
+        // Only the three edited pins' records change, each only in what was edited.
+        Assert.Equal(before.Count, after.Count);
+        var changed = Enumerable.Range(0, before.Count).Where(i => before[i] != after[i]).ToList();
+        Assert.Equal([31, 33, 37], changed); // the header is record 0
+        Assert.Equal(before[31].Replace("|Name=PA0|", "|Name=TX|"), after[31]);
+        Assert.Equal(before[33] + "|PinDefinedFunctionsCount=1|PinDefinedFunction1=NEW_FN", after[33]);
+        Assert.EndsWith("|UniqueID=MNWXLXLF|PinDefinedFunctionsCount=1|PinDefinedFunction1=I2C1_SDA", after[37]);
+        Assert.StartsWith(before[37][..before[37].IndexOf("|PinDefinedFunctionsCount", StringComparison.Ordinal)], after[37]);
+
+        var read = Read(Write(document));
+        var readPins = ((SchComponent)read.Components.Single()).Pins.Cast<SchPin>().ToList();
+        Assert.Equal("TX", readPins[0].Name);
+        Assert.Equal(["NEW_FN"], readPins[1].Functions);
+        Assert.Equal(["I2C1_SDA"], readPins[3].Functions);
+    }
+
+    [Fact]
+    public void LoadedSheet_OtherEdits_AreWrittenOverTheirRecords()
+    {
+        var reference = File.ReadAllBytes(FixturePath());
+        var document = Read(reference);
+        var component = (SchComponent)document.Components.Single();
+        ((SchParameter)component.Parameters.Single(p => p.Name == "Designator")).Value = "U7";
+        ((SchRectangle)component.Rectangles.Single()).Color = 255;
+        var title = (SchParameter)document.Parameters.Single(p => p.Name == "Title");
+        title.Value = "Pin functions";
+
+        var before = Records(reference, maskIds: false);
+        var after = Records(Write(document), maskIds: false);
+
+        Assert.Equal(before[20].Replace("|Text=*|", "|Text=Pin functions|"), after[20]);
+        Assert.Equal(before[30].Replace("|Color=128|", "|Color=255|"), after[30]);
+        Assert.Equal(before[39].Replace("|Text=U1|", "|Text=U7|"), after[39]);
+        Assert.Equal(3, Enumerable.Range(0, before.Count).Count(i => before[i] != after[i]));
+    }
+
+    [Fact]
+    public void LoadedSheet_WithObjectsAdded_KeepsItsRecordsAndPlacesTheNewOnes()
+    {
+        var reference = File.ReadAllBytes(FixturePath());
+        var document = Read(reference);
+        var component = (SchComponent)document.Components.Single();
+        component.AddPin(new SchPin
+        {
+            Designator = "5", Name = "PA4", Location = P(2000, 1600), Length = Coord.FromMils(300),
+            Orientation = PinOrientation.Left, UniqueId = "NEWPINID",
+        });
+        ((SchPin)component.Pins[1]).Name = "RENAMED";
+        document.AddPrimitive(SchWire.Create().From(Coord.FromMils(1700), Coord.FromMils(2000))
+            .To(Coord.FromMils(1500), Coord.FromMils(2000)).Color(8388608).LineWidth(1).Build());
+
+        var before = Records(reference, maskIds: false);
+        var after = Records(Write(document), maskIds: false);
+
+        // The header counts the three records added; the records read come first, as read (but for the renamed pin);
+        // the new pin and its PinUniqueId parameter go before the component's designator and comment, and the wire,
+        // numbered after the sheet's last object, at the end.
+        Assert.Equal(before[0].Replace("|Weight=41|", "|Weight=44|"), after[0]);
+        Assert.Equal(before.Skip(1).Take(38).Select(r => r.Replace("|Name=PA1|", "|Name=RENAMED|")), after.Skip(1).Take(38));
+        Assert.StartsWith("|RECORD=2|OwnerIndex=28|OwnerPartId=1|", after[39]);
+        Assert.Contains("|Name=PA4|Designator=5|", after[39]);
+        Assert.Matches(@"^\|RECORD=41\|OwnerIndex=38\|OwnerPartId=-1\|Location.X=200\|Location.Y=160\|Color=8388608" +
+            @"\|FontID=1\|IsHidden=T\|Text=NEWPINID\|Name=PinUniqueId\|UniqueID=[A-Z]{8}$", after[40]);
+        Assert.Equal(before.Skip(39), after.Skip(41).Take(3));
+        Assert.Equal("|RECORD=27|IndexInSheet=28|OwnerPartId=-1|LineWidth=1|Color=8388608|LocationCount=2|X1=170|Y1=200|X2=150|Y2=200",
+            after[44]);
+
+        var read = Read(Write(document));
+        Assert.Equal(["PA0", "RENAMED", "PA2", "PA3", "PA4"], ((SchComponent)read.Components.Single()).Pins.Select(p => p.Name));
+        Assert.Single(read.Wires);
+    }
+
+    [Fact]
+    public void LoadedSheet_WithAComponentRemoved_PointsOwnersAtTheirNewPlaces()
+    {
+        var document = new SchDocument();
+        var first = PlacedSymbol();
+        document.AddComponent(first);
+        var second = new SchComponent { Name = "RES", Location = P(4000, 2000), DesignatorPrefix = "R" };
+        second.AddPin(new SchPin { Designator = "1", Name = "A", Location = P(4000, 2000), Length = Coord.FromMils(100) });
+        document.AddComponent(second);
+        var loaded = Read(Write(document));
+        ((ISchDocument)loaded).RemoveComponent(loaded.Components[0]);
+
+        var records = Records(Write(loaded), maskIds: false);
+
+        // The second component is now right after the sheet's parameters (record 28) and owns its children there.
+        Assert.Contains("|Weight=34|", records[0]);
+        Assert.StartsWith("|RECORD=1|LibReference=RES|", records[29]);
+        Assert.Contains("|IndexInSheet=28|", records[29]); // as it was read: its number on the sheet is kept
+        Assert.StartsWith("|RECORD=2|OwnerIndex=28|", records[30]);
+        Assert.StartsWith("|RECORD=41|OwnerIndex=29|", records[31]);
+        Assert.Contains("|Name=PinUniqueId|", records[31]);
+        Assert.StartsWith("|RECORD=34|OwnerIndex=28|", records[32]);
+        Assert.StartsWith("|RECORD=41|OwnerIndex=28|", records[33]);
+        Assert.Equal("|RECORD=44|OwnerIndex=28", records[34]);
+
+        var read = Read(Write(loaded));
+        var component = (SchComponent)Assert.Single(read.Components);
+        Assert.Equal("R?", component.Designator);
+        Assert.Equal("A", Assert.Single(component.Pins).Name);
+    }
+}

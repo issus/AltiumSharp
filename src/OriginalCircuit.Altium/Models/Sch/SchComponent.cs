@@ -61,6 +61,12 @@ public sealed class SchComponent : ISchComponent
     internal string? CommentUniqueId { get; }
 
     /// <summary>
+    /// The component's position among the objects of the schematic sheet it was read from (its stored IndexInSheet).
+    /// The writer numbers a component placed in code by its position instead.
+    /// </summary>
+    internal int IndexInSheet { get; set; }
+
+    /// <summary>
     /// Every child record in order: for a loaded component its records in their on-disk order (pins, graphics,
     /// parameters and any record kept opaque), then each child added through the API in the order it was added.
     /// The writer emits the children in this order, so the order they are added in is their drawing (z-) order.
