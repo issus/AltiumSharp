@@ -153,31 +153,99 @@ internal sealed partial record SchPinDto
     public int SymbolLineWidth { get; init; }
 
     /// <summary>
-    /// Gets or sets the swap ID part for pin swapping.
-    /// </summary>
-    [AltiumParameter("SWAPIDPART")]
-    public int SwapIdPart { get; init; }
-
-    /// <summary>
-    /// Gets or sets the pin propagation delay.
+    /// Gets or sets the pin propagation delay, in seconds.
     /// </summary>
     [AltiumParameter("PINPROPAGATIONDELAY")]
     public double PinPropagationDelay { get; init; }
 
     /// <summary>
-    /// Gets or sets the unique identifier for this pin.
+    /// Gets or sets the name text's custom settings: bit 0 custom position, bit 1 orientation turns with the
+    /// component, bits 2-3 orientation in quarter turns, bit 4 custom font. Absent when both are default.
     /// </summary>
+    [AltiumParameter("PINNAME_POSITIONCONGLOMERATE")]
+    public int NamePositionConglomerate { get; init; }
+
     /// <summary>
-    /// Gets or sets the custom font ID for the designator text.
+    /// Gets or sets the name's custom horizontal margin.
     /// </summary>
-    [AltiumParameter("DESIGNATOR.CUSTOMFONTID")]
-    public int DesignatorCustomFontId { get; init; }
+    [AltiumParameter("NAME_CUSTOMPOSITION_MARGIN")]
+    [AltiumCoord]
+    public int NameCustomPositionMargin { get; init; }
+
+    /// <summary>
+    /// Gets or sets the fractional part of the name's custom horizontal margin.
+    /// </summary>
+    [AltiumParameter("NAME_CUSTOMPOSITION_MARGIN_FRAC")]
+    public int NameCustomPositionMarginFrac { get; init; }
+
+    /// <summary>
+    /// Gets or sets the name's custom vertical margin.
+    /// </summary>
+    [AltiumParameter("NAME_CUSTOMPOSITION_VERTICALMARGIN")]
+    [AltiumCoord]
+    public int NameCustomPositionVerticalMargin { get; init; }
+
+    /// <summary>
+    /// Gets or sets the fractional part of the name's custom vertical margin.
+    /// </summary>
+    [AltiumParameter("NAME_CUSTOMPOSITION_VERTICALMARGIN_FRAC")]
+    public int NameCustomPositionVerticalMarginFrac { get; init; }
 
     /// <summary>
     /// Gets or sets the custom font ID for the name text.
     /// </summary>
-    [AltiumParameter("NAME.CUSTOMFONTID")]
+    [AltiumParameter("NAME_CUSTOMFONTID")]
     public int NameCustomFontId { get; init; }
+
+    /// <summary>
+    /// Gets or sets the custom color for the name text as a Win32 color value.
+    /// </summary>
+    [AltiumParameter("NAME_CUSTOMCOLOR")]
+    public int NameCustomColor { get; init; }
+
+    /// <summary>
+    /// Gets or sets the designator text's custom settings, laid out like <see cref="NamePositionConglomerate"/>.
+    /// </summary>
+    [AltiumParameter("PINDESIGNATOR_POSITIONCONGLOMERATE")]
+    public int DesignatorPositionConglomerate { get; init; }
+
+    /// <summary>
+    /// Gets or sets the designator's custom horizontal margin.
+    /// </summary>
+    [AltiumParameter("DESIGNATOR_CUSTOMPOSITION_MARGIN")]
+    [AltiumCoord]
+    public int DesignatorCustomPositionMargin { get; init; }
+
+    /// <summary>
+    /// Gets or sets the fractional part of the designator's custom horizontal margin.
+    /// </summary>
+    [AltiumParameter("DESIGNATOR_CUSTOMPOSITION_MARGIN_FRAC")]
+    public int DesignatorCustomPositionMarginFrac { get; init; }
+
+    /// <summary>
+    /// Gets or sets the designator's custom vertical margin.
+    /// </summary>
+    [AltiumParameter("DESIGNATOR_CUSTOMPOSITION_VERTICALMARGIN")]
+    [AltiumCoord]
+    public int DesignatorCustomPositionVerticalMargin { get; init; }
+
+    /// <summary>
+    /// Gets or sets the fractional part of the designator's custom vertical margin.
+    /// </summary>
+    [AltiumParameter("DESIGNATOR_CUSTOMPOSITION_VERTICALMARGIN_FRAC")]
+    public int DesignatorCustomPositionVerticalMarginFrac { get; init; }
+
+    /// <summary>
+    /// Gets or sets the custom font ID for the designator text.
+    /// </summary>
+    [AltiumParameter("DESIGNATOR_CUSTOMFONTID")]
+    public int DesignatorCustomFontId { get; init; }
+
+    /// <summary>
+    /// Gets or sets the custom color for the designator text as a Win32 color value.
+    /// </summary>
+    [AltiumParameter("DESIGNATOR_CUSTOMCOLOR")]
+    public int DesignatorCustomColor { get; init; }
 
     /// <summary>
     /// Gets or sets the pin width.
@@ -204,93 +272,15 @@ internal sealed partial record SchPinDto
     public bool IsHidden { get; init; }
 
     /// <summary>
-    /// Gets or sets the custom color for the designator text as a Win32 color value.
+    /// Gets or sets the pin's pair swap id.
     /// </summary>
-    [AltiumParameter("DESIGNATOR.CUSTOMCOLOR")]
-    public int DesignatorCustomColor { get; init; }
-
-    /// <summary>
-    /// Gets or sets the margin for the custom designator position.
-    /// </summary>
-    [AltiumParameter("DESIGNATOR.CUSTOMPOSITION.MARGIN")]
-    public int DesignatorCustomPositionMargin { get; init; }
-
-    /// <summary>
-    /// Gets or sets the rotation anchor for the custom designator position.
-    /// </summary>
-    [AltiumParameter("DESIGNATOR.CUSTOMPOSITION.ROTATIONANCHOR")]
-    public int DesignatorCustomPositionRotationAnchor { get; init; }
-
-    /// <summary>
-    /// Gets or sets whether the designator rotation is relative to the pin.
-    /// </summary>
-    [AltiumParameter("DESIGNATOR.CUSTOMPOSITION.ROTATIONRELATIVE")]
-    public bool DesignatorCustomPositionRotationRelative { get; init; }
-
-    /// <summary>
-    /// Gets or sets the font mode for the designator text.
-    /// </summary>
-    [AltiumParameter("DESIGNATOR.FONTMODE")]
-    public int DesignatorFontMode { get; init; }
-
-    /// <summary>
-    /// Gets or sets the position mode for the designator text.
-    /// </summary>
-    [AltiumParameter("DESIGNATOR.POSITIONMODE")]
-    public int DesignatorPositionMode { get; init; }
-
-    /// <summary>
-    /// Gets or sets the custom color for the name text as a Win32 color value.
-    /// </summary>
-    [AltiumParameter("NAME.CUSTOMCOLOR")]
-    public int NameCustomColor { get; init; }
-
-    /// <summary>
-    /// Gets or sets the margin for the custom name position.
-    /// </summary>
-    [AltiumParameter("NAME.CUSTOMPOSITION.MARGIN")]
-    public int NameCustomPositionMargin { get; init; }
-
-    /// <summary>
-    /// Gets or sets the rotation anchor for the custom name position.
-    /// </summary>
-    [AltiumParameter("NAME.CUSTOMPOSITION.ROTATIONANCHOR")]
-    public int NameCustomPositionRotationAnchor { get; init; }
-
-    /// <summary>
-    /// Gets or sets whether the name rotation is relative to the pin.
-    /// </summary>
-    [AltiumParameter("NAME.CUSTOMPOSITION.ROTATIONRELATIVE")]
-    public bool NameCustomPositionRotationRelative { get; init; }
-
-    /// <summary>
-    /// Gets or sets the font mode for the name text.
-    /// </summary>
-    [AltiumParameter("NAME.FONTMODE")]
-    public int NameFontMode { get; init; }
-
-    /// <summary>
-    /// Gets or sets the position mode for the name text.
-    /// </summary>
-    [AltiumParameter("NAME.POSITIONMODE")]
-    public int NamePositionMode { get; init; }
-
-    /// <summary>
-    /// Gets or sets the swap ID for pin pair swapping.
-    /// </summary>
-    [AltiumParameter("SWAPID_PAIR")]
+    [AltiumParameter("SWAPIDPAIR")]
     public string? SwapIdPair { get; init; }
 
     /// <summary>
-    /// Gets or sets the swap ID for part-pin swapping.
+    /// Gets or sets the pin's swap id (its pin swap group).
     /// </summary>
-    [AltiumParameter("SWAPID_PARTPIN")]
-    public string? SwapIdPartPin { get; init; }
-
-    /// <summary>
-    /// Gets or sets the swap ID for pin swapping.
-    /// </summary>
-    [AltiumParameter("SWAPID_PIN")]
+    [AltiumParameter("SWAPIDPIN")]
     public string? SwapIdPin { get; init; }
 
     /// <summary>
@@ -305,6 +295,12 @@ internal sealed partial record SchPinDto
     [AltiumParameter("PINPACKAGELENGTH")]
     [AltiumCoord]
     public int PinPackageLength { get; init; }
+
+    /// <summary>
+    /// Gets or sets the fractional part of the pin package length.
+    /// </summary>
+    [AltiumParameter("PINPACKAGELENGTH_FRAC")]
+    public int PinPackageLengthFrac { get; init; }
 
     /// <summary>
     /// Gets or sets whether the primitive is graphically locked.

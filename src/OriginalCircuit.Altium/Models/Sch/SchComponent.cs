@@ -44,6 +44,13 @@ public sealed class SchComponent : ISchComponent
     internal Guid StorageClsid { get; set; }
 
     /// <summary>
+    /// Whether the component was read from a library saved before Altium kept the vertical margins of custom pin text
+    /// positions (one with no PinVerticalMarginData stream). Saving such a component leaves the stream out, as it was,
+    /// while every vertical margin is zero; Altium Designer itself adds it.
+    /// </summary>
+    internal bool OmitsPinVerticalMargins { get; set; }
+
+    /// <summary>
     /// The UniqueIDs given to the Designator and Comment parameters the writer makes for a component built in code
     /// (which has no parameters of its own for them), so they stay the same each time the component is saved.
     /// </summary>

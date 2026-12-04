@@ -70,7 +70,7 @@ public sealed class SchLibWriter
         for (var i = 0; i < components.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            WriteComponentStorage(cf, components[i], storageNames[i], payloads[i]);
+            WriteComponentStorage(cf, components[i], storageNames[i], payloads[i], library.Fonts.Count);
         }
 
         WriteAliases(cf, library, components, storageNames);
@@ -79,13 +79,11 @@ public sealed class SchLibWriter
         cf.Save(stream);
     }
 
-    /// <summary>A component's serialized Data stream and the auxiliary pin data written beside it.</summary>
-    private sealed record ComponentPayload(
-        byte[] Data,
-        int RecordCount,
-        Dictionary<int, (int x, int y, int length)> PinFrac,
-        Dictionary<int, Dictionary<string, string>> PinSymbolLineWidth,
-        Dictionary<int, Dictionary<string, string>> PinFunctions);
+    /// <summary>
+    /// A component's serialized Data stream, and its pins in the order it holds them: a pin's index there names its
+    /// entries in the side streams written beside it.
+    /// </summary>
+    private sealed record ComponentPayload(byte[] Data, int RecordCount, List<SchPin> Pins);
 
     private const string FileHeaderText = "Protel for Windows - Schematic Library Editor Binary File Version 5.0";
 
@@ -495,7 +493,8 @@ public sealed class SchLibWriter
         return sb.ToString();
     }
 
-    private static void WriteComponentStorage(CompoundFileAccessor cf, SchComponent component, string storageName, ComponentPayload payload)
+    private static void WriteComponentStorage(CompoundFileAccessor cf, SchComponent component, string storageName,
+        ComponentPayload payload, int fontCount)
     {
         // Altium gives each component's storage a class id of its own and stamps it with the time it was saved.
         var componentStorage = cf.RootStorage.AddStorage(storageName);
@@ -504,9 +503,27 @@ public sealed class SchLibWriter
         componentStorage.ModifiedTime = DateTime.FromFileTimeUtc(0);
 
         componentStorage.AddStream("Data").SetData(payload.Data);
-        WritePinFrac(componentStorage, payload.PinFrac);
-        WritePinSymbolLineWidth(componentStorage, payload.PinSymbolLineWidth);
-        WritePinParameterStream(componentStorage, "PinFunctionData", payload.PinFunctions);
+
+        // The pins' side streams, in Altium's order, each written only when some pin has an entry in it. A component
+        // read without vertical margins keeps leaving them out until one is set.
+        var settings = new SchPinSideStreams.Settings(
+            FontCount: Math.Max(fontCount, 1),
+            VerticalMargins: !component.OmitsPinVerticalMargins || payload.Pins.Exists(HasVerticalMargin));
+        foreach (var streamName in SchPinSideStreams.Names)
+        {
+            var entries = new List<(int Index, byte[] Entry)>();
+            for (var i = 0; i < payload.Pins.Count; i++)
+            {
+                if (SchPinSideStreams.Encode(streamName, payload.Pins[i], settings) is { } entry)
+                    entries.Add((i, entry));
+            }
+            WritePinSideStream(componentStorage, streamName, entries);
+        }
+
+        static bool HasVerticalMargin(SchPin pin) =>
+            (pin.NamePositionMode == SchPinSideStreams.Custom && pin.NameCustomPositionVerticalMargin.ToRaw() != 0) ||
+            (pin.DesignatorPositionMode == SchPinSideStreams.Custom &&
+             pin.DesignatorCustomPositionVerticalMargin.ToRaw() != 0);
     }
 
     private static ComponentPayload SerializeComponent(SchComponent component)
@@ -514,13 +531,10 @@ public sealed class SchLibWriter
         using var ms = new MemoryStream();
         using var writer = new BinaryFormatWriter(ms, leaveOpen: true);
 
-        // Track pin data for separate streams
-        var pinsFrac = new Dictionary<int, (int x, int y, int length)>();
-        var pinsSymbolLineWidth = new Dictionary<int, Dictionary<string, string>>();
-        var pinFunctions = new Dictionary<int, Dictionary<string, string>>();
+        // The pins in the order they are written, for the side streams.
+        var pins = new List<SchPin>();
 
         var index = 0;
-        var pinIndex = 0;
 
         // Write the component record (the root primitive) from the typed model. The typed serialization
         // is byte-exact for the whole corpus, so no captured-parameter replay is needed.
@@ -531,10 +545,9 @@ public sealed class SchLibWriter
             switch (child)
             {
                 case SchPin pin:
-                    WritePinRecord(writer, pin, pinIndex, pinsFrac, pinsSymbolLineWidth);
-                    if (pin.Functions is { Count: > 0 } functions)
-                        pinFunctions[pinIndex] = PinFunctionParameters(functions);
-                    pinIndex++; index++;
+                    WritePinRecord(writer, pin);
+                    pins.Add(pin);
+                    index++;
                     break;
                 case SchLine line: WriteLineRecord(writer, line, ref index, indexInSheet: indexInSheet); break;
                 case SchRectangle rect: WriteRectangleRecord(writer, rect, ref index, indexInSheet: indexInSheet); break;
@@ -569,19 +582,7 @@ public sealed class SchLibWriter
         WriteImplementationRecords(writer, component, ref index);
 
         writer.Flush();
-        return new ComponentPayload(ms.ToArray(), index, pinsFrac, pinsSymbolLineWidth, pinFunctions);
-    }
-
-    /// <summary>A pin's functions as Altium stores them: the count, then each function numbered from 1.</summary>
-    private static Dictionary<string, string> PinFunctionParameters(List<string> functions)
-    {
-        var parameters = new Dictionary<string, string>
-        {
-            ["PINDEFINEDFUNCTIONSCOUNT"] = functions.Count.ToString(CultureInfo.InvariantCulture),
-        };
-        for (var i = 0; i < functions.Count; i++)
-            parameters[$"PINDEFINEDFUNCTION{i + 1}"] = functions[i] ?? string.Empty;
-        return parameters;
+        return new ComponentPayload(ms.ToArray(), index, pins);
     }
 
     /// <summary>
@@ -809,11 +810,9 @@ public sealed class SchLibWriter
         index++;
     }
 
-    internal static void WritePinRecord(BinaryFormatWriter writer, SchPin pin, int pinIndex,
-        Dictionary<int, (int x, int y, int length)> pinsFrac,
-        Dictionary<int, Dictionary<string, string>> pinsSymbolLineWidth)
+    internal static void WritePinRecord(BinaryFormatWriter writer, SchPin pin)
     {
-        // Convert coordinates to DXP format (internal units with fractional part)
+        // Convert coordinates to DXP format (internal units with fractional part); the fractions go in PinFrac.
         var locationX = CoordToDxpFrac(pin.Location.X);
         var locationY = CoordToDxpFrac(pin.Location.Y);
         var length = CoordToDxpFrac(pin.Length);
@@ -830,7 +829,9 @@ public sealed class SchLibWriter
             w.Write((byte)pin.SymbolOuterEdge);
             w.Write((byte)pin.SymbolInside);
             w.Write((byte)pin.SymbolOutside);
-            w.WritePascalShortString(pin.Description ?? string.Empty);
+            // The record holds the first 254 characters of the description, name and designator, in ANSI; the
+            // PinDesc and PinWideText side streams hold what it cannot.
+            w.WritePascalShortString(BinaryText(pin.Description));
             w.Write((byte)pin.FormalType);
             w.Write((byte)pin.ElectricalType);
             w.Write((byte)GetPinConglomerate(pin));
@@ -838,50 +839,16 @@ public sealed class SchLibWriter
             w.Write((short)locationX.num);
             w.Write((short)locationY.num);
             w.Write(pin.Color);
-            w.WritePascalShortString(pin.Name ?? string.Empty);
-            w.WritePascalShortString(pin.Designator ?? string.Empty);
-            w.WritePascalShortString(string.Empty); // SwapIdGroup (always empty in binary format)
-            // PartAndSequence: "{Part}|&|{Sequence}" when the pin has a swap-id field, else "".
-            // HasSwapIdField distinguishes the two (e.g. vendor MCU pins omit the field entirely).
-            var partAndSequence = string.Empty;
-            if (pin.HasSwapIdField)
-            {
-                var part = pin.SwapIdPart != null && pin.SwapIdPart != "0" ? pin.SwapIdPart : string.Empty;
-                partAndSequence = $"{part}|&|{pin.SwapIdSequence ?? string.Empty}";
-            }
-            w.WritePascalShortString(partAndSequence);
+            w.WritePascalShortString(BinaryText(pin.Name));
+            w.WritePascalShortString(BinaryText(pin.Designator));
+            w.WritePascalShortString(pin.SwapIdPin ?? string.Empty);
+            // "{part}|&|{partpin}", or empty for a pin read without the field (vendor MCU pins omit it).
+            w.WritePascalShortString(SchPinSideStreams.SwapIdPartAndPartPin(pin));
             w.WritePascalShortString(pin.DefaultValue ?? string.Empty);
         }, 0x01); // Flag = 1 for pin records
 
-        CollectPinAuxData(pin, pinIndex, pinsFrac, pinsSymbolLineWidth);
-    }
-
-    /// <summary>
-    /// Collects a pin's fractional-coordinate and symbol-line-width data for the auxiliary streams.
-    /// Called both when re-encoding a pin and when replaying its captured payload verbatim.
-    /// </summary>
-    private static void CollectPinAuxData(SchPin pin, int pinIndex,
-        Dictionary<int, (int x, int y, int length)> pinsFrac,
-        Dictionary<int, Dictionary<string, string>> pinsSymbolLineWidth)
-    {
-        var locationX = CoordToDxpFrac(pin.Location.X);
-        var locationY = CoordToDxpFrac(pin.Location.Y);
-        var length = CoordToDxpFrac(pin.Length);
-
-        // Store fractional parts if non-zero
-        if (locationX.frac != 0 || locationY.frac != 0 || length.frac != 0)
-        {
-            pinsFrac[pinIndex] = (locationX.frac, locationY.frac, length.frac);
-        }
-
-        // Store symbol line width only when non-default
-        if (pin.SymbolLineWidth != 0)
-        {
-            pinsSymbolLineWidth[pinIndex] = new Dictionary<string, string>
-            {
-                ["SYMBOL_LINEWIDTH"] = pin.SymbolLineWidth.ToString(CultureInfo.InvariantCulture)
-            };
-        }
+        static string BinaryText(string? text) =>
+            text is { Length: > SchPinSideStreams.BinaryTextLimit } ? text[..SchPinSideStreams.BinaryTextLimit] : text ?? string.Empty;
     }
 
     internal static byte GetPinConglomerate(SchPin pin)
@@ -1847,71 +1814,23 @@ public sealed class SchLibWriter
         index++;
     }
 
-    internal static void WritePinFrac(CompoundStorage storage, Dictionary<int, (int x, int y, int length)> data)
-    {
-        if (data.Count == 0) return;
-
-        var pinFracStream = storage.AddStream("PinFrac");
-        using var ms = new MemoryStream();
-        using var writer = new BinaryFormatWriter(ms, leaveOpen: true);
-
-        // Write header - Altium uses mixed case keys
-        var headerParams = new Dictionary<string, string>
-        {
-            ["HEADER"] = "PinFrac",
-            ["Weight"] = data.Count.ToString(CultureInfo.InvariantCulture)
-        };
-        writer.WriteCStringParameterBlock(headerParams);
-
-        // Write each pin's fractional data
-        foreach (var kvp in data)
-        {
-            WriteCompressedStorage(writer, kvp.Key.ToString(CultureInfo.InvariantCulture), w =>
-            {
-                w.Write(kvp.Value.x);
-                w.Write(kvp.Value.y);
-                w.Write(kvp.Value.length);
-            });
-        }
-
-        writer.Flush();
-        pinFracStream.SetData(ms.ToArray());
-    }
-
-    internal static void WritePinSymbolLineWidth(CompoundStorage storage, Dictionary<int, Dictionary<string, string>> data) =>
-        WritePinParameterStream(storage, "PinSymbolLineWidth", data);
-
     /// <summary>
-    /// Writes a per-pin auxiliary stream (PinSymbolLineWidth, PinFunctionData): a header naming the stream and how
-    /// many pins it holds, then one compressed UTF-16 parameter block per pin, named by the pin's index.
+    /// Writes a pin side stream when it has entries: a header naming the stream and how many entries it holds, then
+    /// each pin's entry, compressed and named by the pin's index.
     /// </summary>
-    private static void WritePinParameterStream(CompoundStorage storage, string streamName,
-        Dictionary<int, Dictionary<string, string>> data)
+    private static void WritePinSideStream(CompoundStorage storage, string streamName, List<(int Index, byte[] Entry)> entries)
     {
-        if (data.Count == 0) return;
+        if (entries.Count == 0) return;
 
-        var stream = storage.AddStream(streamName);
         using var ms = new MemoryStream();
         using var writer = new BinaryFormatWriter(ms, leaveOpen: true);
-
-        // Write header (C-string format for section-level blocks)
-        var headerParams = new Dictionary<string, string>
-        {
-            ["HEADER"] = streamName,
-            ["Weight"] = data.Count.ToString(CultureInfo.InvariantCulture)
-        };
-        writer.WriteCStringParameterBlock(headerParams);
-
-        foreach (var kvp in data)
-        {
-            WriteCompressedStorage(writer, kvp.Key.ToString(CultureInfo.InvariantCulture), w =>
-            {
-                w.WriteUnicodeParameterBlock(kvp.Value);
-            });
-        }
+        writer.WriteCStringParameterBlockRaw(
+            $"|HEADER={streamName}|Weight={entries.Count.ToString(CultureInfo.InvariantCulture)}");
+        foreach (var (index, entry) in entries)
+            WriteCompressedStorage(writer, index.ToString(CultureInfo.InvariantCulture), w => w.Write(entry));
 
         writer.Flush();
-        stream.SetData(ms.ToArray());
+        storage.AddStream(streamName).SetData(ms.ToArray());
     }
 
     private static void WriteCompressedStorage(BinaryFormatWriter writer, string name, Action<BinaryFormatWriter> writeContent)
@@ -2001,12 +1920,11 @@ public sealed class SchLibWriter
 
     internal static (int num, int frac) CoordToDxpFrac(Coord coord)
     {
-        // DXP units: 1 DXP unit = 10 mils = 100,000 raw internal units
-        // The 'num' is stored as Int16, the 'frac' captures sub-10-mil precision
-        var mils = coord.ToMils();
-        var num = (int)(mils / 10.0);
-        var frac = (int)Math.Round((mils / 10.0 - Math.Truncate(mils / 10.0)) * 100_000);
-        return (num, frac);
+        // DXP units: 1 DXP unit = 10 mils = 100,000 raw internal units. The whole units are stored as Int16 and the
+        // rest, below 10 mils, as a fraction. Altium splits with an integer division that truncates toward zero, so
+        // a negative coordinate has a negative fraction.
+        var raw = coord.ToRaw();
+        return (raw / 100_000, raw % 100_000);
     }
 
     /// <summary>

@@ -681,33 +681,19 @@ public sealed class SchDocReader
         pin.SymbolInside = dto.SymbolInside;
         pin.SymbolOutside = dto.SymbolOutside;
         pin.SymbolLineWidth = dto.SymbolLineWidth;
-        pin.SwapIdPart = dto.SwapIdPart.ToString(CultureInfo.InvariantCulture);
-        pin.PinPropagationDelay = (int)dto.PinPropagationDelay;
+        SchPinSideStreams.SetSwapIdPartAndPartPin(pin, ReadSwapIdPartAndPartPin(parameters));
+        pin.PinPropagationDelay = dto.PinPropagationDelay;
         pin.Functions = SchLibReader.ReadPinFunctions(parameters);
-        pin.DesignatorCustomFontId = dto.DesignatorCustomFontId;
-        pin.NameCustomFontId = dto.NameCustomFontId;
+        SchLibReader.ApplyPinTextSettings(pin, dto);
         pin.Width = dto.Width;
         pin.Color = dto.Color;
         pin.AreaColor = dto.AreaColor;
         pin.DefaultValue = dto.DefaultValue;
         pin.IsHidden = dto.IsHidden;
-        pin.DesignatorCustomColor = dto.DesignatorCustomColor;
-        pin.DesignatorCustomPositionMargin = dto.DesignatorCustomPositionMargin;
-        pin.DesignatorCustomPositionRotationAnchor = dto.DesignatorCustomPositionRotationAnchor;
-        pin.DesignatorCustomPositionRotationRelative = dto.DesignatorCustomPositionRotationRelative;
-        pin.DesignatorFontMode = dto.DesignatorFontMode;
-        pin.DesignatorPositionMode = dto.DesignatorPositionMode;
-        pin.NameCustomColor = dto.NameCustomColor;
-        pin.NameCustomPositionMargin = dto.NameCustomPositionMargin;
-        pin.NameCustomPositionRotationAnchor = dto.NameCustomPositionRotationAnchor;
-        pin.NameCustomPositionRotationRelative = dto.NameCustomPositionRotationRelative;
-        pin.NameFontMode = dto.NameFontMode;
-        pin.NamePositionMode = dto.NamePositionMode;
         pin.SwapIdPair = dto.SwapIdPair;
-        pin.SwapIdPartPin = dto.SwapIdPartPin;
         pin.SwapIdPin = dto.SwapIdPin;
         pin.HiddenNetName = dto.HiddenNetName;
-        pin.PinPackageLength = CoordFromDxp(dto.PinPackageLength, 0);
+        pin.PinPackageLength = CoordFromDxp(dto.PinPackageLength, dto.PinPackageLengthFrac);
         pin.OwnerIndex = dto.OwnerIndex;
         pin.IsNotAccessible = dto.IsNotAccessible;
         pin.IndexInSheet = dto.IndexInSheet;
@@ -718,6 +704,17 @@ public sealed class SchDocReader
         pin.Dimmed = dto.Dimmed;
         pin.UniqueId = dto.UniqueId;
         return pin;
+    }
+
+    /// <summary>
+    /// A placed pin's swap part and part-pin (<c>part|&amp;|partpin</c>). A schematic document writes the '|' of a value
+    /// as U+008E, and a value that is not plain ANSI also as UTF-8 under a <c>%UTF8%</c> key, where '|' is '¦'.
+    /// </summary>
+    private static string ReadSwapIdPartAndPartPin(Dictionary<string, string> parameters)
+    {
+        if (parameters.TryGetValue("%UTF8%SWAPIDPART", out var utf8))
+            return AltiumEncoding.DecodeUtf8ParameterValue(utf8).Replace('¦', '|');
+        return parameters.TryGetValue("SWAPIDPART", out var value) ? value.Replace('', '|') : string.Empty;
     }
 
     private static SchLine CreateLine(ParameterCollection p)

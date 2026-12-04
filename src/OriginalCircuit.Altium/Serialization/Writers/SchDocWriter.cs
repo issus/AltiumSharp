@@ -2,6 +2,7 @@ using System.Globalization;
 using OriginalCircuit.Altium.Models.Sch;
 using OriginalCircuit.Altium.Serialization.Compound;
 using OriginalCircuit.Altium.Serialization.Binary;
+using OriginalCircuit.Eda.Primitives;
 
 namespace OriginalCircuit.Altium.Serialization.Writers;
 
@@ -584,35 +585,49 @@ public sealed class SchDocWriter
         // Formal type
         AddNonZero(parameters, "FORMALTYPE", pin.FormalType);
 
-        // Swap IDs
-        if (!string.IsNullOrEmpty(pin.SwapIdPart))
-            parameters["SWAPIDPART"] = pin.SwapIdPart;
-        if (!string.IsNullOrEmpty(pin.SwapIdPair))
-            parameters["SWAPID_PAIR"] = pin.SwapIdPair;
-        if (!string.IsNullOrEmpty(pin.SwapIdPartPin))
-            parameters["SWAPID_PARTPIN"] = pin.SwapIdPartPin;
+        // Swap ids. The swap part field, "part|&|partpin", is written as Altium writes a '|' in a value: '¦' in its
+        // UTF-8 form and U+008E in its ANSI form.
         if (!string.IsNullOrEmpty(pin.SwapIdPin))
-            parameters["SWAPID_PIN"] = pin.SwapIdPin;
+            parameters["SwapIdPin"] = pin.SwapIdPin;
+        var swapPart = SchPinSideStreams.SwapIdPartAndPartPin(pin);
+        if (swapPart.Length > 0)
+        {
+            parameters["%UTF8%SwapIDPart"] = AltiumEncoding.EncodeUtf8ParameterValue(swapPart.Replace('|', '¦'));
+            parameters["||SwapIDPart"] = swapPart.Replace('|', '');
+        }
+        if (!string.IsNullOrEmpty(pin.SwapIdPair))
+            parameters["SwapIdPair"] = pin.SwapIdPair;
 
-        // Propagation delay — always write, using scientific notation format to match Altium's "0.000000E+000"
-        parameters["PINPROPAGATIONDELAY"] = ((double)pin.PinPropagationDelay).ToString("0.000000E+000", CultureInfo.InvariantCulture);
+        // Custom name and designator text settings, as Altium keeps them on a placed pin.
+        AddTextSettings("PinName_PositionConglomerate", "Name", pin.NamePositionMode, pin.NameCustomPositionRotationAnchor,
+            pin.NameCustomPositionRotationRelative, pin.NameCustomPositionMargin, pin.NameCustomPositionVerticalMargin,
+            pin.NameFontMode, pin.NameCustomFontId, pin.NameCustomColor);
+        AddTextSettings("PinDesignator_PositionConglomerate", "Designator", pin.DesignatorPositionMode,
+            pin.DesignatorCustomPositionRotationAnchor, pin.DesignatorCustomPositionRotationRelative,
+            pin.DesignatorCustomPositionMargin, pin.DesignatorCustomPositionVerticalMargin, pin.DesignatorFontMode,
+            pin.DesignatorCustomFontId, pin.DesignatorCustomColor);
 
-        // Font/position customization
-        AddNonZero(parameters, "DESIGNATOR.CUSTOMFONTID", pin.DesignatorCustomFontId);
-        AddNonZero(parameters, "DESIGNATOR.CUSTOMCOLOR", pin.DesignatorCustomColor);
-        AddNonZero(parameters, "DESIGNATOR.CUSTOMPOSITION.MARGIN", pin.DesignatorCustomPositionMargin);
-        AddNonZero(parameters, "DESIGNATOR.CUSTOMPOSITION.ROTATIONANCHOR", pin.DesignatorCustomPositionRotationAnchor);
-        AddBool(parameters, "DESIGNATOR.CUSTOMPOSITION.ROTATIONRELATIVE", pin.DesignatorCustomPositionRotationRelative);
-        AddNonZero(parameters, "DESIGNATOR.FONTMODE", pin.DesignatorFontMode);
-        AddNonZero(parameters, "DESIGNATOR.POSITIONMODE", pin.DesignatorPositionMode);
+        // Propagation delay, in seconds, as .NET's "E" format writes it (1.000000E-009).
+        parameters["PinPropagationDelay"] = pin.PinPropagationDelay.ToString("E", CultureInfo.InvariantCulture);
 
-        AddNonZero(parameters, "NAME.CUSTOMFONTID", pin.NameCustomFontId);
-        AddNonZero(parameters, "NAME.CUSTOMCOLOR", pin.NameCustomColor);
-        AddNonZero(parameters, "NAME.CUSTOMPOSITION.MARGIN", pin.NameCustomPositionMargin);
-        AddNonZero(parameters, "NAME.CUSTOMPOSITION.ROTATIONANCHOR", pin.NameCustomPositionRotationAnchor);
-        AddBool(parameters, "NAME.CUSTOMPOSITION.ROTATIONRELATIVE", pin.NameCustomPositionRotationRelative);
-        AddNonZero(parameters, "NAME.FONTMODE", pin.NameFontMode);
-        AddNonZero(parameters, "NAME.POSITIONMODE", pin.NamePositionMode);
+        void AddTextSettings(string settingsKey, string prefix, int positionMode, int anchor, int rotation, Coord margin,
+            Coord verticalMargin, int fontMode, int fontId, int color)
+        {
+            if (positionMode != SchPinSideStreams.Custom && fontMode != SchPinSideStreams.Custom)
+                return;
+            parameters[settingsKey] = SchPinSideStreams.TextSettings(positionMode, anchor, rotation, fontMode)
+                .ToString(CultureInfo.InvariantCulture);
+            if (positionMode == SchPinSideStreams.Custom)
+            {
+                SchLibWriter.AddCoordParam(parameters, prefix + "_CustomPosition_Margin", margin);
+                SchLibWriter.AddCoordParam(parameters, prefix + "_CustomPosition_VerticalMargin", verticalMargin);
+            }
+            if (fontMode == SchPinSideStreams.Custom)
+            {
+                AddNonZero(parameters, prefix + "_CustomFontID", fontId);
+                AddNonZero(parameters, prefix + "_CustomColor", color);
+            }
+        }
 
         // Other pin properties
         AddNonZero(parameters, "WIDTH", pin.Width);

@@ -1100,7 +1100,7 @@ public sealed class BinaryComparisonTests
     /// Round-trips every generated PcbLib/SchLib fixture and asserts each MCDF stream is
     /// byte-identical, turning the documented byte-fidelity milestones into an enforced baseline.
     /// The known-deliberate divergences (PcbLib pad/via identity-GUID blocks in the Data stream;
-    /// SchLib zlib-compressed pin-aux streams that decompress identically) are allowlisted.
+    /// SchLib zlib-compressed streams, whose pin side streams must still decompress identically) are allowlisted.
     /// </summary>
     [Fact]
     public void AllGeneratedFiles_EveryStream_ByteIdentical_ExceptKnownDivergences()
@@ -1165,6 +1165,10 @@ public sealed class BinaryComparisonTests
                 }
                 if (kvp.Value.AsSpan().SequenceEqual(rt))
                     continue;
+                // A pin side stream must hold the same entries once inflated; only its zlib bytes may differ.
+                if (AltiumResaveComparison.IsPinSideStream(kvp.Key.Split('/')[^1]) &&
+                    AltiumResaveComparison.SameCompressedEntries(kvp.Value, rt))
+                    continue;
                 var sameSize = kvp.Value.Length == rt.Length;
                 if (IsAllowedDivergence(kvp.Key, sameSize))
                     continue;
@@ -1183,13 +1187,12 @@ public sealed class BinaryComparisonTests
     /// </summary>
     private static bool IsAllowedDivergence(string streamKey, bool sameSize)
     {
-        // PCB 3D STEP models and SchLib pin-aux/storage streams are zlib-compressed; .NET's deflate
-        // emits different bytes than Altium's (madler) zlib, but the payload decompresses identically.
+        // PCB 3D STEP models and the SchLib image storage are zlib-compressed; .NET's deflate emits
+        // different bytes than Altium's (madler) zlib. (Pin side streams are compared inflated, above.)
         if (streamKey.Contains("/Models/", StringComparison.OrdinalIgnoreCase))
             return true;
-        foreach (var aux in new[] { "PinFrac", "PinSymbolLineWidth", "PinFunctionData", "PinWideText", "PinTextData", "Storage" })
-            if (streamKey.Contains(aux, StringComparison.OrdinalIgnoreCase))
-                return true;
+        if (streamKey.Contains("Storage", StringComparison.OrdinalIgnoreCase))
+            return true;
         // Pad/via records carry a 32-byte opaque identity-GUID block that is template-hardcoded/random
         // and not recoverable; it perturbs the Data stream content without changing its size.
         if (sameSize && streamKey.EndsWith("/Data", StringComparison.OrdinalIgnoreCase))

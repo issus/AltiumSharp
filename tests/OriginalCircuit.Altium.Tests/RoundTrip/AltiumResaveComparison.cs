@@ -25,9 +25,18 @@ internal static partial class AltiumResaveComparison
     private static partial Regex UniqueId();
 
     /// <summary>The streams whose blocks hold zlib-compressed entries after a parameter-block header.</summary>
-    private static bool IsCompressedStream(string name) =>
-        name is "Storage" or "PinFrac" or "PinSymbolLineWidth" or "PinFunctionData" or "PinPackageLength"
-            or "PinTextData" or "PinWideText" or "PinVerticalMarginData";
+    private static bool IsCompressedStream(string name) => name == "Storage" || IsPinSideStream(name);
+
+    /// <summary>Whether a stream is one of the pin side streams of a schematic library component.</summary>
+    public static bool IsPinSideStream(string name) =>
+        name is "PinFrac" or "PinDesc" or "PinMiscData" or "PinTextData" or "PinWideText" or "PinSymbolLineWidth"
+            or "PinPackageLength" or "PinPropagationDelay" or "PinFunctionData" or "PinVerticalMarginData";
+
+    /// <summary>
+    /// Whether two streams of compressed entries hold the same header and the same entries once inflated: the zlib
+    /// bytes Altium writes are not the ones .NET writes for the same content.
+    /// </summary>
+    public static bool SameCompressedEntries(byte[] a, byte[] b) => CompressedEntries(a).SequenceEqual(CompressedEntries(b));
 
     /// <summary>Every difference between <paramref name="expected"/> (Altium's) and <paramref name="actual"/> (ours).</summary>
     public static List<string> Differences(byte[] expected, byte[] actual)

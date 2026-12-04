@@ -106,35 +106,38 @@ public sealed class SchPin : ISchPin, ISchComponentChild
     public int SymbolLineWidth { get; set; }
 
     /// <summary>
-    /// Swap ID part for pin swapping.
+    /// The pin's part swap id. Altium keeps it with <see cref="SwapIdSequence"/> in one field,
+    /// <c>part|&amp;|partpin</c>.
     /// </summary>
     public string? SwapIdPart { get; set; }
 
     /// <summary>
-    /// Swap ID sequence (the text after the <c>|&amp;|</c> delimiter in the binary pin's
-    /// part-and-sequence field). Empty for most pins.
+    /// The pin's part-pin swap id: the text after the <c>|&amp;|</c> delimiter in Altium's swap part field. Empty for
+    /// most pins. <see cref="SwapIdPartPin"/> is the same value.
     /// </summary>
     public string? SwapIdSequence { get; set; }
 
     /// <summary>
-    /// Whether the binary pin record carries a part-and-sequence field with the <c>|&amp;|</c>
-    /// delimiter (Altium writes <c>"{part}|&amp;|{sequence}"</c>) versus an empty string. Defaults
-    /// to true to match Altium's usual output; set false when the source pin had no swap-id field.
+    /// Whether the pin has Altium's swap part field (<c>part|&amp;|partpin</c>) or an empty one. Defaults to true, as
+    /// Altium writes it; false for a pin read without it.
     /// </summary>
     internal bool HasSwapIdField { get; set; } = true;
 
     /// <summary>
-    /// Pin propagation delay.
+    /// The pin's propagation delay, in seconds (0 for none). A library keeps a nonzero delay beside the symbol's
+    /// records, in its PinPropagationDelay stream.
     /// </summary>
-    public int PinPropagationDelay { get; set; }
+    public double PinPropagationDelay { get; set; }
 
     /// <summary>
-    /// Custom font ID for the designator text.
+    /// The font of the designator text when <see cref="DesignatorFontMode"/> is custom: the 1-based id of a font in the
+    /// library's or document's font table.
     /// </summary>
     public int DesignatorCustomFontId { get; set; }
 
     /// <summary>
-    /// Custom font ID for the name text.
+    /// The font of the name text when <see cref="NameFontMode"/> is custom: the 1-based id of a font in the library's
+    /// or document's font table.
     /// </summary>
     public int NameCustomFontId { get; set; }
 
@@ -167,77 +170,100 @@ public sealed class SchPin : ISchPin, ISchComponentChild
     OriginalCircuit.Eda.Enums.PinElectricalType ISchPin.ElectricalType => AltiumEnumHelper.ToEdaPinElectricalType(ElectricalType);
 
     /// <summary>
-    /// Custom color for the designator text.
+    /// The colour of the designator text when <see cref="DesignatorFontMode"/> is custom.
     /// </summary>
     public int DesignatorCustomColor { get; set; }
 
     /// <summary>
-    /// Designator custom position margin.
+    /// The designator's distance from the pin along it when <see cref="DesignatorPositionMode"/> is custom (Altium's
+    /// horizontal margin).
     /// </summary>
-    public int DesignatorCustomPositionMargin { get; set; }
+    public Coord DesignatorCustomPositionMargin { get; set; }
 
     /// <summary>
-    /// Designator rotation anchor for custom positioning.
+    /// The designator's distance across the pin when <see cref="DesignatorPositionMode"/> is custom (Altium's vertical
+    /// margin).
+    /// </summary>
+    public Coord DesignatorCustomPositionVerticalMargin { get; set; }
+
+    /// <summary>
+    /// What a custom designator orientation turns with (<see cref="DesignatorPositionMode"/> custom): 0 for the pin, 1
+    /// for the component.
     /// </summary>
     public int DesignatorCustomPositionRotationAnchor { get; set; }
 
     /// <summary>
-    /// Whether designator rotation is relative to pin direction.
+    /// The custom designator orientation (<see cref="DesignatorPositionMode"/> custom), in quarter turns: 0 for 0°, 1 for
+    /// 90°, 2 for 180°, 3 for 270°.
     /// </summary>
-    public bool DesignatorCustomPositionRotationRelative { get; set; }
+    public int DesignatorCustomPositionRotationRelative { get; set; }
 
     /// <summary>
-    /// Designator font mode (0=Default, 1=Custom).
+    /// Whether the designator uses the default font (0) or <see cref="DesignatorCustomFontId"/> and
+    /// <see cref="DesignatorCustomColor"/> (1).
     /// </summary>
     public int DesignatorFontMode { get; set; }
 
     /// <summary>
-    /// Designator position mode (0=Default, 1=Custom).
+    /// Whether the designator is placed by default (0) or by its custom margins and orientation (1).
     /// </summary>
     public int DesignatorPositionMode { get; set; }
 
     /// <summary>
-    /// Custom color for the name text.
+    /// The colour of the name text when <see cref="NameFontMode"/> is custom.
     /// </summary>
     public int NameCustomColor { get; set; }
 
     /// <summary>
-    /// Name custom position margin.
+    /// The name's distance from the pin along it when <see cref="NamePositionMode"/> is custom (Altium's horizontal
+    /// margin).
     /// </summary>
-    public int NameCustomPositionMargin { get; set; }
+    public Coord NameCustomPositionMargin { get; set; }
 
     /// <summary>
-    /// Name rotation anchor for custom positioning.
+    /// The name's distance across the pin when <see cref="NamePositionMode"/> is custom (Altium's vertical margin).
+    /// </summary>
+    public Coord NameCustomPositionVerticalMargin { get; set; }
+
+    /// <summary>
+    /// What a custom name orientation turns with (<see cref="NamePositionMode"/> custom): 0 for the pin, 1 for the
+    /// component.
     /// </summary>
     public int NameCustomPositionRotationAnchor { get; set; }
 
     /// <summary>
-    /// Whether name rotation is relative to pin direction.
+    /// The custom name orientation (<see cref="NamePositionMode"/> custom), in quarter turns: 0 for 0°, 1 for 90°, 2
+    /// for 180°, 3 for 270°.
     /// </summary>
-    public bool NameCustomPositionRotationRelative { get; set; }
+    public int NameCustomPositionRotationRelative { get; set; }
 
     /// <summary>
-    /// Name font mode (0=Default, 1=Custom).
+    /// Whether the name uses the default font (0) or <see cref="NameCustomFontId"/> and <see cref="NameCustomColor"/>
+    /// (1).
     /// </summary>
     public int NameFontMode { get; set; }
 
     /// <summary>
-    /// Name position mode (0=Default, 1=Custom).
+    /// Whether the name is placed by default (0) or by its custom margins and orientation (1).
     /// </summary>
     public int NamePositionMode { get; set; }
 
     /// <summary>
-    /// Swap ID pair identifier.
+    /// The pin's pair swap id. A library keeps it beside the symbol's records, in its PinMiscData stream.
     /// </summary>
     public string? SwapIdPair { get; set; }
 
     /// <summary>
-    /// Swap ID part-pin identifier.
+    /// The pin's part-pin swap id: the same value as <see cref="SwapIdSequence"/>.
     /// </summary>
-    public string? SwapIdPartPin { get; set; }
+    public string? SwapIdPartPin
+    {
+        get => SwapIdSequence;
+        set => SwapIdSequence = value;
+    }
 
     /// <summary>
-    /// Swap ID pin identifier.
+    /// The pin's swap id (its pin swap group).
     /// </summary>
     public string? SwapIdPin { get; set; }
 
@@ -277,6 +303,12 @@ public sealed class SchPin : ISchPin, ISchComponentChild
     public List<string> Functions { get; set; } = new();
 
     /// <summary>
+    /// The functions selected for the pin from <see cref="Functions"/>, in order. Empty for a pin with none. A library
+    /// keeps them beside the symbol's records, in its PinFunctionData stream.
+    /// </summary>
+    public List<string> SelectedFunctions { get; set; } = new();
+
+    /// <summary>
     /// Whether this primitive is graphically locked.
     /// </summary>
     public bool GraphicallyLocked { get; set; }
@@ -297,7 +329,8 @@ public sealed class SchPin : ISchPin, ISchComponentChild
     public string? HiddenNetName { get; set; }
 
     /// <summary>
-    /// Pin package length for pad-to-pin mapping.
+    /// The pin's package length (the length of the connection from the die to the pad, for length matching). A library
+    /// keeps a nonzero length beside the symbol's records, in its PinPackageLength stream.
     /// </summary>
     public Coord PinPackageLength { get; set; }
 

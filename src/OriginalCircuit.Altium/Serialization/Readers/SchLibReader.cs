@@ -405,6 +405,8 @@ public sealed class SchLibReader
     {
         if (component.StorageClsid == Guid.Empty)
             component.StorageClsid = Guid.NewGuid();
+        // Altium Designer gives every pin with a custom text position its vertical margins.
+        component.OmitsPinVerticalMargins = false;
 
         // Each child with the parameters it owns: a parameter's OwnerIndex is its owner's record index (the
         // component's record is 0, so child i is record i + 1).
@@ -497,19 +499,8 @@ public sealed class SchLibReader
 
         var data = dataStream.GetData();
 
-        // Read auxiliary streams for pin data
-        byte[]? pinFracRawData = null;
-        byte[]? pinSymLineWidthRawData = null;
-        byte[]? pinFunctionRawData = null;
-        if (storage.TryGetStream("PinFrac", out var pinFracStream))
-            pinFracRawData = pinFracStream.GetData();
-        if (storage.TryGetStream("PinSymbolLineWidth", out var pinSymLineWidthStream))
-            pinSymLineWidthRawData = pinSymLineWidthStream.GetData();
-        if (storage.TryGetStream("PinFunctionData", out var pinFunctionStream))
-            pinFunctionRawData = pinFunctionStream.GetData();
-
-        // Parse PinFrac data to get fractional coordinate values for binary pin records
-        var pinFracData = ParsePinFracData(pinFracRawData);
+        // The pins' fractional coordinates, read with their records.
+        var pinFracData = ParsePinFracData(storage.TryGetStream("PinFrac", out var pinFracStream) ? pinFracStream.GetData() : null);
 
         using var ms = new MemoryStream(data);
         using var reader = new BinaryFormatReader(ms, leaveOpen: true);
@@ -600,11 +591,15 @@ public sealed class SchLibReader
                 component.Comment = param.Value;
         }
 
-        // Parse PinSymbolLineWidth auxiliary stream to set per-pin SymbolLineWidth values.
-        if (pinSymLineWidthRawData is { Length: > 0 })
-            ApplyPinSymbolLineWidths(component, pinSymLineWidthRawData);
-        if (pinFunctionRawData is { Length: > 0 })
-            ApplyPinFunctions(component, pinFunctionRawData);
+        // The rest of the pins' data, from the side streams beside the records, applied in the order Altium applies
+        // them. A library saved before Altium kept pin text vertical margins has no PinVerticalMarginData stream.
+        foreach (var streamName in SchPinSideStreams.Names)
+        {
+            if (streamName != "PinFrac" && storage.TryGetStream(streamName, out var sideStream))
+                ReadPinEntries(component, sideStream.GetData(), streamName,
+                    (pin, entry) => SchPinSideStreams.Apply(streamName, pin, entry));
+        }
+        component.OmitsPinVerticalMargins = !storage.TryGetStream("PinVerticalMarginData", out _);
 
         return component;
     }
@@ -707,17 +702,10 @@ public sealed class SchLibReader
         var color = reader.ReadInt32();
         var name = reader.ReadPascalShortString();
         var designator = reader.ReadPascalShortString();
-        var swapIdGroup = reader.ReadPascalShortString();
-        var partAndSequence = reader.ReadPascalShortString();
+        var swapIdPin = reader.ReadPascalShortString();
+        // The swap part and part-pin, "{part}|&|{partpin}", or empty for a pin saved without them.
+        var swapIdPartAndPartPin = reader.ReadPascalShortString();
         var defaultValue = reader.ReadPascalShortString();
-
-        // The part-and-sequence field is "{Part}|&|{Sequence}" when present, or an empty string when
-        // the pin has no swap-id field. Decode all three (part, sequence, presence) so the writer can
-        // reproduce the exact bytes without replaying the captured string.
-        var hasSwapIdField = partAndSequence.Length > 0;
-        var swapSepIndex = partAndSequence.IndexOf("|&|", StringComparison.Ordinal);
-        var swapIdPart = swapSepIndex >= 0 ? partAndSequence[..swapSepIndex] : partAndSequence;
-        var swapIdSequence = swapSepIndex >= 0 ? partAndSequence[(swapSepIndex + 3)..] : string.Empty;
 
         // Consume any remaining bytes in the block
         var consumed = (int)(reader.Position - startPos);
@@ -745,16 +733,10 @@ public sealed class SchLibReader
             ["COLOR"] = color.ToString(CultureInfo.InvariantCulture),
             ["NAME"] = name,
             ["DESIGNATOR"] = designator,
-            ["SWAPIDGROUP"] = swapIdGroup,
+            ["SWAPIDPIN"] = swapIdPin,
+            ["SWAPIDPART"] = swapIdPartAndPartPin,
             ["DEFAULTVALUE"] = defaultValue
         };
-
-        if (!string.IsNullOrEmpty(swapIdPart))
-            parameters["SWAPIDPART"] = swapIdPart;
-        if (!string.IsNullOrEmpty(swapIdSequence))
-            parameters["__SWAPIDSEQUENCE"] = swapIdSequence;
-        // Mark whether the |&| block was present (distinguishes "" from "|&|" on an empty pin).
-        parameters["__HASSWAPIDFIELD"] = hasSwapIdField ? "1" : "0";
 
         return parameters;
     }
@@ -1047,13 +1029,6 @@ public sealed class SchLibReader
     }
 
     /// <summary>
-    /// Parses the PinSymbolLineWidth auxiliary stream and applies SYMBOL_LINEWIDTH
-    /// values to the corresponding pins in the component.
-    /// Format: header block + per-pin compressed storage entries.
-    /// Each entry: int32 size header (low 24 bits = size, high byte = flags),
-    ///   0xD0 tag, Pascal string (pin index), int32 compressed size, zlib data.
-    /// </summary>
-    /// <summary>
     /// Parses the PinFrac auxiliary stream data to extract fractional coordinate values.
     /// Returns a dictionary keyed by pin index with (x, y, length) fractional values.
     /// </summary>
@@ -1146,22 +1121,6 @@ public sealed class SchLibReader
         }
     }
 
-    private void ApplyPinSymbolLineWidths(SchComponent component, byte[] data) =>
-        ReadPinParameterEntries(component, data, "PinSymbolLineWidth", (pin, parameters) =>
-        {
-            if (parameters.TryGetValue("SYMBOL_LINEWIDTH", out var lwStr) &&
-                int.TryParse(lwStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var lineWidth))
-                pin.SymbolLineWidth = lineWidth;
-        });
-
-    /// <summary>
-    /// Parses the PinFunctionData auxiliary stream (a pin's "Functions" property) and applies the functions, in
-    /// order, to the corresponding pins: <c>PINDEFINEDFUNCTIONSCOUNT=n</c> then <c>PINDEFINEDFUNCTION1..n</c>.
-    /// </summary>
-    private void ApplyPinFunctions(SchComponent component, byte[] data) =>
-        ReadPinParameterEntries(component, data, "PinFunctionData",
-            (pin, parameters) => pin.Functions = ReadPinFunctions(parameters));
-
     /// <summary>
     /// A pin's functions from its parameters: <c>PINDEFINEDFUNCTIONSCOUNT</c>, then <c>PINDEFINEDFUNCTION1..n</c>.
     /// A schematic document stores a function that is not plain ANSI twice, as UTF-8 under a <c>%UTF8%</c> key and
@@ -1187,12 +1146,10 @@ public sealed class SchLibReader
     }
 
     /// <summary>
-    /// Reads a per-pin auxiliary stream (PinSymbolLineWidth, PinFunctionData): a header parameter block, then
-    /// one compressed entry per pin, named by the pin's index among the component's pins, holding a UTF-16
-    /// parameter block that <paramref name="apply"/> applies to that pin.
+    /// Reads a pin side stream: a header parameter block, then one compressed entry per pin, named by the pin's index
+    /// among the component's pins. <paramref name="apply"/> is given each entry's pin and its inflated content.
     /// </summary>
-    private void ReadPinParameterEntries(SchComponent component, byte[] data, string streamName,
-        Action<SchPin, Dictionary<string, string>> apply)
+    private void ReadPinEntries(SchComponent component, byte[] data, string streamName, Action<SchPin, byte[]> apply)
     {
         if (data.Length == 0) return;
 
@@ -1201,71 +1158,46 @@ public sealed class SchLibReader
             using var ms = new MemoryStream(data);
             using var reader = new BinaryFormatReader(ms, leaveOpen: true);
 
-            // Skip header block (C-string parameter block with HEADER and WEIGHT)
-            var headerSize = reader.ReadInt32();
+            // Skip the header block (a C-string parameter block with HEADER and Weight).
+            var headerSize = reader.ReadInt32() & 0x00FFFFFF;
             if (headerSize > 0) reader.Skip(headerSize);
 
-            // Read per-pin compressed storage entries
             while (reader.HasMore)
             {
-                // Read block size header (same format as SchLib record: low 24 bits = size)
-                var sizeHeader = reader.ReadInt32();
-                var blockSize = sizeHeader & 0x00FFFFFF;
+                // Block size: the low 24 bits; the high byte is a flag.
+                var blockSize = reader.ReadInt32() & 0x00FFFFFF;
                 if (blockSize <= 0) break;
 
                 var blockStart = reader.Position;
 
-                // 0xD0 tag
-                var tag = reader.ReadByte();
-                if (tag != 0xD0) break;
+                if (reader.ReadByte() != 0xD0) break;
 
-                // Pascal string: pin index (1 byte length + chars)
-                var nameLen = reader.ReadByte();
-                var nameBytes = new byte[nameLen];
+                // Pascal string: the pin's index.
+                var nameBytes = new byte[reader.ReadByte()];
                 reader.ReadExact(nameBytes);
                 var pinIndexStr = AltiumEncoding.Windows1252.GetString(nameBytes);
 
-                // Compressed data block: int32 size + zlib data
+                // int32 size + zlib data.
                 var compressedSize = reader.ReadInt32();
-                if (compressedSize <= 0 || compressedSize > 1_000_000)
+                if (compressedSize > 0 && compressedSize <= blockSize)
                 {
-                    reader.Skip((int)(blockSize - (reader.Position - blockStart)));
-                    continue;
-                }
-
-                var compressedData = new byte[compressedSize];
-                reader.ReadExact(compressedData);
-
-                if (compressedData.Length >= 2)
-                {
+                    var compressedData = new byte[compressedSize];
+                    reader.ReadExact(compressedData);
                     try
                     {
-                        // A small parameter block; a record that inflates to far more is damaged.
-                        var decompressed = Inflater.Inflate(compressedData, MaxPinRecordBytes)
-                            ?? throw new InvalidDataException("Pin record inflates past its limit.");
-
-                        // Parse decompressed data as Unicode parameter block:
-                        // int32 innerSize + UTF-16LE string data
-                        if (decompressed.Length >= 4)
-                        {
-                            var innerSize = BitConverter.ToInt32(decompressed, 0);
-                            if (innerSize > 0 && decompressed.Length >= 4 + innerSize &&
-                                int.TryParse(pinIndexStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var idx) &&
-                                idx >= 0 && idx < component.Pins.Count)
-                            {
-                                var paramString = Encoding.Unicode.GetString(decompressed, 4, innerSize);
-                                apply((SchPin)component.Pins[idx], ParseParameters(paramString));
-                            }
-                        }
+                        var entry = Inflater.Inflate(compressedData, MaxPinRecordBytes)
+                            ?? throw new InvalidDataException("Pin entry inflates past its limit.");
+                        if (int.TryParse(pinIndexStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var idx) &&
+                            idx >= 0 && idx < component.Pins.Count)
+                            apply((SchPin)component.Pins[idx], entry);
                     }
                     catch (InvalidDataException)
                     {
-                        // Corrupted compressed data; skip this entry
                         _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning, $"Corrupted compressed data at entry {pinIndexStr}", streamName));
                     }
                 }
 
-                // Ensure we advance to end of block
+                // Advance to the end of the block.
                 var consumed = reader.Position - blockStart;
                 if (consumed < blockSize)
                     reader.Skip((int)(blockSize - consumed));
@@ -1274,7 +1206,7 @@ public sealed class SchLibReader
         catch (Exception ex) when (ex is EndOfStreamException or InvalidDataException or IOException
             or FormatException or OverflowException or ArgumentOutOfRangeException)
         {
-            // Non-critical: if parsing fails, the pins keep their defaults
+            // Non-critical: if parsing fails, the pins keep what they have
             _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning, $"Failed to parse the {streamName} stream", streamName));
         }
     }
@@ -1482,32 +1414,21 @@ public sealed class SchLibReader
         pin.SymbolInside = dto.SymbolInside;
         pin.SymbolOutside = dto.SymbolOutside;
         pin.SymbolLineWidth = dto.SymbolLineWidth;
-        pin.SwapIdPart = dto.SwapIdPart.ToString(CultureInfo.InvariantCulture);
-        pin.PinPropagationDelay = (int)dto.PinPropagationDelay;
-        pin.DesignatorCustomFontId = dto.DesignatorCustomFontId;
-        pin.NameCustomFontId = dto.NameCustomFontId;
+        // The swap part field ("part|&|partpin") is read from the record itself: a '|' in a value does not survive
+        // the parameter string the DTO is read from.
+        if (parameters.TryGetValue("SWAPIDPART", out var swapIdPart))
+            SchPinSideStreams.SetSwapIdPartAndPartPin(pin, swapIdPart);
+        pin.PinPropagationDelay = dto.PinPropagationDelay;
+        ApplyPinTextSettings(pin, dto);
         pin.Width = dto.Width;
         pin.Color = dto.Color;
         pin.AreaColor = dto.AreaColor;
         pin.DefaultValue = dto.DefaultValue;
         pin.IsHidden = dto.IsHidden || (cong & 0x04) != 0; // hidden flag lives in the conglomerate for binary pins
-        pin.DesignatorCustomColor = dto.DesignatorCustomColor;
-        pin.DesignatorCustomPositionMargin = dto.DesignatorCustomPositionMargin;
-        pin.DesignatorCustomPositionRotationAnchor = dto.DesignatorCustomPositionRotationAnchor;
-        pin.DesignatorCustomPositionRotationRelative = dto.DesignatorCustomPositionRotationRelative;
-        pin.DesignatorFontMode = dto.DesignatorFontMode;
-        pin.DesignatorPositionMode = dto.DesignatorPositionMode;
-        pin.NameCustomColor = dto.NameCustomColor;
-        pin.NameCustomPositionMargin = dto.NameCustomPositionMargin;
-        pin.NameCustomPositionRotationAnchor = dto.NameCustomPositionRotationAnchor;
-        pin.NameCustomPositionRotationRelative = dto.NameCustomPositionRotationRelative;
-        pin.NameFontMode = dto.NameFontMode;
-        pin.NamePositionMode = dto.NamePositionMode;
         pin.SwapIdPair = dto.SwapIdPair;
-        pin.SwapIdPartPin = dto.SwapIdPartPin;
         pin.SwapIdPin = dto.SwapIdPin;
         pin.HiddenNetName = dto.HiddenNetName;
-        pin.PinPackageLength = CoordFromDxp(dto.PinPackageLength, 0);
+        pin.PinPackageLength = CoordFromDxp(dto.PinPackageLength, dto.PinPackageLengthFrac);
         pin.OwnerIndex = dto.OwnerIndex;
         // For binary pins these flags live in the conglomerate byte (like IsHidden at 0x04 above),
         // not in separate params, so OR them in so the writer re-encodes the exact byte.
@@ -1519,12 +1440,53 @@ public sealed class SchLibReader
         pin.Disabled = dto.Disabled;
         pin.Dimmed = dto.Dimmed;
         pin.UniqueId = dto.UniqueId;
-        if (parameters.TryGetValue("__SWAPIDSEQUENCE", out var swapSeq))
-            pin.SwapIdSequence = swapSeq;
-        if (parameters.TryGetValue("__HASSWAPIDFIELD", out var hasSwap))
-            pin.HasSwapIdField = hasSwap == "1";
 
         return pin;
+    }
+
+    /// <summary>
+    /// Sets a pin's custom name and designator text settings from its record. A schematic document's pin record keeps
+    /// each text's settings in a <c>PinName_PositionConglomerate</c> / <c>PinDesignator_PositionConglomerate</c> byte
+    /// (laid out as <see cref="SchPinSideStreams.TextSettings"/> writes it), with the margins when the position is custom
+    /// and the font and colour when the font is. A library's binary pin record holds none of them: its PinTextData and
+    /// PinVerticalMarginData side streams do.
+    /// </summary>
+    internal static void ApplyPinTextSettings(SchPin pin, SchPinDto dto)
+    {
+        var name = dto.NamePositionConglomerate;
+        pin.NamePositionMode = (name & 1) != 0 ? SchPinSideStreams.Custom : 0;
+        if (pin.NamePositionMode == SchPinSideStreams.Custom)
+        {
+            pin.NameCustomPositionRotationAnchor = (name & 2) != 0 ? 1 : 0;
+            pin.NameCustomPositionRotationRelative = (name & 0xC) >> 2;
+            pin.NameCustomPositionMargin = CoordFromDxp(dto.NameCustomPositionMargin, dto.NameCustomPositionMarginFrac);
+            pin.NameCustomPositionVerticalMargin =
+                CoordFromDxp(dto.NameCustomPositionVerticalMargin, dto.NameCustomPositionVerticalMarginFrac);
+        }
+        pin.NameFontMode = (name & 0x10) != 0 ? SchPinSideStreams.Custom : 0;
+        if (pin.NameFontMode == SchPinSideStreams.Custom)
+        {
+            pin.NameCustomFontId = dto.NameCustomFontId;
+            pin.NameCustomColor = dto.NameCustomColor;
+        }
+
+        var designator = dto.DesignatorPositionConglomerate;
+        pin.DesignatorPositionMode = (designator & 1) != 0 ? SchPinSideStreams.Custom : 0;
+        if (pin.DesignatorPositionMode == SchPinSideStreams.Custom)
+        {
+            pin.DesignatorCustomPositionRotationAnchor = (designator & 2) != 0 ? 1 : 0;
+            pin.DesignatorCustomPositionRotationRelative = (designator & 0xC) >> 2;
+            pin.DesignatorCustomPositionMargin =
+                CoordFromDxp(dto.DesignatorCustomPositionMargin, dto.DesignatorCustomPositionMarginFrac);
+            pin.DesignatorCustomPositionVerticalMargin =
+                CoordFromDxp(dto.DesignatorCustomPositionVerticalMargin, dto.DesignatorCustomPositionVerticalMarginFrac);
+        }
+        pin.DesignatorFontMode = (designator & 0x10) != 0 ? SchPinSideStreams.Custom : 0;
+        if (pin.DesignatorFontMode == SchPinSideStreams.Custom)
+        {
+            pin.DesignatorCustomFontId = dto.DesignatorCustomFontId;
+            pin.DesignatorCustomColor = dto.DesignatorCustomColor;
+        }
     }
 
     private static SchLine CreateLine(Dictionary<string, string> parameters)

@@ -8,9 +8,10 @@ namespace OriginalCircuit.Altium.Tests.RoundTrip;
 
 /// <summary>
 /// Corpus-wide byte-fidelity guard: every Altium file under TestData/PrivateTestData must round-trip
-/// (read → write) byte-for-byte, EXCEPT the zlib-compressed embedded-blob streams (STEP 3D models,
-/// embedded images, and the pin auxiliary streams). Those differ only because .NET's deflate is not
-/// byte-identical to Altium's madler zlib; their decompressed content is preserved. Any NEW non-zlib
+/// (read → write) byte-for-byte, EXCEPT the zlib-compressed embedded-blob streams (STEP 3D models and
+/// embedded images). Those differ only because .NET's deflate is not byte-identical to Altium's madler
+/// zlib. A schematic library's pin side streams, compressed the same way, must hold the same entries once
+/// inflated. Any NEW non-zlib
 /// stream difference is a fidelity regression and fails the test. A schematic library in the older format is
 /// instead saved in the current format, as Altium Designer saves it (compared with Altium Designer's own save of it
 /// where the test data has one), and that save must then round-trip byte-for-byte.
@@ -32,10 +33,7 @@ public sealed class ByteFidelityCorpusTests
              || parent.Equals("ModelsNoEmbed", StringComparison.OrdinalIgnoreCase))
             && int.TryParse(name, out _))
             return true;
-        return name.Equals("Storage", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("PinFrac", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("PinSymbolLineWidth", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("PinFunctionData", StringComparison.OrdinalIgnoreCase);
+        return name.Equals("Storage", StringComparison.OrdinalIgnoreCase);
     }
 
     [SkippableTheory]
@@ -85,7 +83,9 @@ public sealed class ByteFidelityCorpusTests
                 var has2 = r.TryGetValue(key, out var b);
                 if (!has1) failures.Add($"{Path.GetFileName(file)}: extra stream {key}");
                 else if (!has2) failures.Add($"{Path.GetFileName(file)}: missing stream {key}");
-                else if (!a!.AsSpan().SequenceEqual(b!))
+                else if (!a!.AsSpan().SequenceEqual(b!) &&
+                         !(AltiumResaveComparison.IsPinSideStream(key.Split('/')[^1]) &&
+                           AltiumResaveComparison.SameCompressedEntries(a, b!)))
                     failures.Add($"{Path.GetFileName(file)}: {key} differs (len {a.Length}->{b.Length} @{FirstDiff(a, b)})");
             }
         }
