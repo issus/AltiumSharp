@@ -662,12 +662,27 @@ public sealed class PcbPad : IPcbPad
     /// </summary>
     public List<PadFullStackEntry> FullStackEntries { get; } = new();
 
+    private Guid _identityGuid = Guid.NewGuid();
+
     /// <summary>
-    /// Per-pad unique identity GUID (SubRecord-5 offsets 126-141, "GUID-A"). Round-tripped from a
-    /// loaded pad; a fresh GUID for a new pad (Altium does not enforce uniqueness — duplicates load
-    /// fine — but distinct ids match how Altium creates primitives).
+    /// Pad-stack identity GUID (SubRecord-5 offsets 126-141, "GUID-A"). Altium gives the pads and vias of a
+    /// library that share a stack (size, shape, hole, layers, mask and relief settings, but not position,
+    /// rotation or designator) one value, and each stack its own. Round-tripped from a loaded pad. A new pad
+    /// starts with a fresh GUID, which the PcbLib writer replaces with its library's GUID for the pad's stack
+    /// unless this was set.
     /// </summary>
-    public Guid IdentityGuid { get; set; } = Guid.NewGuid();
+    public Guid IdentityGuid
+    {
+        get => _identityGuid;
+        set
+        {
+            _identityGuid = value;
+            IsIdentityGuidSet = true;
+        }
+    }
+
+    /// <summary>Whether <see cref="IdentityGuid"/> was set (read from a file, or by the caller).</summary>
+    internal bool IsIdentityGuidSet { get; private set; }
 
     /// <summary>
     /// Library-scoped identity GUID (SubRecord-5 offsets 142-157, "GUID-B"): Altium gives every pad and via

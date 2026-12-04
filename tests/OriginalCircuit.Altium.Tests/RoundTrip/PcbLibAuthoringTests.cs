@@ -171,13 +171,13 @@ public sealed partial class PcbLibAuthoringTests
     }
 
     [Fact]
-    public void LibraryHeader_IsAltiumsBlankLibraryHeaderFilledInOnSave()
+    public async Task LibraryHeader_IsAltiumsBlankLibraryHeaderFilledInOnSave()
     {
         var library = Library(Footprint("TH", c => c.AddPad(new PcbPad { Location = P(0, 0), Designator = "1" })));
         var path = Path.Combine(Path.GetTempPath(), $"PcbLibAuthoring_{Guid.NewGuid():N}.PcbLib");
         try
         {
-            library.SaveAsync(path).AsTask().GetAwaiter().GetResult();
+            await library.SaveAsync(path);
             var header = Read(File.ReadAllBytes(path)).LibraryParametersOrdered!;
             var template = BlankTemplateHeader();
 
@@ -302,6 +302,54 @@ public sealed partial class PcbLibAuthoringTests
         Assert.Single(guids.Distinct());
         Assert.NotEqual(Guid.Empty, guids[0]);
         Assert.NotEqual(guids[0], other);
+    }
+
+    [Fact]
+    public void PadsAndVias_WithTheSameStack_ShareOneIdentityGuidAcrossTheLibrary()
+    {
+        // As Altium Designer writes them: same-stack through-hole pads in both footprints (one rotated) share a
+        // GUID, a larger pad has its own, the SMD pads share another, and the vias another.
+        PcbPad Th(double x, string designator, double size = 60) => new()
+        {
+            Location = P(x, 0), Designator = designator, HoleSize = Coord.FromMils(30),
+            SizeTop = new CoordPoint(Coord.FromMils(size), Coord.FromMils(size)),
+        };
+        PcbPad Smd(double x, string designator) => new()
+        {
+            Location = P(x, 200), Designator = designator, Layer = 1, HoleSize = Coord.FromMils(0),
+            SizeTop = new CoordPoint(Coord.FromMils(40), Coord.FromMils(20)), ShapeTop = PadShape.Rectangular,
+        };
+        var preset = Guid.NewGuid();
+        var library = Library(
+            Footprint("F1", c =>
+            {
+                c.AddPad(Th(0, "1"));
+                c.AddPad(Th(100, "2"));
+                var rotated = Th(200, "3");
+                rotated.Rotation = 90;
+                c.AddPad(rotated);
+                c.AddPad(Th(300, "4", size: 70));
+                c.AddPad(Smd(0, "5"));
+                c.AddVia(new PcbVia { Location = P(0, 400) });
+            }),
+            Footprint("F2", c =>
+            {
+                c.AddPad(Th(0, "1"));
+                c.AddPad(Smd(0, "2"));
+                c.AddVia(new PcbVia { Location = P(100, 400) });
+                c.AddPad(new PcbPad { Location = P(500, 0), Designator = "3", IdentityGuid = preset });
+            }));
+
+        List<Guid> Guids(PcbLibrary lib) => lib.Components.Cast<PcbComponent>()
+            .SelectMany(c => c.Pads.Cast<PcbPad>().Select(p => p.IdentityGuid).Concat(c.Vias.Cast<PcbVia>().Select(v => v.IdentityGuid)))
+            .ToList();
+        var guids = Guids(Read(Write(library)));
+
+        // F1: pads 1-5, via; F2: pads 1, 2, 3, via.
+        var (th, big, smd, via) = (guids[0], guids[3], guids[4], guids[5]);
+        Assert.Equal([th, th, th, big, smd, via, th, smd, preset, via], guids);
+        Assert.Equal(5, guids.Distinct().Count());
+        Assert.Equal(guids, Guids(Read(Write(library))));
     }
 
     [Fact]

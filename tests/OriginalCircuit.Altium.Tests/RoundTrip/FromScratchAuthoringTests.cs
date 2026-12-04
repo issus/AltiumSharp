@@ -36,12 +36,13 @@ public sealed class FromScratchAuthoringTests
     }
 
     [Fact]
-    public void PcbLib_FromScratch_PadsGetDistinctIdentityGuids()
+    public void PcbLib_FromScratch_PadsGetTheirStacksIdentityGuid()
     {
         var library = new PcbLibrary();
         var component = PcbComponent.Create("R0402")
             .AddPad(p => p.At(Coord.FromMils(-25), Coord.FromMils(0)).Size(Coord.FromMils(30), Coord.FromMils(40)).WithDesignator("1").Layer(1))
             .AddPad(p => p.At(Coord.FromMils(25), Coord.FromMils(0)).Size(Coord.FromMils(30), Coord.FromMils(40)).WithDesignator("2").Layer(1))
+            .AddPad(p => p.At(Coord.FromMils(75), Coord.FromMils(0)).Size(Coord.FromMils(30), Coord.FromMils(50)).WithDesignator("3").Layer(1))
             .Build();
         library.Add(component);
 
@@ -50,10 +51,12 @@ public sealed class FromScratchAuthoringTests
         ms.Position = 0;
         var comp = (PcbComponent)new PcbLibReader().Read(ms).Components.First();
 
-        Assert.Equal(2, comp.Pads.Count);
+        Assert.Equal(3, comp.Pads.Count);
         var ids = comp.Pads.Cast<PcbPad>().Select(p => p.IdentityGuid).ToList();
         Assert.All(ids, g => Assert.NotEqual(Guid.Empty, g));
-        Assert.NotEqual(ids[0], ids[1]); // each authored pad gets its own identity, not one shared template GUID
+        // As Altium Designer writes them: pads with the same stack share one identity, a different stack has its own.
+        Assert.Equal(ids[0], ids[1]);
+        Assert.NotEqual(ids[0], ids[2]);
     }
 
     [Fact]

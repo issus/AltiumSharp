@@ -57,6 +57,12 @@ public sealed class PcbLibrary : IPcbLibrary
     internal Guid PadViaGuid { get; set; } = Guid.NewGuid();
 
     /// <summary>
+    /// The identity GUID ("GUID-A") Altium gives every pad, or every via, of a library with the same stack,
+    /// keyed by the stack; given on save to new pads and vias, so every save of this library writes the same.
+    /// </summary>
+    internal Dictionary<string, Guid> StackGuids { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// True for a library built in code rather than read from a file: it is written with the library header,
     /// version messages and font table Altium Designer gives a library it creates.
     /// </summary>

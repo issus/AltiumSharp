@@ -302,11 +302,26 @@ public sealed class PcbVia : IPcbVia
     /// </summary>
     public Coord[] Diameters { get; } = new Coord[32];
 
+    private Guid _identityGuid = Guid.NewGuid();
+
     /// <summary>
-    /// Per-via unique identity GUID (SubRecord-1 offsets 259-274, "uid"). Round-tripped from a loaded
-    /// via; a fresh GUID for a new via.
+    /// Via-stack identity GUID (SubRecord-1 offsets 259-274, "uid"). Altium gives the vias of a library that
+    /// share a stack (diameters, hole, layers, mask and relief settings, but not position) one value, and each
+    /// stack its own. Round-tripped from a loaded via. A new via starts with a fresh GUID, which the PcbLib
+    /// writer replaces with its library's GUID for the via's stack unless this was set.
     /// </summary>
-    public Guid IdentityGuid { get; set; } = Guid.NewGuid();
+    public Guid IdentityGuid
+    {
+        get => _identityGuid;
+        set
+        {
+            _identityGuid = value;
+            IsIdentityGuidSet = true;
+        }
+    }
+
+    /// <summary>Whether <see cref="IdentityGuid"/> was set (read from a file, or by the caller).</summary>
+    internal bool IsIdentityGuidSet { get; private set; }
 
     /// <summary>
     /// Library-scoped identity GUID (SubRecord-1 offsets 275-290, "sig"): Altium gives every pad and via of a

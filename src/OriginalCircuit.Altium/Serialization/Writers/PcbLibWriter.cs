@@ -392,15 +392,77 @@ public sealed class PcbLibWriter
         dataStream.SetData(ms.ToArray());
     }
 
-    // Pads and vias of a library Altium creates share one identity GUID ("GUID-B"); give a new pad or via
-    // without one the library's. A footprint read from a file keeps what it had (zero in older libraries).
+    // Pads and vias of a library Altium creates share one identity GUID ("GUID-B"), and those with the same
+    // stack share another ("GUID-A", one per stack across the library); give a new pad or via the library's.
+    // A footprint read from a file keeps what it had (zero GUID-B in older libraries).
     private static void AssignPadViaGuids(PcbLibrary library, PcbComponent component)
     {
         if (component.IsLoadedFromLibrary) return;
         foreach (var pad in component.Pads.Cast<PcbPad>())
+        {
             if (pad.IdentityGuidB == Guid.Empty) pad.IdentityGuidB = library.PadViaGuid;
+            if (!pad.IsIdentityGuidSet) pad.IdentityGuid = StackGuid(library, "pad:" + PadStackKey(pad));
+        }
         foreach (var via in component.Vias.Cast<PcbVia>())
+        {
             if (via.IdentityGuidB == Guid.Empty) via.IdentityGuidB = library.PadViaGuid;
+            if (!via.IsIdentityGuidSet) via.IdentityGuid = StackGuid(library, "via:" + ViaStackKey(via));
+        }
+    }
+
+    private static Guid StackGuid(PcbLibrary library, string stackKey)
+    {
+        if (!library.StackGuids.TryGetValue(stackKey, out var guid))
+            library.StackGuids[stackKey] = guid = Guid.NewGuid();
+        return guid;
+    }
+
+    // A pad's stack: the record the writer produces for it, leaving out its designator and net string, its
+    // net and component indexes, whether it is locked, where it is (location, rotation) and its identity GUIDs.
+    private static string PadStackKey(PcbPad pad)
+    {
+        var blocks = WrittenBlocks(w => WritePad(w, pad));   // designator, 2, net string, 4, main, size/shape
+        var main = blocks[4];
+        MaskInstanceData(main);
+        Array.Clear(main, 52, 8);                             // rotation
+        Array.Clear(main, 126, 32);                           // GUID-A, GUID-B
+        return Convert.ToHexString([.. blocks[1], .. blocks[3], .. main, .. blocks[5]]);
+    }
+
+    // A via's stack: its record without its net and component indexes, lock flag, location and identity GUIDs.
+    private static string ViaStackKey(PcbVia via)
+    {
+        var record = WrittenBlocks(w => WriteVia(w, via))[0];
+        MaskInstanceData(record);
+        Array.Clear(record, 259, 32);                         // uid, sig
+        return Convert.ToHexString(record);
+    }
+
+    // Clears a pad or via record's lock flag, net/polygon/component indexes and location (offsets 3-20).
+    private static void MaskInstanceData(byte[] record)
+    {
+        record[1] &= unchecked((byte)~PcbBinaryConstants.FlagUnlocked);
+        Array.Clear(record, 3, 18);
+    }
+
+    // The length-prefixed blocks a record writer produces, without their length prefixes.
+    private static List<byte[]> WrittenBlocks(Action<BinaryFormatWriter> write)
+    {
+        using var ms = new MemoryStream();
+        using (var writer = new BinaryFormatWriter(ms, leaveOpen: true))
+        {
+            write(writer);
+            writer.Flush();
+        }
+        var bytes = ms.ToArray();
+        var blocks = new List<byte[]>();
+        for (var pos = 0; pos + 4 <= bytes.Length;)
+        {
+            var size = BitConverter.ToInt32(bytes, pos) & BinaryFormatReader.BlockSizeMask;
+            blocks.Add(bytes[(pos + 4)..(pos + 4 + size)]);
+            pos += 4 + size;
+        }
+        return blocks;
     }
 
     private static void WriteFootprint(CompoundFileAccessor cf, PcbComponent component, Dictionary<string, string> sectionKeys)
