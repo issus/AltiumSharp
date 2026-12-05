@@ -12,15 +12,38 @@ public sealed class PcbComponentBody : IPcbComponentBody
     /// <inheritdoc />
     public IReadOnlyList<CoordPoint> Outline => _outline;
 
-    /// <summary>
-    /// Layer name (e.g., "MECHANICAL1").
-    /// </summary>
-    public string LayerName { get; set; } = "MECHANICAL1";
+    private string _layerName = "MECHANICAL1";
+    private int _layer = 57;
 
     /// <summary>
-    /// Mechanical layer ID (default 57 = Mechanical 1).
+    /// Layer name as the file stores it (e.g., "MECHANICAL1"). Setting it also sets <see cref="Layer"/> when the
+    /// name is a layer.
     /// </summary>
-    public int Layer { get; set; } = 57;
+    public string LayerName
+    {
+        get => _layerName;
+        set
+        {
+            _layerName = value;
+            if (Serialization.Writers.PcbLibWriter.LayerNameToLayer(value) is not 0 and var layer) _layer = layer;
+        }
+    }
+
+    /// <summary>
+    /// Layer id (default 57 = Mechanical 1; Mechanical 17–32 are <c>0x01020000 + N</c>, see
+    /// <see cref="PcbMechanicalLayer.LayerId"/>). Setting it also sets <see cref="LayerName"/>, which is what the
+    /// file stores.
+    /// </summary>
+    public int Layer
+    {
+        get => _layer;
+        set
+        {
+            _layer = value;
+            var name = Serialization.Writers.PcbDocWriter.LayerByteToName(value);
+            if (!name.All(char.IsAsciiDigit)) _layerName = name; // a layer with no name leaves the stored name
+        }
+    }
 
     /// <summary>Net index into the board's net list (0xFFFF = no net).</summary>
     public ushort NetIndex { get; set; } = 0xFFFF;

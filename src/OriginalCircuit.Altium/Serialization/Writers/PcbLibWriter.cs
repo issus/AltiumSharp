@@ -199,8 +199,11 @@ public sealed class PcbLibWriter
         WriteAdditionalLibraryStreams(libraryStorage, library);
     }
 
+    // Changed mechanical layer types are written into the table as Altium writes them.
     private static void WriteLayerKindMapping(CompoundStorage libraryStorage, PcbLibrary library)
-        => WriteLayerKindMapping(libraryStorage, library.LayerKindMapping);
+        => WriteLayerKindMapping(libraryStorage, library.ModifiedMechanicalLayers is { } layers
+            ? PcbMechanicalLayerHeader.BuildKindMapping(layers, library.LayerKindMapping)
+            : library.LayerKindMapping);
 
     internal static void WriteLayerKindMapping(CompoundStorage parentStorage, PcbLayerKindMapping lkm)
     {
@@ -356,6 +359,12 @@ public sealed class PcbLibWriter
             // The header is an ordered parameter list with duplicate RECORD=Board markers;
             // serialize it verbatim from the ordered model (no WEIGHT key is injected — the
             // PcbLib library header does not carry one; the footprint count follows separately).
+            // Changed mechanical layers are written into a copy.
+            if (library.ModifiedMechanicalLayers is { } layers)
+            {
+                ordered = new List<KeyValuePair<string, string>>(ordered);
+                PcbMechanicalLayerHeader.Apply(ordered, layers);
+            }
             var sb = new System.Text.StringBuilder();
             foreach (var kvp in ordered)
                 sb.Append('|').Append(kvp.Key).Append('=').Append(kvp.Value);
@@ -364,6 +373,13 @@ public sealed class PcbLibWriter
         else if (library.LibraryParameters != null && library.LibraryParameters.Count > 0)
         {
             var headerParams = new Dictionary<string, string>(library.LibraryParameters, StringComparer.OrdinalIgnoreCase);
+            if (library.ModifiedMechanicalLayers is { } layers)
+            {
+                var list = headerParams.ToList();
+                PcbMechanicalLayerHeader.Apply(list, layers);
+                headerParams = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (key, value) in list) headerParams[key] = value;
+            }
             headerParams["WEIGHT"] = library.Components.Count.ToString();
             writer.WriteCStringParameterBlock(headerParams);
         }
@@ -372,8 +388,10 @@ public sealed class PcbLibWriter
             // A library built in code: the header Altium Designer writes for a library it created (layer
             // stack, colours, rules, view settings), with this file's path, the save time, the library's
             // own GUIDs and the layers its current footprint uses.
+            var header = PcbBlankLibrary.CreateHeader(library, fileName, DateTime.Now);
+            if (library.ModifiedMechanicalLayers is { } layers) PcbMechanicalLayerHeader.Apply(header, layers);
             var sb = new System.Text.StringBuilder();
-            foreach (var kvp in PcbBlankLibrary.CreateHeader(library, fileName, DateTime.Now))
+            foreach (var kvp in header)
                 sb.Append('|').Append(kvp.Key).Append('=').Append(kvp.Value);
             writer.WriteCStringParameterBlockRaw(sb.ToString());
         }
@@ -819,7 +837,7 @@ public sealed class PcbLibWriter
     internal static void WriteCommonPrimitiveData(BinaryFormatWriter writer, int layer, ushort flags = 0,
         ushort netIndex = 0xFFFF, int componentIndex = -1, ushort polygonIndex = 0xFFFF)
     {
-        writer.Write((byte)layer);
+        writer.Write(V6LayerByte(layer));
         writer.Write(flags);
         writer.Write(netIndex);                                                       // net index (0xFFFF = none)
         writer.Write(polygonIndex);                                                    // polygon index (0xFFFF = none, 0 for regions)
@@ -854,6 +872,7 @@ public sealed class PcbLibWriter
     /// </summary>
     internal static uint V7LayerId(int layer)
     {
+        if (layer > 0xFF) return unchecked((uint)layer);                          // already a V7 id (Mechanical 17-32)
         if (layer == 32) return 0x0100FFFFu;                                      // bottom signal layer (sentinel)
         if (layer >= 1 && layer <= 31) return 0x01000000u + (uint)layer;          // signal (top/mid)
         if (layer >= 39 && layer <= 54) return 0x01010000u + (uint)(layer - 38);  // internal plane 1-16
@@ -1673,6 +1692,28 @@ public sealed class PcbLibWriter
     /// <summary>
     /// Maps a V7_LAYER string (e.g., "MECHANICAL1", "TOP", "MULTILAYER") to the binary layer byte.
     /// </summary>
+    /// <summary>
+    /// The one-byte (V6) layer of a primitive's common data. A layer with no V6 id (Mechanical 17–32, held as its
+    /// 32-bit V7 id) is written as 0 (no layer) and carried by the record's V7 layer id, which Altium reads in
+    /// its place.
+    /// </summary>
+    internal static byte V6LayerByte(int layer) => layer is >= 0 and <= 0xFF ? (byte)layer : (byte)0;
+
+    /// <summary>
+    /// The layer id of a layer name: the V6 id of <see cref="LayerNameToByte"/>, or for Mechanical 17–32 the 32-bit
+    /// V7 id (<see cref="PcbMechanicalLayer.LayerIdOf"/>). 0 when the name is not a layer.
+    /// </summary>
+    internal static int LayerNameToLayer(string? layerName)
+    {
+        if (string.IsNullOrEmpty(layerName)) return 0;
+        var name = layerName.ToUpperInvariant().Replace(" ", "");
+        if (name.StartsWith("MECHANICAL", StringComparison.Ordinal)
+            && int.TryParse(name.AsSpan("MECHANICAL".Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var mech)
+            && mech is >= 17 and <= 32)
+            return PcbMechanicalLayer.LayerIdOf(mech);
+        return LayerNameToByte(layerName);
+    }
+
     internal static byte LayerNameToByte(string? layerName)
     {
         if (string.IsNullOrEmpty(layerName))

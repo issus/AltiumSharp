@@ -33,8 +33,8 @@ public static class PcbLayerGroups
     /// <summary>Solder-mask layers, top (37) or bottom (38).</summary>
     public static bool IsSolderMask(int layer) => layer is 37 or 38;
 
-    /// <summary>Mechanical layers (57-72).</summary>
-    public static bool IsMechanical(int layer) => layer >= 57 && layer <= 72;
+    /// <summary>Mechanical layers: 57-72 (Mechanical 1-16) and the 32-bit ids of Mechanical 17 and up (0x01020011…).</summary>
+    public static bool IsMechanical(int layer) => (layer >= 57 && layer <= 72) || (layer > 0x01020010 && layer <= 0x0102FFFF);
 
     /// <summary>Multi-layer spanning objects: through-hole pads/vias and their holes (74, 81, 82).</summary>
     public static bool IsMultiLayer(int layer) => layer is 74 or 81 or 82;

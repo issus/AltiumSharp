@@ -32,6 +32,9 @@ internal static partial class PcbBlankLibrary
     [GeneratedRegex(@"\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}")]
     private static partial Regex GuidPattern();
 
+    /// <summary>The blank library's header as Altium Designer saved it (before the per-save values are filled in).</summary>
+    internal static IReadOnlyList<KeyValuePair<string, string>> TemplateHeader => Blank.Value.LibraryParametersOrdered!;
+
     /// <summary>
     /// The <c>Library/Data</c> header for a library built in code, as Altium writes it on save.
     /// </summary>
@@ -112,7 +115,7 @@ internal static partial class PcbBlankLibrary
                 PcbText x => x.Layer,
                 PcbFill f => f.Layer,
                 PcbRegion r => r.Layer,
-                PcbComponentBody b => PcbLibWriter.LayerNameToByte(b.LayerName ?? "MECHANICAL1"),
+                PcbComponentBody b => PcbLibWriter.LayerNameToLayer(b.LayerName ?? "MECHANICAL1"),
                 _ => -1,
             };
             if (layer <= 0) continue;

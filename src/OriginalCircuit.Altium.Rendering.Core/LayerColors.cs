@@ -138,7 +138,7 @@ public static class LayerColors
             37 => 7,                                       // Top Solder
             35 => 8,                                       // Top Paste
             33 => 9,                                       // Top Overlay (silk) — above copper
-            _ when layerId >= 57 && layerId <= 72 => 10,  // Mechanical
+            _ when PcbLayerGroups.IsMechanical(layerId) => 10, // Mechanical
             56 => 11,                                      // Keep-Out
             55 => 12,                                      // Drill Guide
             73 => 12,                                      // Drill Drawing

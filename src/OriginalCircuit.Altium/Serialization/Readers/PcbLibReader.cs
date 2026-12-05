@@ -3,6 +3,7 @@ using OriginalCircuit.Altium.Models.Pcb;
 using OriginalCircuit.Eda.Primitives;
 using OriginalCircuit.Altium.Serialization.Binary;
 using OriginalCircuit.Altium.Serialization.Compound;
+using OriginalCircuit.Altium.Serialization.Writers;
 using System.Buffers;
 using System.Globalization;
 using System.IO.Compression;
@@ -1039,6 +1040,14 @@ public sealed class PcbLibReader
         return new CoordPoint(Coord.FromRaw(x), Coord.FromRaw(y));
     }
 
+    /// <summary>
+    /// The layer of a primitive record: its one-byte (V6) layer, unless its 32-bit V7 layer id names a mechanical
+    /// layer above 16, which has no V6 id (Mechanical N is <c>0x01020000 + N</c>).
+    /// </summary>
+    internal static int VersionedLayer(byte v6Layer, int v7Layer) =>
+        v7Layer > PcbMechanicalLayer.V7MechanicalBase + 16 && v7Layer <= PcbMechanicalLayer.V7MechanicalBase + 0xFFFF
+            ? v7Layer : v6Layer;
+
     internal static PcbArc? ReadArc(BinaryFormatReader reader)
     {
         var size = reader.ReadInt32();
@@ -1062,7 +1071,7 @@ public sealed class PcbLibReader
             .Radius(Coord.FromRaw(I32(21)))
             .Angles(Dbl(25), Dbl(33))
             .Width(Coord.FromRaw(I32(41)))
-            .Layer(layer)
+            .Layer(VersionedLayer(layer, I32(52)))              // 52-55 v7 layer id
             .Build();
 
         arc.NetIndex = U16(3);                                  // 3-4 net index
@@ -1220,6 +1229,7 @@ public sealed class PcbLibReader
             pad.ReservedByte125 = TB(125);
             // Offset 172 is derived from the SubRecord-5 length (pad-record format), not captured.
             pad.ReservedMarker185 = TB(185);
+            pad.Layer = VersionedLayer((byte)pad.Layer, TI32(114));     // 114-117 v7 layer id
         }
         // When per-layer overrides replaced the typed shapes, keep the source's base main-block shapes.
         if (hasRoundedRectByte != 0)
@@ -1472,7 +1482,7 @@ public sealed class PcbLibReader
             .From(Coord.FromRaw(I32(13)), Coord.FromRaw(I32(17)))
             .To(Coord.FromRaw(I32(21)), Coord.FromRaw(I32(25)))
             .Width(Coord.FromRaw(I32(29)))
-            .Layer(layer)
+            .Layer(VersionedLayer(layer, I32(41)))              // 41-44 v7 layer id
             .Build();
 
         track.NetIndex = U16(3);                                  // 3-4 net index
@@ -1585,7 +1595,7 @@ public sealed class PcbLibReader
             .StrokeWidth(Coord.FromRaw(strokeWidth))
             .Rotation(rotation)
             .Mirrored(mirrored)
-            .Layer(layer)
+            .Layer(VersionedLayer(layer, I32(226)))             // 226-229 v7 layer id
             .Build();
 
         result.FontId = fontId;                                     // 25-26 font-table index (Altium fontID)
@@ -1681,7 +1691,7 @@ public sealed class PcbLibReader
             .From(Coord.FromRaw(I32(13)), Coord.FromRaw(I32(17)))
             .To(Coord.FromRaw(I32(21)), Coord.FromRaw(I32(25)))
             .Rotation(Dbl(29))
-            .OnLayer(layer)
+            .OnLayer(VersionedLayer(layer, I32(42)))            // 42-45 v7 layer id
             .Build();
 
         fill.NetIndex = U16(3);                                  // 3-4 net index
@@ -1789,7 +1799,11 @@ public sealed class PcbLibReader
         // Extract typed properties from the nested parameter block.
         bool ParamBool(string k) => parameters.TryGetValue(k, out var v) && v.Equals("TRUE", StringComparison.OrdinalIgnoreCase);
         if (parameters.TryGetValue("V7_LAYER", out var v7layer))
+        {
             result.V7LayerName = v7layer;
+            // Mechanical 17-32 have no one-byte layer: the V7_LAYER name is the layer.
+            if (PcbLibWriter.LayerNameToLayer(v7layer) is > 0xFF and var v7Id) result.Layer = v7Id;
+        }
         if (parameters.TryGetValue("NAME", out var name))
             result.Name = name;
         if (parameters.TryGetValue("LAYER", out var blayer))

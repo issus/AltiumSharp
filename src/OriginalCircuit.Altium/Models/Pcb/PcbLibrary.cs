@@ -117,6 +117,23 @@ public sealed class PcbLibrary : IPcbLibrary
     /// </summary>
     public PcbLayerKindMapping LayerKindMapping { get; set; } = new();
 
+    private PcbMechanicalLayers? _mechanicalLayers;
+
+    /// <summary>
+    /// The library's mechanical layers — names, enabled state and layer types — and its layer pairs, including the
+    /// component layer pairs (Top/Bottom Assembly, Courtyard, 3D Body, …) of Altium Designer's Layer Stack Manager.
+    /// Read from the library header; changes are written to the header and <c>LayerKindMapping</c> on save, as
+    /// Altium Designer writes them. Place a primitive on a pair's layer with
+    /// <see cref="PcbMechanicalLayerPair.TopLayer"/> / <see cref="PcbMechanicalLayerPair.BottomLayer"/>.
+    /// </summary>
+    public PcbMechanicalLayers MechanicalLayers => _mechanicalLayers ??= PcbMechanicalLayerHeader.Parse(
+        (IReadOnlyList<KeyValuePair<string, string>>?)LibraryParametersOrdered
+        ?? LibraryParameters?.ToList()
+        ?? PcbBlankLibrary.TemplateHeader);
+
+    /// <summary>The mechanical layers when they were changed since being read (null when untouched).</summary>
+    internal PcbMechanicalLayers? ModifiedMechanicalLayers => _mechanicalLayers is { IsModified: true } m ? m : null;
+
     /// <summary>
     /// The <c>Library/PadViaLibrary</c> local pad/via template-library identity. Modeled so it round-trips
     /// and is authored for from-scratch libraries.

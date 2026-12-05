@@ -1158,6 +1158,7 @@ public sealed class PcbDocWriter
             _ when layer >= 2 && layer <= 31 => $"MID{layer - 1}",
             _ when layer >= 39 && layer <= 54 => $"INTERNALPLANE{layer - 38}",
             _ when layer >= 57 && layer <= 72 => $"MECHANICAL{layer - 56}",
+            _ when PcbMechanicalLayer.NumberOf(layer) is { } mech => $"MECHANICAL{mech}",
             _ => layer.ToString(CultureInfo.InvariantCulture)
         };
     }
