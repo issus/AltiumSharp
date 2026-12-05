@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - New diagnostic codes, numbered after the existing ones: `SharedFileName` (documents read from different locations share a file name; each is a sheet of its own), `SheetFoundByFileName`, `SheetSymbolNotFollowed` and the three length limits above.
 - `Read(Stream, CancellationToken)` on `SchDocReader`, `SchLibReader`, `PcbDocReader`, `PcbLibReader` and `PrjPcbReader` (also with a structure stream), and `ProjectStructure.Parse(Stream, CancellationToken)`.
 - `ParameterScope`: a sheet's and a project's parameters indexed by name once, with `SchComponent.GetResolvedComment(ParameterScope)`, `GetResolvedParameterValue(name, ParameterScope)` and `ResolveParameterText(text, ParameterScope)` overloads, and `ProjectHierarchy.ParameterScopeFor(sheet)`, which keeps one per sheet.
+- Component layer pairs and mechanical layers in PCB libraries: `PcbLibrary.MechanicalLayers` (`PcbMechanicalLayers`) reads each mechanical layer's name, enabled state and layer type (`PcbMechanicalLayerKind`) and the layer pairs from the library header, and `AddComponentLayerPair(PcbComponentLayerType)` adds a Top/Bottom Assembly, Courtyard, 3D Body, Component Center, Component Outline, Coating, Designator, Dimensions, Glue Points, Gold Plating, Value, Die Pads or Wire Bonding pair as Altium Designer's Layer Stack Manager does (on chosen layers or the first free ones). Changes are written into the header's four layer tables, the `MECHPAIR` list, the layer sets, the 2D view's layer toggles and `LayerKindMapping` as Altium Designer writes them; untouched layers leave the header as read. `PcbMechanicalLayerPair.TopLayer`/`BottomLayer` give the layer id to put primitives on.
+- Primitives on Mechanical 17–32: their layer is the 32-bit layer id `0x01020000 + n` (`PcbMechanicalLayer.LayerIdOf`), read from and written to the record's V7 layer id for tracks, arcs, fills, texts and pads and the `V7_LAYER` name for regions and 3D bodies. They were read as the one-byte layer (0) and lost their layer.
 
 ### Changed
 
@@ -30,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- `PcbComponentBody.Layer` and `LayerName` are kept in step: setting `Layer` (e.g. to a 3D Body layer) had no effect on the file, which stores `LayerName`.
+- The API reference gave the wrong layer ids (Top Overlay as 21, Mechanical 1 as 39, Multi-Layer as 57); its examples drew silkscreen on Mid-Layer 20.
 - `ProjectHierarchy.LoadAsync` tries every path of a sheet's name until one gives a document. It marked a name as asked for before the callback found it, so a listed path the folder lacked, or an earlier symbol's path, hid every later path of that name. A path that gave nothing is not asked for again from the same sheet, and the duplicate-name warning now says "only one is read".
 - `ProjectDocumentKinds.FromPath` (and so `AltiumProject.SchematicDocuments` and `DocumentsOfKind`) takes the extension of the file name Windows opens, so a listed `Main.SchDoc `, `Main.SchDoc.` or `Main.SchDoc\.` is a schematic, and the same for BomDocs; they were kinded `Other` and never read.
 - The disk loader resolves paths itself, the same on every platform: `.`/`..`, trailing periods and spaces, drive paths as rooted, and (off Windows) file names ignoring case. It returns the file's full path, so a sheet found through `Sheets\Mid.SchDoc\.` looks for its own sheets in `Sheets`, not under a folder named after its file.

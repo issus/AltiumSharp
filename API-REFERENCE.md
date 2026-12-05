@@ -10,6 +10,7 @@
 - [Coordinate System](#coordinate-system)
 - [Creating Files](#creating-files)
   - [PCB Footprint Library (PcbLib)](#pcb-footprint-library-pcblib)
+  - [Component Layer Pairs (Mechanical Layers)](#component-layer-pairs-mechanical-layers)
   - [Schematic Symbol Library (SchLib)](#schematic-symbol-library-schlib)
   - [Schematic Document (SchDoc)](#schematic-document-schdoc)
   - [PCB Document (PcbDoc)](#pcb-document-pcbdoc)
@@ -270,17 +271,17 @@ var resistor = PcbComponent.Create("R0402")
         .From(Coord.FromMm(-0.75), Coord.FromMm(-0.5))
         .To(Coord.FromMm(0.75), Coord.FromMm(-0.5))
         .Width(Coord.FromMm(0.12))
-        .Layer(21))                     // Top Overlay
+        .Layer(33))                     // Top Overlay
     .AddArc(arc => arc                  // Pin 1 marker
         .At(Coord.FromMm(-0.75), Coord.FromMm(0))
         .Radius(Coord.FromMm(0.12))
         .Angles(0, 360)
         .Width(Coord.FromMm(0.08))
-        .Layer(21))
+        .Layer(33))
     .AddText(".Designator", text => text
         .At(Coord.FromMm(0), Coord.FromMm(1.0))
         .Height(Coord.FromMm(0.8))
-        .Layer(21))
+        .Layer(33))
     .Build();
 
 pcbLib.Add(resistor);
@@ -308,6 +309,46 @@ pcbLib.Add(dip8);
 using var fs = File.Create("MyComponents.PcbLib");
 new PcbLibWriter().Write(pcbLib, fs);
 ```
+
+### Component Layer Pairs (Mechanical Layers)
+
+A library's mechanical layers — names, enabled state and layer types — and its layer pairs are in
+`PcbLibrary.MechanicalLayers`. Add the component layer pairs a footprint needs (Top/Bottom Assembly, Courtyard,
+3D Body, …) as Altium Designer's Layer Stack Manager does, then put primitives on the pair's layers:
+
+```csharp
+var library = (PcbLibrary)AltiumLibrary.CreatePcbLib();
+var layers = library.MechanicalLayers;
+
+// On the layers you choose (enabled, typed and named "Top Assembly" / "Bottom Assembly")...
+var assembly  = layers.AddComponentLayerPair(PcbComponentLayerType.Assembly, 13, 14);
+var courtyard = layers.AddComponentLayerPair(PcbComponentLayerType.Courtyard, 15, 16);
+// ...or on the first two free mechanical layers.
+var body3D    = layers.AddComponentLayerPair(PcbComponentLayerType.Body3D);
+
+var footprint = new PcbComponent { Name = "R0603" };
+footprint.AddTrack(new PcbTrack
+{
+    Start = new CoordPoint(Coord.FromMm(-0.8), Coord.FromMm(-0.4)),
+    End = new CoordPoint(Coord.FromMm(0.8), Coord.FromMm(-0.4)),
+    Width = Coord.FromMm(0.1),
+    Layer = assembly.TopLayer,          // Mechanical 13 (layer id 69)
+});
+var body = new PcbComponentBody { Layer = body3D.TopLayer };  // give it an outline or model, then
+footprint.AddComponentBody(body);                              // add it like any other primitive
+library.Add(footprint);
+```
+
+- The pair types are `Assembly`, `Coating`, `ComponentCenter`, `ComponentOutline`, `Courtyard`, `Designator`,
+  `Dimensions`, `GluePoints`, `GoldPlating`, `Value`, `Body3D`, `DiePads` and `WireBonding`.
+- `layers.GetComponentLayerPair(type)` finds a library's existing pair, so a footprint can be added to a library
+  read from disk on the layers that library already uses. `layers[n]` gives Mechanical *n* (`Name`, `Enabled`,
+  `Kind`), `layers.AddPair(top, bottom)` pairs two layers without a type, and `RemovePair` /
+  `RemoveComponentLayerPair` unpair them.
+- `pair.TopLayer` / `pair.BottomLayer` are the layer ids to give primitives: 57–72 for Mechanical 1–16 and
+  `0x01020000 + n` for Mechanical 17–32 (`PcbMechanicalLayer.LayerIdOf(n)`).
+- Changes are saved in the library header and its `LayerKindMapping` as Altium Designer saves them; a library
+  whose mechanical layers are left alone is written as it was read.
 
 ### Schematic Symbol Library (SchLib)
 
@@ -543,7 +584,7 @@ pcbDoc.AddArc(new PcbArc
     StartAngle = 0,
     EndAngle = 360,
     Width = Coord.FromMm(0.12),
-    Layer = 21
+    Layer = 33      // Top Overlay
 });
 
 // Add a copper pour polygon
@@ -1031,7 +1072,7 @@ var arc = PcbArc.Create()
     .Radius(1.27.Mm())
     .FullCircle()                   // StartAngle=0, EndAngle=360
     .Width(0.254.Mm())
-    .Layer(21)                      // .OnLayer() also works
+    .Layer(33)                      // Top Overlay; .OnLayer() also works
     .Build();
 
 // Partial arc
@@ -1052,7 +1093,7 @@ var text = PcbText.Create(".Designator")
     .StrokeWidth(0.15.Mm())
     .Rotation(90)
     .Justify(TextJustification.MiddleCenter)
-    .Layer(21)
+    .Layer(33)
     .Build();
 
 // TrueType font text
@@ -1353,10 +1394,28 @@ catch (AltiumCorruptFileException ex)
 
 ## Layer ID Reference
 
-Common Altium layer IDs used in the `Layer` property:
+Altium layer IDs used in the `Layer` property:
 
 | ID | Name | Description |
 |----|------|-------------|
+| 1 | Top Layer | Top copper |
+| 2-31 | Mid-Layer 1-30 | Internal signal layers |
+| 32 | Bottom Layer | Bottom copper |
+| 33 | Top Overlay | Top silkscreen |
+| 34 | Bottom Overlay | Bottom silkscreen |
+| 35 | Top Paste | Top solder paste |
+| 36 | Bottom Paste | Bottom solder paste |
+| 37 | Top Solder | Top solder mask |
+| 38 | Bottom Solder | Bottom solder mask |
+| 39-54 | Internal Plane 1-16 | Internal planes |
+| 55 | Drill Guide | Drill guide |
+| 56 | Keep-Out Layer | Keep-out |
+| 57-72 | Mechanical 1-16 | Mechanical layers |
+| 73 | Drill Drawing | Drill drawing |
+| 74 | Multi-Layer | Through-hole pads and vias |
+| 0x01020011-0x01020020 | Mechanical 17-32 | Mechanical layers with no one-byte id (`PcbMechanicalLayer.LayerIdOf(n)`) |
+
+----|------|-------------|
 | 1 | Top Layer | Top copper |
 | 2-31 | Mid Layer 1-30 | Internal copper layers |
 | 32 | Bottom Layer | Bottom copper |
