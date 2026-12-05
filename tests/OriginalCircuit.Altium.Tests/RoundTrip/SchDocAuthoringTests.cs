@@ -871,4 +871,55 @@ public sealed partial class SchDocAuthoringTests
         Assert.Equal("R?", component.Designator);
         Assert.Equal("A", Assert.Single(component.Pins).Name);
     }
+
+    [Fact]
+    public void LoadedSheet_StructurallyEdited_KeepsRecordsWithNoModelWithTheirOwners()
+    {
+        // A record of a kind with no model that belongs to a component is kept, after the component, owned by where it
+        // is written now; it goes with a component that is removed.
+        var document = new SchDocument();
+        document.AddComponent(PlacedSymbol());
+        var second = new SchComponent { Name = "RES", Location = P(4000, 2000), DesignatorPrefix = "R" };
+        second.AddPin(new SchPin { Designator = "1", Name = "A", Location = P(4000, 2000), Length = Coord.FromMils(100) });
+        document.AddComponent(second);
+        var file = Write(document);
+        var records = Records(file);
+        var firstAt = records.FindIndex(r => r.StartsWith("|RECORD=1|LibReference=MCU_FUNCS|")) - 1;
+        var secondAt = records.FindIndex(r => r.StartsWith("|RECORD=1|LibReference=RES|")) - 1;
+        var loaded = Read(WithRecordsAppended(file,
+            $"|RECORD=250|OwnerIndex={firstAt}|Note=first's", $"|RECORD=250|OwnerIndex={secondAt}|Note=second's"));
+        ((ISchDocument)loaded).RemoveComponent(loaded.Components[0]);
+
+        var after = Records(Write(loaded), maskIds: false);
+
+        var kept = Assert.Single(after, r => r.StartsWith("|RECORD=250|"));
+        var nowAt = after.FindIndex(r => r.StartsWith("|RECORD=1|LibReference=RES|")) - 1;
+        Assert.Equal($"|RECORD=250|OwnerIndex={nowAt}|Note=second's", kept);
+        Assert.True(after.IndexOf(kept) > nowAt + 1);
+        Assert.Contains($"|Weight={after.Count - 1}|", after[0]);
+    }
+
+    // A file with records added at the end of its FileHeader stream.
+    private static byte[] WithRecordsAppended(byte[] file, params string[] records)
+    {
+        var ms = new MemoryStream();
+        ms.Write(file);
+        ms.Position = 0;
+        using (var root = RootStorage.Open(ms, StorageModeFlags.LeaveOpen))
+        {
+            var data = new MemoryStream();
+            using (var read = root.OpenStream("FileHeader"))
+                read.CopyTo(data);
+            foreach (var record in records)
+            {
+                var text = Encoding.Latin1.GetBytes(record + "\0");
+                data.Write(BitConverter.GetBytes(text.Length));
+                data.Write(text);
+            }
+            using var write = root.OpenStream("FileHeader");
+            write.SetLength(0);
+            write.Write(data.ToArray());
+        }
+        return ms.ToArray();
+    }
 }

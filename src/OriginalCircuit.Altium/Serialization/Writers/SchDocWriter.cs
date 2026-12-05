@@ -469,6 +469,12 @@ public sealed class SchDocWriter
                     r.Model is SchRawRecord raw && ReferenceEquals(raw.Parameters, opaque));
                 units.Add((read != null ? 2L * read.RecordIndex : added, sequence++, read ?? (object)opaque));
             }
+            // Records of a kind with no model that belong to an object are kept after the object they were read with.
+            foreach (var read in _document.ReadOrderedRecords ?? [])
+            {
+                if (read.Model is SchRawRecord && IsOwnedUnmodelled(read.OrderedParams))
+                    units.Add((2L * read.RecordIndex, sequence++, new OwnedUnmodelled(read)));
+            }
             if (!IsLoaded)
             {
                 // A new sheet's templates come before its standard parameters.
@@ -520,6 +526,32 @@ public sealed class SchDocWriter
             for (var i = (records?.Count ?? 0) - 1; i >= 0 && records![i].Model is SchJunction { Locked: false }; i--)
                 from = records[i].RecordIndex;
             return from;
+        }
+
+        /// <summary>A record of a kind with no model, read with an owner.</summary>
+        private sealed record OwnedUnmodelled(SchOrderedRecord Read);
+
+        // Whether a record is of a kind with no model (not the sheet record or a component's implementation list
+        // markers, which are written anew) and has an owner.
+        private static bool IsOwnedUnmodelled(List<KeyValuePair<string, string>> record)
+        {
+            var type = record.Find(p => IsKey(p.Key, "RECORD")).Value;
+            return type is not (null or "31" or "44" or "46" or "48") && record.Exists(p => IsKey(p.Key, "OwnerIndex"));
+        }
+
+        /// <summary>
+        /// Writes a record of a kind with no model as read, owned by where its owner is written now; it goes with its
+        /// owner when that is no longer on the sheet. Its owner, read before it, has been written before it.
+        /// </summary>
+        private void WriteOwnedUnmodelled(SchOrderedRecord read)
+        {
+            var record = new List<KeyValuePair<string, string>>(read.OrderedParams);
+            var ownerAt = record.FindIndex(p => IsKey(p.Key, "OwnerIndex"));
+            if (!int.TryParse(record[ownerAt].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var old)
+                || !_writtenAt.TryGetValue(old, out var now))
+                return;
+            record[ownerAt] = new(record[ownerAt].Key, Text(now));
+            Add(record, read);
         }
 
         private List<KeyValuePair<string, string>> Header()
@@ -640,6 +672,9 @@ public sealed class SchDocWriter
                 }
                 case SchOrderedRecord opaque:
                     Add(new List<KeyValuePair<string, string>>(opaque.OrderedParams), opaque);
+                    break;
+                case OwnedUnmodelled owned:
+                    WriteOwnedUnmodelled(owned.Read);
                     break;
                 case Dictionary<string, string> opaque:
                     Add(SchDocRecords.Primitive(new SchOpaqueRecord(opaque), null, null)!, null);
