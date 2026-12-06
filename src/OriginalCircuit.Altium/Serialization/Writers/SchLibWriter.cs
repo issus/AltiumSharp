@@ -875,7 +875,7 @@ public sealed class SchLibWriter
         AddCoordParam(parameters, "Location.Y", line.Start.Y);
         AddCoordParam(parameters, "Corner.X", line.End.X);
         AddCoordParam(parameters, "Corner.Y", line.End.Y);
-        AddNonZero(parameters, "LineWidth", LineWidthToIndex(line.Width));
+        AddNonZero(parameters, "LineWidth", (int)line.Width);
         AddNonZero(parameters, "LineStyle", line.LineStyle);
         AddNonZero(parameters, "Color", line.Color);
         AddNonZero(parameters, "LineStyleExt", line.LineStyle); // Altium writes both, LineStyleExt after Color
@@ -902,7 +902,7 @@ public sealed class SchLibWriter
         AddCoordParam(parameters, "Corner.X", rect.Corner2.X);
         AddCoordParam(parameters, "Corner.Y", rect.Corner2.Y);
         AddNonZero(parameters, "LineStyleExt", rect.LineStyle); // rectangles store the style in LineStyleExt only, before LineWidth
-        AddNonZero(parameters, "LineWidth", LineWidthToIndex(rect.LineWidth)); // omitted when 0 (Altium)
+        AddNonZero(parameters, "LineWidth", (int)rect.LineWidth); // omitted when 0 (Altium)
         AddNonZero(parameters, "Color", rect.Color);
         AddNonZero(parameters, "AreaColor", rect.FillColor); // omitted when 0
         AddBool(parameters, "IsSolid", rect.IsFilled);
@@ -1158,7 +1158,7 @@ public sealed class SchLibWriter
         AddCoordParam(parameters, "Location.Y", ellipticalArc.Center.Y);
         AddCoordParam(parameters, "Radius", ellipticalArc.PrimaryRadius);
         AddCoordParam(parameters, "SecondaryRadius", ellipticalArc.SecondaryRadius);
-        AddCoordParam(parameters, "LineWidth", ellipticalArc.LineWidth);
+        AddNonZero(parameters, "LineWidth", (int)ellipticalArc.LineWidth);
         if (ellipticalArc.StartAngle != 0)
             parameters["StartAngle"] = FormatAngle(ellipticalArc.StartAngle);
         if (ellipticalArc.EndAngle != 0)
@@ -1966,18 +1966,6 @@ public sealed class SchLibWriter
             parameters[name] = dxp.ToString(CultureInfo.InvariantCulture);
         if (frac != 0)
             parameters[name + "_Frac"] = frac.ToString(CultureInfo.InvariantCulture);
-    }
-
-    /// <summary>
-    /// Converts a Coord line width back to a LineWidth index (0=Small/1mil, 1=Medium/2mil, 2=Large/4mil).
-    /// </summary>
-    internal static int LineWidthToIndex(Coord width)
-    {
-        var mils = width.ToMils();
-        if (mils >= 5.0) return 3; // Largest (6 mil)
-        if (mils >= 3.0) return 2; // Large (4 mil)
-        if (mils >= 1.5) return 1; // Medium (2 mil)
-        return 0; // Small (1 mil)
     }
 
     /// <summary>

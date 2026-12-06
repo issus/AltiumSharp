@@ -46,7 +46,6 @@ public sealed class SchComponentRenderer
     // at roughly N*10 mils tall (≈ one 100-mil grid for the default size 10), consistent with
     // altium_monkey's point→pixel factor. This keeps text proportional and readable at any zoom.
     private const double PointToMils = 10.0;
-    private const uint DefaultPinColor = ColorHelper.DarkBlue;
     private const uint DefaultWireColor = ColorHelper.DarkBlue;
     private const uint DefaultJunctionColor = ColorHelper.Navy;
     private const uint DefaultBusColor = ColorHelper.Navy;
@@ -178,7 +177,8 @@ public sealed class SchComponentRenderer
 
         var (sx, sy) = _transform.WorldToScreen(pin.Location.X, pin.Location.Y);
         var pinLength = _transform.ScaleValue(pin.Length);
-        var color = pin.Color != 0 ? ColorHelper.BgrToArgb(pin.Color) : DefaultPinColor;
+        // Altium stores the pin colour as a Win32 BGR value; 0 is black, the colour it gives every new pin.
+        var color = ColorHelper.BgrToArgb(pin.Color);
 
         // Pin line goes from Location (connection point) toward the component body
         double ex = sx, ey = sy;
@@ -377,8 +377,7 @@ public sealed class SchComponentRenderer
         var (x2, y2) = _transform.WorldToScreen(line.End.X, line.End.Y);
 
         var color = GetArgbColor(line.Color);
-        var lineWidth = _transform.ScaleValue(line.Width);
-        if (lineWidth < DefaultLineWidth) lineWidth = DefaultLineWidth;
+        var lineWidth = _transform.MapLineWidth(line.Width);
         var style = MapSchLineStyle(line.LineStyle);
 
         context.DrawLine(x1, y1, x2, y2, color, lineWidth, style);
@@ -400,8 +399,7 @@ public sealed class SchComponentRenderer
         var h = Math.Abs(y2 - y1);
 
         var borderColor = GetArgbColor(rect.Color);
-        var lineWidth = _transform.ScaleValue(rect.LineWidth);
-        if (lineWidth < DefaultLineWidth) lineWidth = DefaultLineWidth;
+        var lineWidth = _transform.MapLineWidth(rect.LineWidth);
 
         if (rect.IsFilled && !rect.IsTransparent)
         {
@@ -683,7 +681,7 @@ public sealed class SchComponentRenderer
         var rx = _transform.ScaleValue(arc.PrimaryRadius);
         var ry = _transform.ScaleValue(arc.SecondaryRadius);
         var color = GetArgbColor(arc.Color);
-        var lineWidth = Math.Max(_transform.ScaleValue(arc.LineWidth), DefaultLineWidth);
+        var lineWidth = _transform.MapLineWidth(arc.LineWidth);
 
         var sweep = ComputeSweep(arc.StartAngle, arc.EndAngle);
 

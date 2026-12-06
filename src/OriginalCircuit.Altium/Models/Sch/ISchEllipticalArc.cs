@@ -15,5 +15,5 @@ public interface ISchEllipticalArc : IPrimitive
     int Color { get; }
     Coord PrimaryRadius { get; }
     Coord SecondaryRadius { get; }
-    Coord LineWidth { get; }
+    SchLineWidth LineWidth { get; }
 }

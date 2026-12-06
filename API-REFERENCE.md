@@ -1243,7 +1243,7 @@ var comp = SchComponent.Create("RESISTOR")
     .AddRectangle(rect => rect
         .From(Coord.FromMm(-1.27), Coord.FromMm(-2.54))
         .To(Coord.FromMm(1.27), Coord.FromMm(2.54))
-        .LineWidth(Coord.FromMm(0.254)))
+        .LineWidth(SchLineWidth.Small))
     .AddPin(pin => pin
         .WithName("A")
         .At(Coord.FromMm(-3.81), Coord.FromMm(0))
@@ -1347,12 +1347,12 @@ catch (AltiumCorruptFileException ex)
 |------|---------------|---------|
 | `SchPin` | `Designator`, `Name`, `Location`, `Length`, `Orientation`, `ElectricalType`, `ShowName`, `ShowDesignator` | `SchPin.Create(designator)` |
 | `SchWire` | `Vertices`, `Color`, `LineWidth`, `LineStyle` | `SchWire.Create()` |
-| `SchLine` | `Start`, `End`, `Color`, `Width` | `SchLine.Create()` |
-| `SchRectangle` | `Corner1`, `Corner2`, `Color`, `FillColor`, `IsFilled`, `LineWidth` | `SchRectangle.Create()` |
+| `SchLine` | `Start`, `End`, `Color`, `Width` (`SchLineWidth`) | `SchLine.Create()` |
+| `SchRectangle` | `Corner1`, `Corner2`, `Color`, `FillColor`, `IsFilled`, `LineWidth` (`SchLineWidth`) | `SchRectangle.Create()` |
 | `SchLabel` | `Text`, `Location`, `Color`, `FontId` | `SchLabel.Create(text)` |
 | `SchArc` | `Center`, `Radius`, `StartAngle`, `EndAngle`, `Color`, `LineWidth` | `SchArc.Create()` |
 | `SchEllipse` | `Center`, `RadiusX`, `RadiusY`, `Color`, `FillColor`, `IsFilled` | `SchEllipse.Create()` |
-| `SchEllipticalArc` | `Center`, `PrimaryRadius`, `SecondaryRadius`, `StartAngle`, `EndAngle` | `SchEllipticalArc.Create()` |
+| `SchEllipticalArc` | `Center`, `PrimaryRadius`, `SecondaryRadius`, `StartAngle`, `EndAngle`, `LineWidth` (`SchLineWidth`) | `SchEllipticalArc.Create()` |
 | `SchPolyline` | `Vertices`, `Color`, `LineWidth` | `SchPolyline.Create()` |
 | `SchPolygon` | `Vertices`, `Color`, `FillColor`, `IsFilled` | `SchPolygon.Create()` |
 | `SchBezier` | `ControlPoints`, `Color`, `LineWidth` | `SchBezier.Create()` |
@@ -1389,6 +1389,7 @@ catch (AltiumCorruptFileException ex)
 | `PinElectricalType` | `Input=0`, `InputOutput=1`, `Output=2`, `OpenCollector=3`, `Passive=4`, `HiZ=5`, `OpenEmitter=6`, `Power=7` |
 | `PowerPortStyle` | `Circle=0`, `Arrow=1`, `Bar=2`, `Wave=3`, `PowerGround=4`, `SignalGround=5`, `Earth=6`, `GostArrow=7`, `GostPowerGround=8`, `GostEarth=9`, `GostBar=10` |
 | `SchLineStyle` | `Solid=0`, `Dashed=1`, `Dotted=2` |
+| `SchLineWidth` | `Smallest=0` (hairline), `Small=1` (1 mil), `Medium=2` (3 mil), `Large=3` (5 mil). The other primitives' `int LineWidth` holds the same index |
 
 ---
 

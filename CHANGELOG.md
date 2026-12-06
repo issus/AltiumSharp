@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- `SchLine.Width`, `SchRectangle.LineWidth` and `SchEllipticalArc.LineWidth` (and their builders' `Width`/`LineWidth`) are the new `SchLineWidth` enum (`Smallest`, `Small`, `Medium`, `Large`), the four widths Altium Designer offers, in place of a `Coord`. `ISchLine.Width`, `ISchRectangle.LineWidth` and the other schematic interfaces' `LineWidth` give the width drawn: 0 for Smallest (a hairline), 1, 3 and 5 mils for Small, Medium and Large.
 - `ProjectHierarchy.NormalizeFileName` resolves the path as Windows does before taking its last segment, so `Main.SchDoc\.`, `Sub\Main.SchDoc\X\..`, `Main.SchDoc.` and `Main.SchDoc ` are all `Main.SchDoc` (they were `.`, `..`, `Main.SchDoc.` and `Main.SchDoc`), and a path that ends at a folder (`X\..`, `Sheets\`) names no file. Leading white space is still dropped.
 - `ProjectHierarchy.LoadAsync(project)` (from disk) knows each sheet by the file it was read from, so two files of one name in different folders are two sheets, and a symbol that places another file of an ancestor's name is no cycle. A sheet symbol places the project's document of its file name (when the project lists several of that name, the one its path leads to, else the first), otherwise the file its path leads to. `Documents` stays keyed by file name and holds the first document of each name; `IsMultiChannel` and channel numbering go by document. Project documents of one name in different folders are each read (reported as `SharedFileName`), where `DuplicateDocumentName` said only the first was read. `Build` and the stream loader that takes only a path still know documents by file name.
 - `PhysicalComponent.Comment` and `GetParameterValue` resolve against the sheet's and project's parameters as they are when first resolved through the hierarchy.
@@ -32,6 +33,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Schematic line widths were one step off: Altium stores `LINEWIDTH` 0 as Smallest, 1 Small, 2 Medium and 3 Large, but lines and rectangles were read as 0=Small, 1=Medium, 2=Large, and any `Coord` width of 5 mils or more was written as Large, so a line built with a 10-mil width showed in Altium Designer as Large. Elliptical arcs read the index as a length in 10-mil units, so a Medium arc was drawn 20 mils wide and a width set in code could be written as a meaningless `LineWidth_Frac`.
+- Schematic renders draw each line width as Altium does (Smallest a hairline, Small 1 mil, Medium 3 mils, Large 5 mils); every primitive drew one step too thick, and index 3 fell back to the thinnest width in `ISch*.LineWidth`.
+- Schematic pins are drawn in their own colour, so the black (0) every Altium pin has is black; they were drawn dark blue.
 - `PcbComponentBody.Layer` and `LayerName` are kept in step: setting `Layer` (e.g. to a 3D Body layer) had no effect on the file, which stores `LayerName`.
 - The API reference gave the wrong layer ids (Top Overlay as 21, Mechanical 1 as 39, Multi-Layer as 57); its examples drew silkscreen on Mid-Layer 20.
 - `ProjectHierarchy.LoadAsync` tries every path of a sheet's name until one gives a document. It marked a name as asked for before the callback found it, so a listed path the folder lacked, or an earlier symbol's path, hid every later path of that name. A path that gave nothing is not asked for again from the same sheet, and the duplicate-name warning now says "only one is read".

@@ -13,7 +13,7 @@ public sealed class SchRectangle : ISchRectangle, ISchComponentChild
     /// </summary>
     public SchRectangle()
     {
-        LineWidth = Coord.FromMils(1);
+        LineWidth = SchLineWidth.Smallest;
         Color = 128;
         FillColor = 11599871;
         IsFilled = true;
@@ -33,9 +33,12 @@ public sealed class SchRectangle : ISchRectangle, ISchComponentChild
     public CoordPoint Corner2 { get; set; }
 
     /// <summary>
-    /// Line width.
+    /// Border line width, as Altium Designer offers it: Smallest, Small, Medium or Large.
     /// </summary>
-    public Coord LineWidth { get; set; }
+    public SchLineWidth LineWidth { get; set; }
+
+    /// <summary>The width the border is drawn at (see <see cref="SchLineWidth"/>).</summary>
+    Coord ISchRectangle.LineWidth => AltiumLineWidthHelper.ToCoord(LineWidth);
 
     /// <summary>
     /// Whether the rectangle is filled.
@@ -152,7 +155,7 @@ public sealed class RectangleBuilder
     /// <summary>
     /// Sets the line width.
     /// </summary>
-    public RectangleBuilder LineWidth(Coord width)
+    public RectangleBuilder LineWidth(SchLineWidth width)
     {
         _rect.LineWidth = width;
         return this;

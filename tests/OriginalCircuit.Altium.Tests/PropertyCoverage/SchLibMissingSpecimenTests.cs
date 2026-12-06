@@ -465,7 +465,7 @@ public sealed class SchLibMissingSpecimenTests
             SecondaryRadius = Coord.FromMils(80),
             StartAngle = 30.0,
             EndAngle = 270.0,
-            LineWidth = Coord.FromMils(2),
+            LineWidth = SchLineWidth.Large,
             Color = 0x0000FF,
             AreaColor = 0xFF00FF,
             GraphicallyLocked = true,
@@ -487,6 +487,7 @@ public sealed class SchLibMissingSpecimenTests
         Assert.Equal(80, ea.SecondaryRadius.ToMils(), 1);
         Assert.Equal(30.0, ea.StartAngle, 0.1);
         Assert.Equal(270.0, ea.EndAngle, 0.1);
+        Assert.Equal(SchLineWidth.Large, ea.LineWidth);
         Assert.Equal(0x0000FF, ea.Color);
         Assert.Equal(0xFF00FF, ea.AreaColor);
         Assert.True(ea.GraphicallyLocked);

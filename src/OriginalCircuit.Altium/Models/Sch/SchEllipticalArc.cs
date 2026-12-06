@@ -13,7 +13,7 @@ public sealed class SchEllipticalArc : ISchEllipticalArc, ISchComponentChild
     /// </summary>
     public SchEllipticalArc()
     {
-        LineWidth = Coord.FromMils(10);
+        LineWidth = SchLineWidth.Small;
         StartAngle = 30;
         EndAngle = 330;
         Color = 0xFF0000;
@@ -46,9 +46,9 @@ public sealed class SchEllipticalArc : ISchEllipticalArc, ISchComponentChild
     public double EndAngle { get; set; }
 
     /// <summary>
-    /// Line width.
+    /// Line width, as Altium Designer offers it: Smallest, Small, Medium or Large.
     /// </summary>
-    public Coord LineWidth { get; set; }
+    public SchLineWidth LineWidth { get; set; }
 
     /// <summary>
     /// Line color (RGB).
@@ -183,7 +183,7 @@ public sealed class EllipticalArcBuilder
     /// <summary>
     /// Sets the line width.
     /// </summary>
-    public EllipticalArcBuilder LineWidth(Coord width)
+    public EllipticalArcBuilder LineWidth(SchLineWidth width)
     {
         _arc.LineWidth = width;
         return this;

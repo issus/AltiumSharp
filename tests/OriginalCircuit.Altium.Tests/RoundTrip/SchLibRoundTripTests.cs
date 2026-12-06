@@ -70,7 +70,7 @@ public sealed class SchLibRoundTripTests
         {
             Start = new CoordPoint(Coord.FromMils(-100), Coord.FromMils(50)),
             End = new CoordPoint(Coord.FromMils(200), Coord.FromMils(-75)),
-            Width = Coord.FromMils(2), // Medium
+            Width = SchLineWidth.Medium,
             Color = 255, // Red
             UniqueId = "ABCD1234"
         });
@@ -83,7 +83,7 @@ public sealed class SchLibRoundTripTests
         Assert.Equal(50, line.Start.Y.ToMils(), 1);
         Assert.Equal(200, line.End.X.ToMils(), 1);
         Assert.Equal(-75, line.End.Y.ToMils(), 1);
-        Assert.Equal(2, line.Width.ToMils(), 1); // Medium width
+        Assert.Equal(SchLineWidth.Medium, line.Width);
         Assert.Equal(255, line.Color);
         Assert.Equal("ABCD1234", line.UniqueId);
     }
@@ -98,7 +98,7 @@ public sealed class SchLibRoundTripTests
         {
             Corner1 = new CoordPoint(Coord.FromMils(-50), Coord.FromMils(-50)),
             Corner2 = new CoordPoint(Coord.FromMils(150), Coord.FromMils(100)),
-            LineWidth = Coord.FromMils(4), // Large
+            LineWidth = SchLineWidth.Large,
             IsFilled = true,
             Color = 128,
             FillColor = 16777215,
@@ -113,7 +113,7 @@ public sealed class SchLibRoundTripTests
         Assert.Equal(-50, rect.Corner1.Y.ToMils(), 1);
         Assert.Equal(150, rect.Corner2.X.ToMils(), 1);
         Assert.Equal(100, rect.Corner2.Y.ToMils(), 1);
-        Assert.Equal(4, rect.LineWidth.ToMils(), 1); // Large width
+        Assert.Equal(SchLineWidth.Large, rect.LineWidth);
         Assert.True(rect.IsFilled);
         Assert.Equal(128, rect.Color);
         Assert.Equal(16777215, rect.FillColor);
@@ -398,7 +398,7 @@ public sealed class SchLibRoundTripTests
             SecondaryRadius = Coord.FromMils(60),
             StartAngle = 0,
             EndAngle = 180,
-            LineWidth = Coord.FromMils(2),
+            LineWidth = SchLineWidth.Medium,
             Color = 32768,
             UniqueId = "EARC0001"
         });
@@ -412,7 +412,7 @@ public sealed class SchLibRoundTripTests
         Assert.Equal(60, earc.SecondaryRadius.ToMils(), 1);
         Assert.Equal(0, earc.StartAngle, 1);
         Assert.Equal(180, earc.EndAngle, 1);
-        Assert.Equal(2, earc.LineWidth.ToMils(), 1);
+        Assert.Equal(SchLineWidth.Medium, earc.LineWidth);
         Assert.Equal(32768, earc.Color);
         Assert.Equal("EARC0001", earc.UniqueId);
     }

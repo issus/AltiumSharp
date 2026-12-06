@@ -29,7 +29,7 @@ public sealed class SchWire : ISchWire, ISchComponentChild
     public IReadOnlyList<CoordPoint> Vertices => _vertices;
 
     /// <summary>
-    /// Line width (0=Small, 1=Medium, 2=Large).
+    /// Line width (0=Smallest, 1=Small, 2=Medium, 3=Large; see <see cref="SchLineWidth"/>).
     /// </summary>
     public int LineWidth { get; set; }
 

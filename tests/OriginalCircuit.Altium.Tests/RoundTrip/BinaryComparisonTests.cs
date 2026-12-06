@@ -242,7 +242,7 @@ public sealed class BinaryComparisonTests
                     Assert.Equal(origRect.IsFilled, rtRect.IsFilled);
                     Assert.Equal(origRect.Color, rtRect.Color);
                     Assert.Equal(origRect.FillColor, rtRect.FillColor);
-                    Assert.Equal(origRect.LineWidth.ToRaw(), rtRect.LineWidth.ToRaw());
+                    Assert.Equal(origRect.LineWidth, rtRect.LineWidth);
                 }
             }
 

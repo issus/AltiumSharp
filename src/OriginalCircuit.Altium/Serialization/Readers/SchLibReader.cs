@@ -1503,7 +1503,7 @@ public sealed class SchLibReader
         {
             Start = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             End = new CoordPoint(CoordFromDxp(dto.CornerX, dto.CornerXFrac), CoordFromDxp(dto.CornerY, dto.CornerYFrac)),
-            Width = LineWidthFromIndex(dto.LineWidth),
+            Width = (SchLineWidth)dto.LineWidth,
             Color = dto.Color,
             LineStyle = dto.LineStyle,
             AreaColor = dto.AreaColor,
@@ -1528,7 +1528,7 @@ public sealed class SchLibReader
         {
             Corner1 = new CoordPoint(CoordFromDxp(dto.LocationX, dto.LocationXFrac), CoordFromDxp(dto.LocationY, dto.LocationYFrac)),
             Corner2 = new CoordPoint(CoordFromDxp(dto.CornerX, dto.CornerXFrac), CoordFromDxp(dto.CornerY, dto.CornerYFrac)),
-            LineWidth = LineWidthFromIndex(dto.LineWidth),
+            LineWidth = (SchLineWidth)dto.LineWidth,
             IsFilled = dto.IsSolid,
             IsTransparent = dto.Transparent,
             LineStyle = dto.LineStyleExt != 0 ? dto.LineStyleExt : dto.LineStyle,
@@ -2073,7 +2073,7 @@ public sealed class SchLibReader
             SecondaryRadius = CoordFromDxp(dto.SecondaryRadius, dto.SecondaryRadiusFrac),
             StartAngle = dto.StartAngle,
             EndAngle = dto.EndAngle,
-            LineWidth = CoordFromDxp(dto.LineWidth, dto.LineWidthFrac),
+            LineWidth = (SchLineWidth)dto.LineWidth,
             Color = dto.Color,
             AreaColor = dto.AreaColor,
             OwnerIndex = dto.OwnerIndex,
@@ -2481,23 +2481,6 @@ public sealed class SchLibReader
     /// So 1 DXP = 100,000 raw. The optional frac parameter adds sub-DXP precision.
     /// </summary>
     private static Coord CoordFromDxp(int dxpValue, int frac = 0) => Coord.FromRaw(dxpValue * 100_000 + frac);
-
-    // Line width values in internal units
-    // These correspond to Small (0), Medium (1), Large (2) line styles
-    private static readonly Coord[] LineWidths =
-    {
-        Coord.FromMils(1),   // 0 = Small
-        Coord.FromMils(2),   // 1 = Medium
-        Coord.FromMils(4),   // 2 = Large
-        Coord.FromMils(6)    // 3 = Largest
-    };
-
-    private static Coord LineWidthFromIndex(int index)
-    {
-        return index >= 0 && index < LineWidths.Length
-            ? LineWidths[index]
-            : LineWidths[0];
-    }
 
     /// <summary>
     /// Reads one vertex coordinate (X{n} or Y{n}) as Altium stores it: whole DXP units (10 mils) under the key and a

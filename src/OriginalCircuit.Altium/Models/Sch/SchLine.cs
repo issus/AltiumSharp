@@ -8,12 +8,12 @@ namespace OriginalCircuit.Altium.Models.Sch;
 public sealed class SchLine : ISchLine, ISchComponentChild
 {
     /// <summary>
-    /// Creates a line with the properties Altium Designer gives a new one: a small (2 mil) blue line, owned by no part
-    /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
+    /// Creates a line with the properties Altium Designer gives a new one: a <see cref="SchLineWidth.Small"/> blue line,
+    /// owned by no part (<see cref="OwnerPartId"/> -1) until it is added to a component.
     /// </summary>
     public SchLine()
     {
-        Width = Coord.FromMils(2);
+        Width = SchLineWidth.Small;
         Color = 0xFF0000;
         OwnerPartId = -1;
         UniqueId = AltiumUniqueId.New();
@@ -31,9 +31,12 @@ public sealed class SchLine : ISchLine, ISchComponentChild
     public CoordPoint End { get; set; }
 
     /// <summary>
-    /// Line width.
+    /// Line width, as Altium Designer offers it: Smallest, Small, Medium or Large.
     /// </summary>
-    public Coord Width { get; set; }
+    public SchLineWidth Width { get; set; }
+
+    /// <summary>The width the line is drawn at (see <see cref="SchLineWidth"/>).</summary>
+    Coord ISchLine.Width => AltiumLineWidthHelper.ToCoord(Width);
 
     /// <summary>
     /// Line color (RGB).
@@ -140,7 +143,7 @@ public sealed class LineBuilder
     /// <summary>
     /// Sets the line width.
     /// </summary>
-    public LineBuilder Width(Coord width)
+    public LineBuilder Width(SchLineWidth width)
     {
         _line.Width = width;
         return this;

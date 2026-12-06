@@ -56,7 +56,7 @@ public sealed class SvgRenderingDetailedTests
             Start = new CoordPoint(Coord.FromMils(-100), Coord.FromMils(0)),
             End = new CoordPoint(Coord.FromMils(100), Coord.FromMils(0)),
             Color = 0x000000FF,
-            Width = Coord.FromMils(10)
+            Width = SchLineWidth.Small
         });
 
         var doc = await RenderSchToSvg(c);
@@ -74,7 +74,7 @@ public sealed class SvgRenderingDetailedTests
             Start = new CoordPoint(Coord.FromMils(-100), Coord.FromMils(0)),
             End = new CoordPoint(Coord.FromMils(100), Coord.FromMils(0)),
             Color = 0x000000FF,
-            Width = Coord.FromMils(10)
+            Width = SchLineWidth.Small
         });
 
         var doc = await RenderSchToSvg(c);
@@ -98,14 +98,14 @@ public sealed class SvgRenderingDetailedTests
             Start = new CoordPoint(Coord.FromMils(-100), Coord.FromMils(0)),
             End = new CoordPoint(Coord.FromMils(100), Coord.FromMils(0)),
             Color = 0x000000FF,
-            Width = Coord.FromMils(10)
+            Width = SchLineWidth.Small
         });
         c.AddLine(new SchLine
         {
             Start = new CoordPoint(Coord.FromMils(0), Coord.FromMils(-100)),
             End = new CoordPoint(Coord.FromMils(0), Coord.FromMils(100)),
             Color = 0x000000FF,
-            Width = Coord.FromMils(10)
+            Width = SchLineWidth.Small
         });
 
         var doc = await RenderSchToSvg(c);
@@ -1488,7 +1488,7 @@ public sealed class SvgRenderingDetailedTests
             Start = new CoordPoint(Coord.FromMils(0), Coord.FromMils(0)),
             End = new CoordPoint(Coord.FromMils(100), Coord.FromMils(0)),
             Color = 0x000000FF,
-            Width = Coord.FromMils(10)
+            Width = SchLineWidth.Small
         });
 
         var doc = await RenderSchToSvg(c);
@@ -1526,7 +1526,7 @@ public sealed class SvgRenderingDetailedTests
             Start = new CoordPoint(Coord.FromMils(-100), Coord.FromMils(0)),
             End = new CoordPoint(Coord.FromMils(100), Coord.FromMils(0)),
             Color = 0x000000FF,
-            Width = Coord.FromMils(10),
+            Width = SchLineWidth.Small,
             LineStyle = 1 // Dashed
         });
 
@@ -1546,7 +1546,7 @@ public sealed class SvgRenderingDetailedTests
             Start = new CoordPoint(Coord.FromMils(-100), Coord.FromMils(0)),
             End = new CoordPoint(Coord.FromMils(100), Coord.FromMils(0)),
             Color = 0x000000FF,
-            Width = Coord.FromMils(10),
+            Width = SchLineWidth.Small,
             LineStyle = 2 // Dotted
         });
 
@@ -1566,7 +1566,7 @@ public sealed class SvgRenderingDetailedTests
             Start = new CoordPoint(Coord.FromMils(-100), Coord.FromMils(0)),
             End = new CoordPoint(Coord.FromMils(100), Coord.FromMils(0)),
             Color = 0x000000FF,
-            Width = Coord.FromMils(10),
+            Width = SchLineWidth.Small,
             LineStyle = 0 // Solid
         });
 
@@ -1588,7 +1588,7 @@ public sealed class SvgRenderingDetailedTests
             Start = new CoordPoint(Coord.FromMils(-100), Coord.FromMils(0)),
             End = new CoordPoint(Coord.FromMils(100), Coord.FromMils(0)),
             Color = 0x000000FF, // Red in BGR
-            Width = Coord.FromMils(10)
+            Width = SchLineWidth.Small
         });
 
         var doc = await RenderSchToSvg(c);

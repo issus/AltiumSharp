@@ -103,7 +103,7 @@ internal sealed partial record SchParameterSetDto
     public bool ShowHiddenFields { get; init; }
 
     /// <summary>
-    /// Gets or sets the border width (0=Small, 1=Medium, 2=Large).
+    /// Gets or sets the border width (0=Smallest, 1=Small, 2=Medium, 3=Large; see <see cref="OriginalCircuit.Altium.Models.Sch.SchLineWidth"/>).
     /// </summary>
     [AltiumParameter("BORDERWIDTH")]
     public int BorderWidth { get; init; }

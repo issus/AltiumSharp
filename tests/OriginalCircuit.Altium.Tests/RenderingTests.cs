@@ -367,7 +367,7 @@ public sealed class RenderingTests
             Start = new CoordPoint(Coord.FromMils(-100), Coord.FromMils(0)),
             End = new CoordPoint(Coord.FromMils(100), Coord.FromMils(0)),
             Color = 0x000000FF,
-            Width = Coord.FromMils(10)
+            Width = SchLineWidth.Small
         });
 
         var doc = await RenderSchComponentToSvgDoc(component);
@@ -533,7 +533,7 @@ public sealed class RenderingTests
             Start = new CoordPoint(Coord.FromMils(-100), Coord.FromMils(0)),
             End = new CoordPoint(Coord.FromMils(100), Coord.FromMils(0)),
             Color = 0x000000FF,
-            Width = Coord.FromMils(10)
+            Width = SchLineWidth.Small
         });
 
         // Add a pin

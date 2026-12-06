@@ -47,7 +47,7 @@ internal sealed partial record SchWireDto
     public int Color { get; init; }
 
     /// <summary>
-    /// Gets or sets the line width (0=Small, 1=Medium, 2=Large).
+    /// Gets or sets the line width (0=Smallest, 1=Small, 2=Medium, 3=Large; see <see cref="OriginalCircuit.Altium.Models.Sch.SchLineWidth"/>).
     /// </summary>
     [AltiumParameter("LINEWIDTH")]
     public int LineWidth { get; init; }

@@ -162,7 +162,7 @@ public sealed class SchDocRoundTripTests
             Start = new CoordPoint(Coord.FromMils(0), Coord.FromMils(0)),
             End = new CoordPoint(Coord.FromMils(100), Coord.FromMils(100)),
             Color = 200,
-            Width = Coord.FromMils(1)
+            Width = SchLineWidth.Smallest
         };
         doc.AddPrimitive(line);
 
@@ -182,7 +182,7 @@ public sealed class SchDocRoundTripTests
         {
             Corner1 = new CoordPoint(Coord.FromMils(10), Coord.FromMils(20)),
             Corner2 = new CoordPoint(Coord.FromMils(110), Coord.FromMils(120)),
-            LineWidth = Coord.FromMils(1),
+            LineWidth = SchLineWidth.Smallest,
             Color = 100,
             FillColor = 200,
             IsFilled = true
@@ -325,8 +325,8 @@ public sealed class SchDocRoundTripTests
         var comp = new SchComponent { Name = "U1", PartCount = 1 };
 
         comp.AddPin(SchPin.Create("1").WithName("A").At(Coord.FromMils(0), Coord.FromMils(0)).Length(Coord.FromMils(200)).Build());
-        comp.AddLine(new SchLine { Start = new CoordPoint(Coord.FromMils(0), Coord.FromMils(0)), End = new CoordPoint(Coord.FromMils(100), Coord.FromMils(0)), Color = 128, Width = Coord.FromMils(1) });
-        comp.AddRectangle(new SchRectangle { Corner1 = new CoordPoint(Coord.FromMils(-50), Coord.FromMils(-50)), Corner2 = new CoordPoint(Coord.FromMils(50), Coord.FromMils(50)), Color = 128, LineWidth = Coord.FromMils(1) });
+        comp.AddLine(new SchLine { Start = new CoordPoint(Coord.FromMils(0), Coord.FromMils(0)), End = new CoordPoint(Coord.FromMils(100), Coord.FromMils(0)), Color = 128, Width = SchLineWidth.Smallest });
+        comp.AddRectangle(new SchRectangle { Corner1 = new CoordPoint(Coord.FromMils(-50), Coord.FromMils(-50)), Corner2 = new CoordPoint(Coord.FromMils(50), Coord.FromMils(50)), Color = 128, LineWidth = SchLineWidth.Smallest });
         comp.AddLabel(new SchLabel { Text = "Label", Location = new CoordPoint(Coord.FromMils(0), Coord.FromMils(0)), FontId = 1 });
         comp.AddArc(new SchArc { Center = new CoordPoint(Coord.FromMils(0), Coord.FromMils(0)), Radius = Coord.FromMils(25), StartAngle = 0, EndAngle = 360, Color = 128, LineWidth = 1 });
 

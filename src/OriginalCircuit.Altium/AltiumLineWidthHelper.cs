@@ -1,36 +1,29 @@
+using OriginalCircuit.Altium.Models.Sch;
 using OriginalCircuit.Eda.Primitives;
 
 namespace OriginalCircuit.Altium;
 
 /// <summary>
-/// Converts between Altium schematic line width enum indices and <see cref="Coord"/> values.
-/// Altium stores line widths as 0=Small (1 mil), 1=Medium (2 mil), 2=Large (4 mil).
+/// Converts an Altium schematic line width (<see cref="SchLineWidth"/>, stored as the <c>LINEWIDTH</c> index
+/// 0=Smallest, 1=Small, 2=Medium, 3=Large) to the width it is drawn at: Smallest is a hairline (zero width, drawn at
+/// the minimum a device can show), Small 1 mil, Medium 3 mils and Large 5 mils.
 /// </summary>
 internal static class AltiumLineWidthHelper
 {
     private static readonly Coord[] LineWidths =
     {
-        Coord.FromMils(1),  // 0 = Small
-        Coord.FromMils(2),  // 1 = Medium
-        Coord.FromMils(4)   // 2 = Large
+        Coord.Zero,         // 0 = Smallest (hairline)
+        Coord.FromMils(1),  // 1 = Small
+        Coord.FromMils(3),  // 2 = Medium
+        Coord.FromMils(5)   // 3 = Large
     };
 
     /// <summary>
-    /// Converts a line width enum index to a <see cref="Coord"/> value.
+    /// Converts a <c>LINEWIDTH</c> index to the width it is drawn at. An index outside 0-3 is drawn as Small.
     /// </summary>
     public static Coord IndexToCoord(int index) =>
-        index >= 0 && index < LineWidths.Length ? LineWidths[index] : LineWidths[0];
+        index >= 0 && index < LineWidths.Length ? LineWidths[index] : LineWidths[(int)SchLineWidth.Small];
 
-    /// <summary>
-    /// Converts a <see cref="Coord"/> value back to the nearest line width enum index.
-    /// </summary>
-    public static int CoordToIndex(Coord value)
-    {
-        for (int i = LineWidths.Length - 1; i >= 0; i--)
-        {
-            if (value >= LineWidths[i])
-                return i;
-        }
-        return 0;
-    }
+    /// <summary>Converts a <see cref="SchLineWidth"/> to the width it is drawn at.</summary>
+    public static Coord ToCoord(SchLineWidth width) => IndexToCoord((int)width);
 }

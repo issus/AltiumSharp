@@ -276,7 +276,7 @@ public class WriterTests
             .AddRectangle(rect => rect
                 .From(Coord.FromMils(-50), Coord.FromMils(-100))
                 .To(Coord.FromMils(50), Coord.FromMils(100))
-                .LineWidth(Coord.FromMils(10)))
+                .LineWidth(SchLineWidth.Small))
             .AddPin(pin => pin
                 .WithName("1")
                 .At(Coord.FromMils(-150), Coord.Zero)
@@ -399,7 +399,7 @@ public class WriterTests
             .AddLine(line => line
                 .From(Coord.Zero, Coord.Zero)
                 .To(Coord.FromMils(100), Coord.FromMils(100))
-                .Width(Coord.FromMils(10)))
+                .Width(SchLineWidth.Small))
             .Build();
 
         library.Add(component);
