@@ -1517,6 +1517,17 @@ public sealed class SvgRenderingDetailedTests
 
     // ── Line Style Tests ─────────────────────────────────────────────
 
+    private static void AssertDashPattern(XElement line, double on, double off)
+    {
+        var width = double.Parse(line.Attribute("stroke-width")!.Value, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(width > 1);
+        var dashes = line.Attribute("stroke-dasharray")!.Value.Split(',')
+            .Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        Assert.Equal(2, dashes.Length);
+        Assert.Equal(on * width, dashes[0], 6);
+        Assert.Equal(off * width, dashes[1], 6);
+    }
+
     [Fact]
     public async Task SchLine_DashedStyle_HasDashArray()
     {
@@ -1534,7 +1545,8 @@ public sealed class SvgRenderingDetailedTests
         var line = doc.Descendants(Ns + "line").First();
 
         Assert.NotNull(line.Attribute("stroke-dasharray"));
-        Assert.Equal("8,4", line.Attribute("stroke-dasharray")!.Value);
+        // The 8-on/4-off pattern of a one-pixel line grows with the 10-mil stroke, so round caps leave the gaps open.
+        AssertDashPattern(line, 8, 4);
     }
 
     [Fact]
@@ -1554,7 +1566,8 @@ public sealed class SvgRenderingDetailedTests
         var line = doc.Descendants(Ns + "line").First();
 
         Assert.NotNull(line.Attribute("stroke-dasharray"));
-        Assert.Equal("2,4", line.Attribute("stroke-dasharray")!.Value);
+        // The 2-on/4-off pattern of a one-pixel line grows with the 10-mil stroke, so round caps leave the gaps open.
+        AssertDashPattern(line, 2, 4);
     }
 
     [Fact]

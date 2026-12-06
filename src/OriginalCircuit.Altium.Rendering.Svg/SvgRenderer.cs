@@ -31,7 +31,10 @@ public sealed class SvgRenderer : IRenderer
         options ??= new RenderOptions();
         // Schematic symbols need more breathing room so outward pin-name text isn't clipped.
         var margin = component is SchComponent ? 0.82 : 0.9;
-        var bytes = RenderToBytes(options, component.Bounds, margin, (transform, ctx) =>
+        // A schematic symbol is framed to what is drawn: its Designator and Comment (and hidden objects) count in
+        // Bounds but are not drawn.
+        var bounds = component is SchComponent sch ? SchComponentRenderer.LibraryPreviewBounds(sch) : component.Bounds;
+        var bytes = RenderToBytes(options, bounds, margin, (transform, ctx) =>
         {
             if (component is PcbComponent pcbComponent)
             {

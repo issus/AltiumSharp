@@ -6,16 +6,16 @@ namespace OriginalCircuit.Altium;
 /// <summary>
 /// Converts an Altium schematic line width (<see cref="SchLineWidth"/>, stored as the <c>LINEWIDTH</c> index
 /// 0=Smallest, 1=Small, 2=Medium, 3=Large) to the width it is drawn at: Smallest is a hairline (zero width, drawn at
-/// the minimum a device can show), Small 1 mil, Medium 3 mils and Large 5 mils.
+/// the minimum a device can show), Small 10 mils, Medium 30 mils and Large 50 mils: 1, 3 and 5 schematic units.
 /// </summary>
 internal static class AltiumLineWidthHelper
 {
     private static readonly Coord[] LineWidths =
     {
         Coord.Zero,         // 0 = Smallest (hairline)
-        Coord.FromMils(1),  // 1 = Small
-        Coord.FromMils(3),  // 2 = Medium
-        Coord.FromMils(5)   // 3 = Large
+        Coord.FromMils(10), // 1 = Small
+        Coord.FromMils(30), // 2 = Medium
+        Coord.FromMils(50)  // 3 = Large
     };
 
     /// <summary>

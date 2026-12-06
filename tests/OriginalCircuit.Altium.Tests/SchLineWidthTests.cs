@@ -12,7 +12,7 @@ namespace OriginalCircuit.Altium.Tests;
 
 /// <summary>
 /// Schematic line widths: Altium stores LINEWIDTH as 0=Smallest, 1=Small, 2=Medium, 3=Large (TSize eZeroSize,
-/// eSmall, eMedium, eLarge), and draws Small, Medium and Large at 1, 3 and 5 mils.
+/// eSmall, eMedium, eLarge), and draws Small, Medium and Large at 10, 30 and 50 mils (1, 3 and 5 schematic units).
 /// </summary>
 public sealed class SchLineWidthTests
 {
@@ -100,9 +100,9 @@ public sealed class SchLineWidthTests
 
     [Theory]
     [InlineData(SchLineWidth.Smallest, 0.0)]
-    [InlineData(SchLineWidth.Small, 1.0)]
-    [InlineData(SchLineWidth.Medium, 3.0)]
-    [InlineData(SchLineWidth.Large, 5.0)]
+    [InlineData(SchLineWidth.Small, 10.0)]
+    [InlineData(SchLineWidth.Medium, 30.0)]
+    [InlineData(SchLineWidth.Large, 50.0)]
     public void Interface_ReportsTheWidthTheLineIsDrawnAt(SchLineWidth width, double mils)
     {
         ISchLine line = new SchLine { Width = width };
@@ -110,15 +110,16 @@ public sealed class SchLineWidthTests
 
         Assert.Equal(mils, line.Width.ToMils(), 6);
         Assert.Equal(mils, rect.LineWidth.ToMils(), 6);
+        Assert.Equal(mils, width.ToCoord().ToMils(), 6);
     }
 
     [Fact]
     public void Interface_IndexBasedPrimitivesUseTheSameWidths()
     {
         Assert.Equal(0.0, ((ISchArc)new SchArc { LineWidth = 0 }).LineWidth.ToMils(), 6);
-        Assert.Equal(1.0, ((ISchArc)new SchArc { LineWidth = 1 }).LineWidth.ToMils(), 6);
-        Assert.Equal(3.0, ((ISchPolyline)new SchPolyline { LineWidth = 2 }).LineWidth.ToMils(), 6);
-        Assert.Equal(5.0, ((ISchWire)new SchWire { LineWidth = 3 }).LineWidth.ToMils(), 6);
+        Assert.Equal(10.0, ((ISchArc)new SchArc { LineWidth = 1 }).LineWidth.ToMils(), 6);
+        Assert.Equal(30.0, ((ISchPolyline)new SchPolyline { LineWidth = 2 }).LineWidth.ToMils(), 6);
+        Assert.Equal(50.0, ((ISchWire)new SchWire { LineWidth = 3 }).LineWidth.ToMils(), 6);
     }
 
     [Fact]
@@ -128,15 +129,68 @@ public sealed class SchLineWidthTests
         var transform = new CoordTransform { Scale = 1.0 / Coord.FromMils(1).ToRaw() };
 
         Assert.Equal(1.0, transform.MapLineWidth(SchLineWidth.Smallest), 6);
-        Assert.Equal(1.0, transform.MapLineWidth(SchLineWidth.Small), 6);
-        Assert.Equal(3.0, transform.MapLineWidth(SchLineWidth.Medium), 6);
-        Assert.Equal(5.0, transform.MapLineWidth(SchLineWidth.Large), 6);
-
-        // Zoomed in to 10 px per mil, a hairline stays one pixel while the others grow.
-        transform.Scale *= 10;
-        Assert.Equal(1.0, transform.MapLineWidth(SchLineWidth.Smallest), 6);
         Assert.Equal(10.0, transform.MapLineWidth(SchLineWidth.Small), 6);
+        Assert.Equal(30.0, transform.MapLineWidth(SchLineWidth.Medium), 6);
         Assert.Equal(50.0, transform.MapLineWidth(SchLineWidth.Large), 6);
+
+        // Zoomed out to 0.05 px per mil, every width keeps a one-pixel floor.
+        transform.Scale /= 20;
+        Assert.Equal(1.0, transform.MapLineWidth(SchLineWidth.Smallest), 6);
+        Assert.Equal(1.0, transform.MapLineWidth(SchLineWidth.Small), 6);
+        Assert.Equal(2.5, transform.MapLineWidth(SchLineWidth.Large), 6);
+    }
+
+    [Fact]
+    public void LibraryPreview_IsFramedToWhatIsDrawn()
+    {
+        // A built-in-code LED like the one Altium Designer showed: 160-mil pins either side of the body, with the
+        // Designator and Comment a library preview does not draw.
+        var component = new SchComponent { Name = "LED", PartCount = 1 };
+        component.AddPin(SchPin.Create("1").At(Coord.FromMils(-200), Coord.Zero).Length(Coord.FromMils(160))
+            .Orient(PinOrientation.Right).HideName().HideDesignator());
+        component.AddPin(SchPin.Create("2").At(Coord.FromMils(200), Coord.Zero).Length(Coord.FromMils(160))
+            .Orient(PinOrientation.Left).HideName().HideDesignator());
+        component.AddLine(SchLine.Create().From(Coord.FromMils(40), Coord.FromMils(-60)).To(Coord.FromMils(40), Coord.FromMils(60)));
+        component.AddParameter(new SchParameter
+        {
+            Name = "Comment", Value = "=Value", OwnerPartId = -1, IsVisible = true,
+            Location = new CoordPoint(Coord.FromMils(-50), Coord.FromMils(-150))
+        });
+
+        Assert.True(component.Bounds.Max.X.ToMils() > 500); // the Comment's estimated text reaches far right
+
+        var drawn = SchComponentRenderer.LibraryPreviewBounds(component);
+
+        // Pins and line, widened by half a Small (10-mil) line.
+        Assert.Equal(-205, drawn.Min.X.ToMils(), 3);
+        Assert.Equal(205, drawn.Max.X.ToMils(), 3);
+        Assert.Equal(-65, drawn.Min.Y.ToMils(), 3);
+        Assert.Equal(65, drawn.Max.Y.ToMils(), 3);
+    }
+
+    [Fact]
+    public void Pins_AreDrawnAsWideAsASmallLine()
+    {
+        var component = new SchComponent { Name = "P", PartCount = 1 };
+        component.AddPin(SchPin.Create("1").At(Coord.Zero, Coord.Zero).Length(Coord.FromMils(200))
+            .Orient(PinOrientation.Right).HideName().HideDesignator());
+
+        var svg = RenderSvg(component);
+
+        var widths = System.Text.RegularExpressions.Regex.Matches(svg, "stroke-width=\"([0-9.]+)\"")
+            .Select(m => double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
+            .ToList();
+        // 200 mils across a 1000 px canvas at 0.82 fill: the pin's 10 mils is about 1/21 of its length.
+        var length = 1000 * 0.82;
+        Assert.Contains(widths, w => Math.Abs(w - length * 10 / 210) < 1.0);
+    }
+
+    private static string RenderSvg(SchComponent component)
+    {
+        using var ms = new MemoryStream();
+        new OriginalCircuit.Altium.Rendering.Svg.SvgRenderer()
+            .RenderAsync(component, ms, new RenderOptions { Width = 1000, Height = 1000 }).AsTask().GetAwaiter().GetResult();
+        return Encoding.UTF8.GetString(ms.ToArray());
     }
 
     // Every parameter record in the written library's component Data stream, keyed by upper-cased name.

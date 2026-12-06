@@ -166,6 +166,83 @@ public sealed class SchComponentRenderer
         }
     }
 
+    /// <summary>
+    /// The area a library-symbol preview of the component draws in, showing one part (its current part, or part 1)
+    /// as <see cref="Render(SchComponent, IRenderContext)"/> does with that <see cref="PartFilter"/>. See
+    /// <see cref="GetDrawnBounds"/>.
+    /// </summary>
+    /// <param name="component">The schematic component to measure.</param>
+    public static CoordRect LibraryPreviewBounds(SchComponent component)
+    {
+        ArgumentNullException.ThrowIfNull(component);
+        var renderer = new SchComponentRenderer(new CoordTransform())
+        {
+            PartFilter = component.CurrentPartId > 0 ? component.CurrentPartId : 1
+        };
+        return renderer.GetDrawnBounds(component);
+    }
+
+    /// <summary>
+    /// The area <see cref="Render(SchComponent, IRenderContext)"/> draws a library symbol in: the bounds of every
+    /// primitive it draws under the current <see cref="PartFilter"/>, widened by half the widest line. Hidden pins,
+    /// hidden parameters, other parts' objects and, in a library preview, the component's Designator and Comment are
+    /// left out, as they are not drawn; <see cref="SchComponent.Bounds"/> counts them all. Falls back to
+    /// <see cref="SchComponent.Bounds"/> when nothing would be drawn.
+    /// </summary>
+    /// <param name="component">The schematic component to measure.</param>
+    public CoordRect GetDrawnBounds(SchComponent component)
+    {
+        ArgumentNullException.ThrowIfNull(component);
+
+        var previous = _currentComponent;
+        _currentComponent = component;
+        try
+        {
+            var bounds = CoordRect.Empty;
+            var widest = Coord.Zero;
+
+            void Add(object primitive, CoordRect primitiveBounds, Coord lineWidth)
+            {
+                if (!IsPartVisible(primitive)) return;
+                bounds = bounds.Union(primitiveBounds);
+                if (lineWidth > widest) widest = lineWidth;
+            }
+
+            static Coord W(int index) => ((SchLineWidth)index).ToCoord();
+
+            foreach (var p in component.Images.Cast<SchImage>()) Add(p, p.Bounds, p.ShowBorder ? W(p.LineWidth) : Coord.Zero);
+            foreach (var p in component.Polygons.Cast<SchPolygon>()) Add(p, p.Bounds, W(p.LineWidth));
+            foreach (var p in component.Rectangles.Cast<SchRectangle>()) Add(p, p.Bounds, p.LineWidth.ToCoord());
+            foreach (var p in component.RoundedRectangles.Cast<SchRoundedRectangle>()) Add(p, p.Bounds, W(p.LineWidth));
+            foreach (var p in component.Ellipses.Cast<SchEllipse>()) Add(p, p.Bounds, W(p.LineWidth));
+            foreach (var p in component.Pies.Cast<SchPie>()) Add(p, p.Bounds, W(p.LineWidth));
+            foreach (var p in component.TextFrames.Cast<SchTextFrame>()) Add(p, p.Bounds, W(p.LineWidth));
+            foreach (var p in component.Lines.Cast<SchLine>()) Add(p, p.Bounds, p.Width.ToCoord());
+            foreach (var p in component.Arcs.Cast<SchArc>()) Add(p, p.Bounds, W(p.LineWidth));
+            foreach (var p in component.EllipticalArcs.Cast<SchEllipticalArc>()) Add(p, p.Bounds, p.LineWidth.ToCoord());
+            foreach (var p in component.Polylines.Cast<SchPolyline>()) Add(p, p.Bounds, W(p.LineWidth));
+            foreach (var p in component.Beziers.Cast<SchBezier>()) Add(p, p.Bounds, W(p.LineWidth));
+            foreach (var p in component.Wires.Cast<SchWire>()) Add(p, p.Bounds, W(p.LineWidth));
+            foreach (var p in component.Junctions.Cast<SchJunction>()) Add(p, p.Bounds, Coord.Zero);
+            foreach (var p in component.Pins.Cast<SchPin>())
+                if (!p.IsHidden) Add(p, p.Bounds, SchLineWidth.Small.ToCoord());
+            foreach (var p in component.Labels.Cast<SchLabel>())
+                if (!p.IsHidden) Add(p, p.Bounds, Coord.Zero);
+            foreach (var p in component.Parameters.Cast<SchParameter>())
+                if (p.IsVisible && !string.IsNullOrEmpty(p.Value)) Add(p, p.Bounds, Coord.Zero);
+            foreach (var p in component.NetLabels.Cast<SchNetLabel>()) Add(p, p.Bounds, Coord.Zero);
+            foreach (var p in component.PowerObjects.Cast<SchPowerObject>()) Add(p, p.Bounds, Coord.Zero);
+            foreach (var p in component.Symbols.Cast<SchSymbol>()) Add(p, p.Bounds, W(p.LineWidth));
+
+            if (bounds.IsEmpty) return component.Bounds;
+            return bounds.Inflate(widest / 2);
+        }
+        finally
+        {
+            _currentComponent = previous;
+        }
+    }
+
     // ── Pin ─────────────────────────────────────────────────────────
 
     /// <summary>
@@ -190,7 +267,8 @@ public sealed class SchComponentRenderer
             case PinOrientation.Down:  ey = sy + pinLength; break;
         }
 
-        context.DrawLine(sx, sy, ex, ey, color, DefaultLineWidth);
+        // Altium draws a pin's line as wide as a Small line (10 mils).
+        context.DrawLine(sx, sy, ex, ey, color, _transform.MapLineWidth(SchLineWidth.Small));
 
         // Draw electrical type symbol at connection end
         RenderPinElectricalSymbol(context, pin.ElectricalType, sx, sy, pin.Orientation, color);
@@ -1569,8 +1647,9 @@ public sealed class SchComponentRenderer
 
         var color = bus.Color != 0 ? ColorHelper.BgrToArgb(bus.Color) : DefaultBusColor;
         // Buses are drawn thicker than wires (Altium uses ~4 mil minimum).
+        // Altium draws a bus at least 30 mils wide (three times a Small wire), whatever its stored width.
         var lineWidth = Math.Max(_transform.MapLineWidthEnum(bus.LineWidth),
-            _transform.ScaleValue(Coord.FromMils(4)));
+            _transform.ScaleValue(Coord.FromMils(30)));
         if (lineWidth < 2) lineWidth = 2;
         var style = MapSchLineStyle(bus.LineStyle);
 

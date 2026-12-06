@@ -229,8 +229,9 @@ public sealed class RasterRenderer : IRenderer, IPcbLibRenderer
     private readonly record struct Scene(CoordRect Bounds, double Margin, Action<CoordTransform, IRenderContext> Draw);
 
     private static Scene PrepareComponent(IComponent component) =>
-        // Schematic symbols need more breathing room so outward pin-name text isn't clipped.
-        new(component.Bounds, component is SchComponent ? 0.82 : 0.9, (transform, context) =>
+        // Schematic symbols need more breathing room so outward pin-name text isn't clipped, and are framed to
+        // what is drawn: their Designator and Comment (and hidden objects) count in Bounds but are not drawn.
+        new(FramingBounds(component), component is SchComponent ? 0.82 : 0.9, (transform, context) =>
         {
             if (component is PcbComponent pcb)
             {
@@ -245,6 +246,9 @@ public sealed class RasterRenderer : IRenderer, IPcbLibRenderer
                 renderer.Render(sch, context);
             }
         });
+
+    private static CoordRect FramingBounds(IComponent component) =>
+        component is SchComponent sch ? SchComponentRenderer.LibraryPreviewBounds(sch) : component.Bounds;
 
     private static Scene PrepareDocument(PcbDocument document, PcbRenderSettings? settings) =>
         // Frame to the physical board (outline ∪ content), not just the primitives, so the board

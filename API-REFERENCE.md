@@ -1389,7 +1389,7 @@ catch (AltiumCorruptFileException ex)
 | `PinElectricalType` | `Input=0`, `InputOutput=1`, `Output=2`, `OpenCollector=3`, `Passive=4`, `HiZ=5`, `OpenEmitter=6`, `Power=7` |
 | `PowerPortStyle` | `Circle=0`, `Arrow=1`, `Bar=2`, `Wave=3`, `PowerGround=4`, `SignalGround=5`, `Earth=6`, `GostArrow=7`, `GostPowerGround=8`, `GostEarth=9`, `GostBar=10` |
 | `SchLineStyle` | `Solid=0`, `Dashed=1`, `Dotted=2` |
-| `SchLineWidth` | `Smallest=0` (hairline), `Small=1` (1 mil), `Medium=2` (3 mil), `Large=3` (5 mil). The other primitives' `int LineWidth` holds the same index |
+| `SchLineWidth` | `Smallest=0` (hairline), `Small=1` (10 mil, also the width pins are drawn at), `Medium=2` (30 mil), `Large=3` (50 mil); `ToCoord()` gives the drawn width. The other primitives' `int LineWidth` holds the same index |
 
 ---
 
