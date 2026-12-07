@@ -899,10 +899,10 @@ public sealed class PcbRealisticRenderer
         {
             PadShape.Rectangular => RectLocal(rx, ry),
             PadShape.Octagonal => OctagonLocal(rx, ry),
-            // Corner radius is derived from the UNEXPANDED pad, then offset by the expansion, so the
-            // opening is a true uniform outward offset of the copper (they only coincide at 50% otherwise).
+            // Corner radius is a percentage of HALF the shorter side of the UNEXPANDED pad (100% is fully
+            // round), then offset by the expansion, so the opening is a true uniform outward offset of the copper.
             PadShape.RoundedRectangle => RoundedRectLocal(rx, ry,
-                Math.Min(rxBase, ryBase) * 2.0 * cornerRadiusPercent / 100.0 + exp),
+                Math.Min(rxBase, ryBase) * cornerRadiusPercent / 100.0 + exp),
             _ => RoundedRectLocal(rx, ry, Math.Min(rx, ry)), // Round → obround/circle (already a true offset)
         };
         return Place(local, cx, cy, rotationDeg);

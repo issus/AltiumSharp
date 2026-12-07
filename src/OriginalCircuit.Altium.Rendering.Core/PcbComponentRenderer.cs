@@ -402,8 +402,8 @@ public sealed class PcbComponentRenderer
                 RenderOctagon(context, 0, 0, rx, ry, color);
                 break;
             case PadShape.RoundedRectangle:
-                var minDim = Math.Min(rx, ry) * 2;
-                var cornerR = minDim * cornerRadiusPercent / 100.0;
+                // Altium's corner radius is a percentage of HALF the shorter side: 100% is fully round.
+                var cornerR = Math.Min(rx, ry) * cornerRadiusPercent / 100.0;
                 context.FillRoundedRectangle(-rx, -ry, rx * 2, ry * 2, cornerR, color);
                 break;
             default:
