@@ -350,6 +350,30 @@ library.Add(footprint);
 - Changes are saved in the library header and its `LayerKindMapping` as Altium Designer saves them; a library
   whose mechanical layers are left alone is written as it was read.
 
+### Custom-Shape Pads
+
+A pad whose copper is a region (an L-shaped land, say) is stored by Altium Designer as a 1 x 1 mil round pad at
+the pad's anchor plus copper regions on its layer that name the pad:
+
+```csharp
+var footprint = new PcbComponent { Name = "FTDFN-8" };
+var pad = PcbPad.Create("1").At(Coord.FromMm(-0.9), Coord.FromMm(0.6)).Smd(1).Build();
+var land = PcbRegion.Create().OnLayer(1)
+    .AddPoint(Coord.FromMm(-1.1), Coord.FromMm(0.75)).AddPoint(Coord.FromMm(-0.3), Coord.FromMm(0.75))
+    .AddPoint(Coord.FromMm(-0.3), Coord.FromMm(0.45)).AddPoint(Coord.FromMm(-0.8), Coord.FromMm(0.45))
+    .AddPoint(Coord.FromMm(-0.8), Coord.FromMm(0.0)).AddPoint(Coord.FromMm(-1.1), Coord.FromMm(0.0))
+    .Build();
+footprint.AddCustomPad(pad, land);   // pad becomes 1 x 1 mil round; land is linked to it
+```
+
+- The region's `PADINDEX` is the pad's 1-based position among all the footprint's primitives. A footprint read
+  from a file links each such region to its pad (`PcbRegion.CustomShapeOf`), and the writer takes `PADINDEX`
+  from the pad's current position, so adding or removing primitives keeps the link.
+- Altium makes the pad's solder mask and paste openings from the region with the pad's own expansions, so no
+  mask or paste regions are needed. Set the pad's paste expansion to manual and very negative to leave its paste
+  out (for windowed paste drawn as separate paste-layer regions).
+- `footprint.GetCustomPadShapes(pad)` gives a pad's regions; removing the pad leaves them as plain copper.
+
 ### Schematic Symbol Library (SchLib)
 
 ```csharp

@@ -627,7 +627,7 @@ public sealed class PcbLibWriter
     // Reassembles a region's nested parameter block in Altium's canonical key order (no leading '|'),
     // from the region's typed fields. Optional keys (KEEPOUTRESTRICTIONS, PADINDEX) are emitted only
     // when present; any forward-compat AdditionalParameters follow.
-    private static string BuildRegionParamText(PcbRegion region)
+    private static string BuildRegionParamText(PcbRegion region, int? padIndex)
     {
         var ci = System.Globalization.CultureInfo.InvariantCulture;
         var pairs = new List<KeyValuePair<string, string>>();
@@ -646,7 +646,7 @@ public sealed class PcbLibWriter
         Add("ISSHAPEBASED", region.IsShapeBased ? "TRUE" : "FALSE");
         Add("CAVITYHEIGHT", FormatMilCoord(region.CavityHeight));
         if (region.KeepoutRestrictions is { } kor) Add("KEEPOUTRESTRICTIONS", kor.ToString(ci));
-        if (region.PadIndex is { } pix) Add("PADINDEX", pix.ToString(ci));
+        if (padIndex is { } pix) Add("PADINDEX", pix.ToString(ci));
         if (region.ObjectKind is { } ok) Add("OBJECTKIND", ok);
         if (region.BendingLineCount is { } blc) Add("BENDINGLINECOUNT", blc.ToString(ci));
         if (region.Locked3D is { } l3d) Add("LOCKED3D", B(l3d));
@@ -790,6 +790,11 @@ public sealed class PcbLibWriter
         // Write primitives in the order they were added (read order for a loaded footprint): Altium
         // stores them in creation order, types interleaved, and the identity tables address them by
         // that position.
+        // A custom pad's shape names its pad by the pad's 1-based position among these primitives.
+        var positions = new Dictionary<PcbPad, int>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < component.PrimitivesInOrder.Count; i++)
+            if (component.PrimitivesInOrder[i] is PcbPad p) positions[p] = i + 1;
+
         var textIndex = 0;
         foreach (var primitive in component.PrimitivesInOrder)
         {
@@ -821,7 +826,7 @@ public sealed class PcbLibWriter
                     break;
                 case PcbRegion region:
                     writer.Write((byte)11); // Region object ID
-                    WriteRegion(writer, region);
+                    WriteRegion(writer, region, CustomShapePadIndex(component, region, positions));
                     break;
                 case PcbComponentBody body:
                     writer.Write((byte)12); // ComponentBody object ID
@@ -1404,7 +1409,20 @@ public sealed class PcbLibWriter
         });
     }
 
-    internal static void WriteRegion(BinaryFormatWriter writer, PcbRegion region)
+    // The PADINDEX of a region linked to a pad: that pad's position in the footprint; otherwise the stored value.
+    private static int? CustomShapePadIndex(PcbComponent component, PcbRegion region, Dictionary<PcbPad, int> positions)
+    {
+        if (region.CustomShapeOf is not { } pad) return region.PadIndex;
+        return positions.TryGetValue(pad, out var index)
+            ? index
+            : throw new InvalidOperationException(
+                $"A region in footprint '{component.Name}' is the custom shape of pad '{pad.Designator}', which is not in that footprint.");
+    }
+
+    internal static void WriteRegion(BinaryFormatWriter writer, PcbRegion region) => WriteRegion(writer, region, region.PadIndex);
+
+    // padIndex: the PADINDEX to write (a footprint passes the linked pad's position).
+    internal static void WriteRegion(BinaryFormatWriter writer, PcbRegion region, int? padIndex)
     {
         writer.WriteBlock(w =>
         {
@@ -1421,7 +1439,7 @@ public sealed class PcbLibWriter
 
             // Nested parameter block, regenerated in Altium's canonical key order from typed fields
             // (no leading '|'); the byte-exact mil/bool formatting is reproduced exactly.
-            w.WriteCStringParameterBlockRaw(BuildRegionParamText(region));
+            w.WriteCStringParameterBlockRaw(BuildRegionParamText(region, padIndex));
 
             // Geometry section, fully modeled (no raw replay). Loaded regions carry exact IEEE-double
             // vertices (sub-coord precision); from-scratch regions encode the integer vertices as doubles.

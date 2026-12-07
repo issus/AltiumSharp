@@ -273,8 +273,23 @@ public sealed class PcbRegion : IPcbRegion
     /// <summary>Keepout restriction flags (the optional <c>KEEPOUTRESTRICTIONS</c> key); null when absent.</summary>
     public int? KeepoutRestrictions { get; set; }
 
-    /// <summary>Owning pad index (the optional <c>PADINDEX</c> key); null when absent.</summary>
+    /// <summary>
+    /// Owning pad index (the optional <c>PADINDEX</c> key); null when absent. In a footprint this is the
+    /// 1-based position, among all the footprint's primitives, of the pad this region is the custom shape of.
+    /// While <see cref="CustomShapeOf"/> is set, a footprint is written with the index of that pad's current
+    /// position instead of this value.
+    /// </summary>
     public int? PadIndex { get; set; }
+
+    /// <summary>
+    /// The pad this region is the copper shape of, or null. Altium stores a custom-shape pad as an ordinary
+    /// pad (1 x 1 mil and round, at the pad's anchor) together with copper regions on its layer that name it
+    /// by <see cref="PadIndex"/>; it makes the pad's solder mask and paste from these regions with the pad's
+    /// expansions. A footprint read from a PcbLib links its regions to their pads here, and a footprint is
+    /// written with each linked region's <c>PADINDEX</c> taken from its pad's position, so the link survives
+    /// primitives being added or removed. See <see cref="PcbComponent.AddCustomPad"/>.
+    /// </summary>
+    public PcbPad? CustomShapeOf { get; set; }
 
     /// <summary>Object kind token on layer-stack regions (the optional <c>OBJECTKIND</c> key, e.g. <c>BoardRegion</c>); null when absent.</summary>
     public string? ObjectKind { get; set; }

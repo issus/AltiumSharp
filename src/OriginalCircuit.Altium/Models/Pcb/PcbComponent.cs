@@ -538,6 +538,49 @@ public sealed class PcbComponent : IPcbComponent
     public void AddComponentBody(PcbComponentBody body) => AddOrdered(_componentBodies, body);
 
     /// <summary>
+    /// Adds a custom-shape pad: a pad whose copper is <paramref name="shape"/>, as Altium stores one. The pad
+    /// becomes the 1 x 1 mil round pad Altium keeps at a custom pad's anchor (its location, which should lie
+    /// inside the shape), and the shape is linked to it by <see cref="PcbRegion.CustomShapeOf"/>, from which the
+    /// region's <c>PADINDEX</c> is written. Altium makes the pad's solder mask and paste from the shape with the
+    /// pad's own expansions, so no mask or paste regions are needed. Either primitive may already be in the
+    /// footprint; any that is not is added, the pad first.
+    /// </summary>
+    /// <param name="pad">The pad: its designator, location, layer, net and mask and paste expansions.</param>
+    /// <param name="shape">The copper outline: a copper region on the pad's layer (for a multi-layer pad, on any signal layer).</param>
+    /// <exception cref="ArgumentException">The shape is not a copper region on a layer the pad has copper on.</exception>
+    public void AddCustomPad(PcbPad pad, PcbRegion shape)
+    {
+        ArgumentNullException.ThrowIfNull(pad);
+        ArgumentNullException.ThrowIfNull(shape);
+        if (shape.Kind != 0 || shape.IsKeepout || shape.IsBoardCutout == true)
+            throw new ArgumentException("A custom pad's shape must be a copper region (Kind 0, not a keepout or cutout).", nameof(shape));
+        bool onPadLayer = pad.Layer == MultiLayer ? shape.Layer is >= TopLayer and <= BottomLayer : shape.Layer == pad.Layer;
+        if (!onPadLayer)
+            throw new ArgumentException($"A custom pad's shape must be on the pad's copper layer: the pad is on layer {pad.Layer}, the shape on layer {shape.Layer}.", nameof(shape));
+        if (shape.CustomShapeOf is { } other && !ReferenceEquals(other, pad))
+            throw new ArgumentException("The region is already the shape of another pad.", nameof(shape));
+
+        var anchor = new CoordPoint(Coord.FromMils(1), Coord.FromMils(1));
+        pad.SizeTop = pad.SizeMiddle = pad.SizeBottom = anchor;
+        pad.ShapeTop = pad.ShapeMiddle = pad.ShapeBottom = PadShape.Round;
+        shape.IsShapeBased = true;
+
+        if (!_pads.Contains(pad)) AddPad(pad);
+        if (!_regions.Contains(shape)) AddRegion(shape);
+        shape.CustomShapeOf = pad;
+        shape.PadIndex = _primitiveOrder.IndexOf(pad) + 1;
+    }
+
+    /// <summary>The regions that are the copper shape of <paramref name="pad"/> (empty for an ordinary pad).</summary>
+    public IReadOnlyList<PcbRegion> GetCustomPadShapes(PcbPad pad)
+    {
+        ArgumentNullException.ThrowIfNull(pad);
+        return _regions.Where(r => ReferenceEquals(r.CustomShapeOf, pad)).ToList();
+    }
+
+    private const int TopLayer = 1, BottomLayer = 32, MultiLayer = 74;
+
+    /// <summary>
     /// The component's own primitives in the order they were added (for a loaded footprint, the order
     /// Altium stored them). The writer emits footprint primitives in this order.
     /// </summary>
@@ -564,7 +607,18 @@ public sealed class PcbComponent : IPcbComponent
         AddOrdered(_pads, p);
     }
 
-    bool IPcbComponent.RemovePad(IPcbPad pad) => pad is PcbPad p && RemoveOrdered(_pads, p);
+    bool IPcbComponent.RemovePad(IPcbPad pad)
+    {
+        if (pad is not PcbPad p || !RemoveOrdered(_pads, p)) return false;
+        // A region that shaped the removed pad stays as plain copper.
+        foreach (var region in _regions.Where(r => ReferenceEquals(r.CustomShapeOf, p)))
+        {
+            region.CustomShapeOf = null;
+            region.PadIndex = null;
+        }
+
+        return true;
+    }
 
     void IPcbComponent.AddTrack(IPcbTrack track)
     {

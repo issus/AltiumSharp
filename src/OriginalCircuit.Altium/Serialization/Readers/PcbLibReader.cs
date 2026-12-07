@@ -736,9 +736,32 @@ public sealed class PcbLibReader
             }
         }
 
+        LinkCustomPadShapes(component, sectionKey);
+
         // Pin the identity tables to the primitives they describe while their positions are still valid.
         PcbFootprintIdentity.Attach(component);
         return component;
+    }
+
+    // A region's PADINDEX names the pad it is the custom copper shape of, by that pad's 1-based position
+    // among the footprint's primitives (the Data stream's record order, every kind counted).
+    private void LinkCustomPadShapes(PcbComponent component, string sectionKey)
+    {
+        var order = component.PrimitivesInOrder;
+        foreach (var region in component.Regions.OfType<PcbRegion>())
+        {
+            if (region.PadIndex is not { } index) continue;
+            if (index >= 1 && index <= order.Count && order[index - 1] is PcbPad pad)
+            {
+                region.CustomShapeOf = pad;
+            }
+            else
+            {
+                _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning,
+                    $"A region in footprint '{component.Name}' is the custom shape of primitive {index}, which is not a pad; it is kept as plain copper.",
+                    sectionKey));
+            }
+        }
     }
 
     internal static CompoundStream? GetChildStream(CompoundStorage storage, string name)
