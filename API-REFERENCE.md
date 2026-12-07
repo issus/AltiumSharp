@@ -375,7 +375,7 @@ footprint.AddCustomPad(pad, land);   // pad becomes 1 x 1 mil round; land is lin
 - `footprint.GetCustomPadShapes(pad)` gives a pad's regions; removing the pad leaves them as plain copper.
 - In a board (PcbDoc), `PADINDEX` is instead the pad's 1-based position in the board's pad list (`Pads6`);
   boards read from a file are linked the same way.
-- The 2D renderers draw a custom pad's copper from its regions and its solder-mask opening as the regions grown
+- The 2D renderers and the glTF export draw a custom pad's copper from its regions and its solder-mask opening as the regions grown
   by the pad's mask expansion.
 
 ### Schematic Symbol Library (SchLib)

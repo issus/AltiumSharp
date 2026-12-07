@@ -253,9 +253,11 @@ internal sealed class GltfSceneBuilder
             if (r.Layer == layerId && r.Kind == 0 && !r.IsKeepout && r.Outline.Count >= 3)
                 AddCopperSheet(mesh, Ring(r.Outline), RegionHoles(r), z); // pour clearances (around pads, fiducials, vias)
 
+        var customShapes = CustomPadShapes();
         foreach (var pad in Pads)
         {
             if (IsUnplatedHole(pad)) continue; // NPTH / mounting hole carries no copper
+            if (customShapes.ContainsKey(pad)) continue; // its copper is its shapes (the regions above); its own 1-mil shape is only its anchor
             var contour = PadContourForLayer(pad, layerId);
             if (contour is not null) MeshSheet(mesh, contour, PadHole(pad), z);
         }
@@ -355,6 +357,7 @@ internal sealed class GltfSceneBuilder
         var openings = new List<IReadOnlyList<Vec2>>();
         double padRuleExp = ResolveMaskRuleExpansion(forVia: false);
         double viaRuleExp = ResolveMaskRuleExpansion(forVia: true);
+        var customShapes = CustomPadShapes();
 
         foreach (var pad in Pads)
         {
@@ -362,6 +365,23 @@ internal sealed class GltfSceneBuilder
             bool throughHole = pad.HoleSize.ToMm() > 0;
             if (!throughHole && pad.Layer != copperLayer) continue; // SMD on the other side
             if (top ? pad.IsTentingTop : pad.IsTentingBottom) continue;
+
+            // A custom pad's opening is each of its shapes on this side grown by the pad's mask expansion:
+            // the shape plus a round-ended strip along each edge.
+            if (customShapes.TryGetValue(pad, out var shapes))
+            {
+                double grow = EffectiveMaskExpansion(pad.SolderMaskExpansionMode, pad.SolderMaskExpansion.ToMm(), padRuleExp);
+                foreach (var region in shapes.Where(r => r.Layer == copperLayer))
+                {
+                    var outline = Ring(region.Outline);
+                    openings.Add(outline);
+                    if (grow > 0)
+                        for (int i = 0, j = outline.Count - 1; i < outline.Count; j = i++)
+                            openings.Add(Shapes.Capsule(outline[j], outline[i], 2 * grow, Caps(grow)));
+                }
+
+                continue;
+            }
 
             var size = top ? pad.SizeTop : pad.SizeBottom;
             var shape = top ? pad.ShapeTop : pad.ShapeBottom;
@@ -1121,6 +1141,20 @@ internal sealed class GltfSceneBuilder
     private void ResetSource()
     {
         _src = _doc; _trRefX = 0; _trRefY = 0; _trCos = 1; _trSin = 0; _trOx = 0; _trOy = 0;
+    }
+
+    // The regions that are the copper shape of each pad (a custom pad's shapes), for the current source.
+    private Dictionary<PcbPad, List<PcbRegion>> CustomPadShapes()
+    {
+        var shapes = new Dictionary<PcbPad, List<PcbRegion>>(ReferenceEqualityComparer.Instance);
+        foreach (var region in Regions)
+        {
+            if (region.CustomShapeOf is not { } pad || region.Outline.Count < 3) continue;
+            if (!shapes.TryGetValue(pad, out var list)) shapes[pad] = list = new List<PcbRegion>();
+            list.Add(region);
+        }
+
+        return shapes;
     }
 
     private List<Vec2> Ring(IReadOnlyList<CoordPoint> pts)
