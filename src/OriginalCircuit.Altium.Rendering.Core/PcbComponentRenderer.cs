@@ -245,15 +245,18 @@ public sealed class PcbComponentRenderer
         foreach (var fill in fills.Cast<PcbFill>())
             if (IsLayerVisible(fill.Layer))
                 primitives.Add((fill.Layer, LayerColors.GetDrawPriority(fill.Layer), () => RenderFill(context, fill)));
+        // A custom pad's shapes are drawn with the pad (mask, then copper), not as regions of their own.
+        var customShapes = CustomPadShapes(regions, pads);
         foreach (var region in regions.Cast<PcbRegion>())
-            if (IsLayerVisible(region.Layer))
+            if (IsLayerVisible(region.Layer) && !(region.CustomShapeOf is { } owner && customShapes.ContainsKey(owner)))
                 primitives.Add((region.Layer, LayerColors.GetDrawPriority(region.Layer), () => RenderRegion(context, region)));
         foreach (var text in texts.Cast<PcbText>())
             if (IsLayerVisible(text.Layer))
                 primitives.Add((text.Layer, LayerColors.GetDrawPriority(text.Layer), () => RenderText(context, text)));
         foreach (var pad in pads.Cast<PcbPad>())
             if (IsLayerVisible(pad.Layer))
-                primitives.Add((pad.Layer, LayerColors.GetDrawPriority(pad.Layer), () => RenderPad(context, pad)));
+                primitives.Add((pad.Layer, LayerColors.GetDrawPriority(pad.Layer),
+                    () => RenderPad(context, pad, customShapes.GetValueOrDefault(pad))));
         foreach (var via in vias.Cast<PcbVia>())
             if (IsLayerVisible(via.Layer))
                 primitives.Add((via.Layer, LayerColors.GetDrawPriority(via.Layer), () => RenderVia(context, via)));
@@ -300,8 +303,52 @@ public sealed class PcbComponentRenderer
 
     // ── Pad ─────────────────────────────────────────────────────────
 
-    private void RenderPad(IRenderContext context, PcbPad pad)
+    // The regions that are the copper shape of each of these pads (a custom pad's shape).
+    private static Dictionary<PcbPad, List<PcbRegion>> CustomPadShapes(IEnumerable<IPcbRegion> regions, IEnumerable<IPcbPad> pads)
     {
+        var shapes = new Dictionary<PcbPad, List<PcbRegion>>(ReferenceEqualityComparer.Instance);
+        HashSet<PcbPad>? padSet = null;
+        foreach (var region in regions.Cast<PcbRegion>())
+        {
+            if (region.CustomShapeOf is not { } pad) continue;
+            padSet ??= new HashSet<PcbPad>(pads.Cast<PcbPad>(), ReferenceEqualityComparer.Instance);
+            if (!padSet.Contains(pad)) continue;
+            if (!shapes.TryGetValue(pad, out var list)) shapes[pad] = list = new List<PcbRegion>();
+            list.Add(region);
+        }
+
+        return shapes;
+    }
+
+    // A custom pad's shapes: the solder mask on the outer layers (each shape grown by the pad's mask
+    // expansion, as Altium makes it), then the copper.
+    private void RenderCustomPadShapes(IRenderContext context, PcbPad pad, List<PcbRegion> shapes)
+    {
+        var expansion = _transform.ScaleValue(pad.SolderMaskExpansion);
+        foreach (var shape in shapes)
+        {
+            if (!IsLayerVisible(shape.Layer) || shape.Outline.Count < 3) continue;
+            int mask = shape.Layer == 1 ? 37 : shape.Layer == 32 ? 38 : 0;
+            if (mask != 0)
+            {
+                var color = LayerColors.GetColor(mask);
+                var (xs, ys) = MapContour(shape.Outline);
+                context.FillPolygon(xs, ys, color);
+                // The shape grown by the expansion: its fill plus a round-capped stroke along each edge.
+                if (expansion > 0)
+                    for (int i = 0, j = xs.Length - 1; i < xs.Length; j = i++)
+                        context.DrawLine(xs[j], ys[j], xs[i], ys[i], color, expansion * 2);
+            }
+
+            RenderRegion(context, shape);
+        }
+    }
+
+    private void RenderPad(IRenderContext context, PcbPad pad, List<PcbRegion>? customShapes = null)
+    {
+        if (customShapes is not null)
+            RenderCustomPadShapes(context, pad, customShapes);
+
         var (cx, cy) = _transform.WorldToScreen(pad.Location.X, pad.Location.Y);
 
         context.SaveState();
@@ -314,23 +361,27 @@ public sealed class PcbComponentRenderer
         // 2. Top solder mask (expanded shape)
         // 3. Bottom copper layer
         // 4. Top copper layer
-        var expansion = _transform.ScaleValue(pad.SolderMaskExpansion);
+        // A custom pad's own 1-mil shape is only its anchor: its shapes stand in for it.
+        if (customShapes is null)
+        {
+            var expansion = _transform.ScaleValue(pad.SolderMaskExpansion);
 
-        // Bottom solder mask
-        DrawPadShape(context, pad.ShapeBottom, pad.SizeBottom, pad.CornerRadiusPercentage,
-            LayerColors.GetColor(38), expansion); // 38 = BottomSolder
+            // Bottom solder mask
+            DrawPadShape(context, pad.ShapeBottom, pad.SizeBottom, pad.CornerRadiusPercentage,
+                LayerColors.GetColor(38), expansion); // 38 = BottomSolder
 
-        // Top solder mask
-        DrawPadShape(context, pad.ShapeTop, pad.SizeTop, pad.CornerRadiusPercentage,
-            LayerColors.GetColor(37), expansion); // 37 = TopSolder
+            // Top solder mask
+            DrawPadShape(context, pad.ShapeTop, pad.SizeTop, pad.CornerRadiusPercentage,
+                LayerColors.GetColor(37), expansion); // 37 = TopSolder
 
-        // Bottom copper
-        DrawPadShape(context, pad.ShapeBottom, pad.SizeBottom, pad.CornerRadiusPercentage,
-            LayerColors.GetColor(pad.Layer), 0);
+            // Bottom copper
+            DrawPadShape(context, pad.ShapeBottom, pad.SizeBottom, pad.CornerRadiusPercentage,
+                LayerColors.GetColor(pad.Layer), 0);
 
-        // Top copper
-        DrawPadShape(context, pad.ShapeTop, pad.SizeTop, pad.CornerRadiusPercentage,
-            LayerColors.GetColor(pad.Layer), 0);
+            // Top copper
+            DrawPadShape(context, pad.ShapeTop, pad.SizeTop, pad.CornerRadiusPercentage,
+                LayerColors.GetColor(pad.Layer), 0);
+        }
 
         // Drill hole
         if (pad.HoleSize > Coord.Zero)
@@ -363,7 +414,10 @@ public sealed class PcbComponentRenderer
         // Designator text (drawn without rotation, at screen center of pad)
         if (!string.IsNullOrEmpty(pad.Designator))
         {
-            var ry = _transform.ScaleValue(pad.SizeTop.Y) / 2.0;
+            // A custom pad's text is sized to its shapes, its own size being only its 1-mil anchor.
+            var ry = customShapes is null
+                ? _transform.ScaleValue(pad.SizeTop.Y) / 2.0
+                : ShapesHalfSize(customShapes);
             var holeR = pad.HoleSize > Coord.Zero ? _transform.ScaleValue(pad.HoleSize) / 2.0 : ry;
             var fontSize = Math.Min(29, Math.Max(0, holeR * 0.5));
             if (fontSize > 7)
@@ -379,6 +433,14 @@ public sealed class PcbComponentRenderer
                     });
             }
         }
+    }
+
+    // Half the shorter side of the box around a custom pad's shapes, in screen units.
+    private double ShapesHalfSize(List<PcbRegion> shapes)
+    {
+        var bounds = shapes[0].Bounds;
+        foreach (var shape in shapes.Skip(1)) bounds = bounds.Union(shape.Bounds);
+        return _transform.ScaleValue(Coord.FromRaw(Math.Min(bounds.Width.ToRaw(), bounds.Height.ToRaw()))) / 2.0;
     }
 
     private void DrawPadShape(IRenderContext context, PadShape shape, CoordPoint size,

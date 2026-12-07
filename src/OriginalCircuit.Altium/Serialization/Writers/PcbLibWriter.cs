@@ -826,7 +826,7 @@ public sealed class PcbLibWriter
                     break;
                 case PcbRegion region:
                     writer.Write((byte)11); // Region object ID
-                    WriteRegion(writer, region, CustomShapePadIndex(component, region, positions));
+                    WriteRegion(writer, region, CustomShapePadIndex($"footprint '{component.Name}'", region, positions));
                     break;
                 case PcbComponentBody body:
                     writer.Write((byte)12); // ComponentBody object ID
@@ -1410,13 +1410,13 @@ public sealed class PcbLibWriter
     }
 
     // The PADINDEX of a region linked to a pad: that pad's position in the footprint; otherwise the stored value.
-    private static int? CustomShapePadIndex(PcbComponent component, PcbRegion region, Dictionary<PcbPad, int> positions)
+    internal static int? CustomShapePadIndex(string owner, PcbRegion region, Dictionary<PcbPad, int> positions)
     {
         if (region.CustomShapeOf is not { } pad) return region.PadIndex;
         return positions.TryGetValue(pad, out var index)
             ? index
             : throw new InvalidOperationException(
-                $"A region in footprint '{component.Name}' is the custom shape of pad '{pad.Designator}', which is not in that footprint.");
+                $"A region in {owner} is the custom shape of pad '{pad.Designator}', which is not in it.");
     }
 
     internal static void WriteRegion(BinaryFormatWriter writer, PcbRegion region) => WriteRegion(writer, region, region.PadIndex);

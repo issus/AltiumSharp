@@ -643,10 +643,16 @@ public sealed class PcbDocWriter
 
     private static void WriteRegions(CompoundFileAccessor cf, PcbDocument document)
     {
+        // A custom pad's shape names its pad by the pad's 1-based position in Pads6 (the document's pad order).
+        var positions = new Dictionary<PcbPad, int>(ReferenceEqualityComparer.Instance);
+        var index = 0;
+        foreach (var pad in document.Pads) positions[(PcbPad)pad] = ++index;
+
         WritePrimitiveStorage(cf, "Regions6", document.Regions, (writer, region) =>
         {
             writer.Write((byte)11);
-            PcbLibWriter.WriteRegion(writer, (PcbRegion)region);
+            var r = (PcbRegion)region;
+            PcbLibWriter.WriteRegion(writer, r, PcbLibWriter.CustomShapePadIndex("the board", r, positions));
         });
     }
 

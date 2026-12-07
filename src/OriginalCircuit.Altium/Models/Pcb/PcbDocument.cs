@@ -358,7 +358,18 @@ public sealed class PcbDocument : IPcbDocument
 
     /// <summary>Removes a pad from the document.</summary>
     /// <returns><see langword="true"/> if the pad was found and removed; otherwise <see langword="false"/>.</returns>
-    public bool RemovePad(IPcbPad pad) => pad is PcbPad p && _pads.Remove(p);
+    public bool RemovePad(IPcbPad pad)
+    {
+        if (pad is not PcbPad p || !_pads.Remove(p)) return false;
+        // A region that shaped the removed pad stays as plain copper.
+        foreach (var region in _regions.Where(r => ReferenceEquals(r.CustomShapeOf, p)))
+        {
+            region.CustomShapeOf = null;
+            region.PadIndex = null;
+        }
+
+        return true;
+    }
 
     /// <summary>Removes a via from the document.</summary>
     /// <returns><see langword="true"/> if the via was found and removed; otherwise <see langword="false"/>.</returns>

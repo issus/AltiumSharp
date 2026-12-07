@@ -373,6 +373,10 @@ footprint.AddCustomPad(pad, land);   // pad becomes 1 x 1 mil round; land is lin
   mask or paste regions are needed. Set the pad's paste expansion to manual and very negative to leave its paste
   out (for windowed paste drawn as separate paste-layer regions).
 - `footprint.GetCustomPadShapes(pad)` gives a pad's regions; removing the pad leaves them as plain copper.
+- In a board (PcbDoc), `PADINDEX` is instead the pad's 1-based position in the board's pad list (`Pads6`);
+  boards read from a file are linked the same way.
+- The 2D renderers draw a custom pad's copper from its regions and its solder-mask opening as the regions grown
+  by the pad's mask expansion.
 
 ### Schematic Symbol Library (SchLib)
 

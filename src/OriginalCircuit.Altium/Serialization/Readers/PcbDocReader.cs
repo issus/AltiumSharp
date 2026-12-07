@@ -140,6 +140,7 @@ public sealed class PcbDocReader
         ReadTexts(accessor, document, wideStrings, cancellationToken);
         ReadFills(accessor, document, cancellationToken);
         ReadRegions(accessor, document, cancellationToken);
+        LinkCustomPadShapes(document);
         ReadBoardRegions(accessor, document, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         ReadShapeBased(accessor, "ShapeBasedRegions6", 0x0B, document.ShapeBasedRegions);
@@ -884,6 +885,26 @@ public sealed class PcbDocReader
             if (region != null)
                 document.AddRegion(region);
         }, cancellationToken);
+    }
+
+    // A board region's PADINDEX names the pad it is the custom copper shape of, by that pad's 1-based
+    // position in Pads6 (the document's pad order).
+    private void LinkCustomPadShapes(PcbDocument document)
+    {
+        var pads = document.Pads;
+        foreach (var region in document.Regions.OfType<PcbRegion>())
+        {
+            if (region.PadIndex is not { } index) continue;
+            if (index >= 1 && index <= pads.Count && pads[index - 1] is PcbPad pad)
+            {
+                region.CustomShapeOf = pad;
+            }
+            else
+            {
+                _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning,
+                    $"A region is the custom shape of pad {index}, which the board does not have; it is kept as plain copper."));
+            }
+        }
     }
 
     private static void ReadDocumentPrimitiveGuids(CompoundFileAccessor accessor, PcbDocument document)

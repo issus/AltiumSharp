@@ -276,7 +276,8 @@ public sealed class PcbRealisticRenderer
             if (r.Layer == copperLayer && !r.IsKeepout && r.Kind != 1) DrawRegion(context, r, color);
         foreach (var (text, owner) in collected.Texts)
             if (text.Layer == copperLayer && IsTextVisible(text, owner)) DrawText(context, text, color, knockoutColor);
-        foreach (var m in metal) context.FillPolygon(m.CopperXs, m.CopperYs, color);
+        foreach (var m in metal)
+            if (m.CopperXs.Length >= 3) context.FillPolygon(m.CopperXs, m.CopperYs, color);
     }
 
     // All mask openings (screen space) for this side: non-tented pad/via expansions plus the negative
@@ -285,7 +286,12 @@ public sealed class PcbRealisticRenderer
     private List<(double[] X, double[] Y)> CollectOpenings(Collected collected, List<MetalFeature> metal, int solderLayer)
     {
         var openings = new List<(double[] X, double[] Y)>();
-        foreach (var m in metal) if (m.HasOpening) openings.Add((m.OpeningXs, m.OpeningYs));
+        foreach (var m in metal)
+        {
+            if (!m.HasOpening) continue;
+            openings.Add((m.OpeningXs, m.OpeningYs));
+            if (m.MoreOpenings is { } more) openings.AddRange(more);
+        }
         AddSolderLayerOpenings(collected, solderLayer, openings);
         for (int i = 0; i < openings.Count; i++) openings[i] = NormalizeWinding(openings[i]);
         return openings;
@@ -411,10 +417,14 @@ public sealed class PcbRealisticRenderer
         public readonly double[] OpeningXs;
         public readonly double[] OpeningYs;
         public readonly bool HasOpening;
+        // Further opening contours, unioned with the first (a custom pad's grown shape).
+        public readonly IReadOnlyList<(double[] X, double[] Y)>? MoreOpenings;
 
-        public MetalFeature(double[] cx, double[] cy, double[] ox, double[] oy, bool hasOpening)
+        public MetalFeature(double[] cx, double[] cy, double[] ox, double[] oy, bool hasOpening,
+            IReadOnlyList<(double[] X, double[] Y)>? moreOpenings = null)
         {
             CopperXs = cx; CopperYs = cy; OpeningXs = ox; OpeningYs = oy; HasOpening = hasOpening;
+            MoreOpenings = moreOpenings;
         }
     }
 
@@ -426,10 +436,43 @@ public sealed class PcbRealisticRenderer
     {
         var features = new List<MetalFeature>(collected.Pads.Count + collected.Vias.Count);
 
+        // A custom pad's copper is its shapes (drawn with the other copper regions); its own 1-mil shape is
+        // only its anchor. Its mask opening is each shape on this side grown by the pad's mask expansion.
+        var customShapes = new Dictionary<PcbPad, List<PcbRegion>>(ReferenceEqualityComparer.Instance);
+        foreach (var r in collected.Regions)
+            if (r.CustomShapeOf is { } owner && r.Outline.Count >= 3)
+            {
+                if (!customShapes.TryGetValue(owner, out var list)) customShapes[owner] = list = new List<PcbRegion>();
+                list.Add(r);
+            }
+
         foreach (var pad in collected.Pads)
         {
             bool throughHole = pad.HoleSize > Coord.Zero;
             if (!throughHole && pad.Layer != sideSignalLayer) continue; // SMD on the other side
+
+            if (customShapes.TryGetValue(pad, out var shapes))
+            {
+                bool tentedCustom = bottom ? pad.IsTentingBottom : pad.IsTentingTop;
+                if (tentedCustom) continue;
+                var grow = _transform.ScaleValue(EffectiveSolderMaskExpansion(
+                    pad.SolderMaskExpansionMode, pad.SolderMaskExpansion, padRuleExp));
+                var openings = new List<(double[] X, double[] Y)>();
+                foreach (var region in shapes.Where(r => r.Layer == sideSignalLayer))
+                {
+                    var contour = MapContour(region.Outline);
+                    openings.Add(contour);
+                    // The shape grown by the expansion: the shape plus a round-ended strip along each edge.
+                    if (grow > 0)
+                        for (int i = 0, j = contour.X.Length - 1; i < contour.X.Length; j = i++)
+                            openings.Add(StrokePolyline(new[] { (contour.X[j], contour.Y[j]), (contour.X[i], contour.Y[i]) }, grow));
+                }
+
+                if (openings.Count > 0)
+                    features.Add(new MetalFeature(Array.Empty<double>(), Array.Empty<double>(),
+                        openings[0].X, openings[0].Y, hasOpening: true, openings.Skip(1).ToList()));
+                continue;
+            }
 
             var size = bottom ? pad.SizeBottom : pad.SizeTop;
             var shape = bottom ? pad.ShapeBottom : pad.ShapeTop;
