@@ -158,6 +158,46 @@ public sealed class CustomPadTests
     }
 
     /// <summary>
+    /// An onsemi DFN whose drain pad D is a custom pad: a 108-point copper shape whose PADINDEX (3) names the
+    /// 1 x 1 mil pad D after the two pads ahead of it. It reads linked and writes back unchanged.
+    /// </summary>
+    [Fact]
+    public void An_Altium_custom_pad_reads_linked_and_writes_back_unchanged()
+    {
+        var file = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "TestData",
+            "PCB - LEADLESS - DFN - onsemi DFNW 5x6 CASE-507BD.PcbLib");
+        var bytes = File.ReadAllBytes(file);
+        var library = Read(bytes);
+        Assert.Empty(library.Diagnostics);
+
+        var footprint = Only(library);
+        var drain = footprint.Pads.Cast<PcbPad>().Single(p => p.Designator == "D");
+        var shape = Assert.Single(footprint.GetCustomPadShapes(drain));
+        Assert.Equal(3, shape.PadIndex);
+        Assert.Equal(1, shape.Layer);
+        Assert.Equal(108, shape.Outline.Count);
+        Assert.Equal(Coord.FromMils(1), drain.SizeTop.X);
+        Assert.All(footprint.Pads.Cast<PcbPad>().Where(p => p != drain), p => Assert.Empty(footprint.GetCustomPadShapes(p)));
+
+        var original = Streams(bytes);
+        using var ms = new MemoryStream();
+        new PcbLibWriter().Write(library, ms);
+        var rewritten = Streams(ms.ToArray());
+        Assert.Equal(original.Keys.Order(), rewritten.Keys.Order());
+        Assert.All(original, kv => Assert.True(Content(kv.Key, kv.Value).AsSpan().SequenceEqual(Content(kv.Key, rewritten[kv.Key])),
+            $"{kv.Key} differs"));
+
+        // The numbered 3D model streams are zlib, whose bytes .NET does not write as Altium does: compare them inflated.
+        static byte[] Content(string key, byte[] data)
+        {
+            if (!key.Contains("/Models/", StringComparison.Ordinal) || !int.TryParse(key.Split('/')[^1], out _)) return data;
+            using var inflated = new MemoryStream();
+            new System.IO.Compression.ZLibStream(new MemoryStream(data), System.IO.Compression.CompressionMode.Decompress).CopyTo(inflated);
+            return inflated.ToArray();
+        }
+    }
+
+    /// <summary>
     /// Footprints Altium Designer saved with custom pads (kept in the private test data): every PADINDEX names a
     /// 1 x 1 mil pad, and the link survives earlier primitives being removed.
     /// </summary>
