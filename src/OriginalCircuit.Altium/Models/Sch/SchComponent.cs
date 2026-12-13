@@ -20,9 +20,6 @@ public sealed class SchComponent : ISchComponent
         PartIdLocked = true;
         LibraryPath = SourceLibraryName = SheetPartFileName = TargetFileName = "*";
         UniqueId = AltiumUniqueId.New();
-        StorageClsid = Guid.NewGuid();
-        DesignatorUniqueId = AltiumUniqueId.New();
-        CommentUniqueId = AltiumUniqueId.New();
     }
 
     /// <summary>Creates a component with no defaults, for a reader to fill in from a file.</summary>
@@ -40,7 +37,8 @@ public sealed class SchComponent : ISchComponent
 
     /// <summary>
     /// The class id of the storage the component is written to in a library: random for each component Altium
-    /// creates, and kept as read for a loaded one.
+    /// creates, and kept as read for a loaded one. Empty until the writer first gives it one (a component built in
+    /// code, or read from the older format, which stores none).
     /// </summary>
     internal Guid StorageClsid { get; set; }
 
@@ -53,12 +51,13 @@ public sealed class SchComponent : ISchComponent
 
     /// <summary>
     /// The UniqueIDs given to the Designator and Comment parameters the writer makes for a component built in code
-    /// (which has no parameters of its own for them), so they stay the same each time the component is saved.
+    /// (which has no parameters of its own for them), so they stay the same each time the component is saved. Null
+    /// until the writer first makes them.
     /// </summary>
-    internal string? DesignatorUniqueId { get; }
+    internal string? DesignatorUniqueId { get; set; }
 
     /// <inheritdoc cref="DesignatorUniqueId"/>
-    internal string? CommentUniqueId { get; }
+    internal string? CommentUniqueId { get; set; }
 
     /// <summary>
     /// The component's position among the objects of the schematic sheet it was read from (its stored IndexInSheet).

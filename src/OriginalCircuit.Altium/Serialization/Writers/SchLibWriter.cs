@@ -54,6 +54,9 @@ public sealed class SchLibWriter
     {
         using var cf = CompoundFileAccessor.Create();
         var components = library.Components.Cast<SchComponent>().ToList();
+        var ids = new IdSource(library.DeterministicSeed);
+        var storageNames = AssignStorageNames(library, components);
+        GiveIds(library, components, storageNames, ids);
 
         // Serialize every component first: the FileHeader's Weight counts the records they hold.
         var payloads = new List<ComponentPayload>(components.Count);
@@ -63,7 +66,6 @@ public sealed class SchLibWriter
             payloads.Add(SerializeComponent(component));
         }
 
-        var storageNames = AssignStorageNames(library, components);
         WriteFileHeader(cf, library, components, payloads.Sum(p => p.RecordCount));
         WriteSectionKeys(cf, library, components, storageNames);
 
@@ -73,10 +75,29 @@ public sealed class SchLibWriter
             WriteComponentStorage(cf, components[i], storageNames[i], payloads[i], library.Fonts.Count);
         }
 
-        WriteAliases(cf, library, components, storageNames);
+        WriteAliases(cf, library, components, storageNames, ids);
         WriteStorage(cf, library);
 
+        if (ids.IsDeterministic) cf.SetAllStorageTimes(IdSource.FixedTime);
         cf.Save(stream);
+    }
+
+    /// <summary>
+    /// Gives each component the ids the writer makes for it that it does not have yet: the class id of its storage
+    /// (a component built in code, or read from the older format), and for one built in code the UniqueIDs of the
+    /// Designator and Comment parameters written for it. Each is kept, so every save of the component writes the same.
+    /// </summary>
+    private static void GiveIds(SchLibrary library, List<SchComponent> components, List<string> storageNames, IdSource ids)
+    {
+        for (var i = 0; i < components.Count; i++)
+        {
+            var component = components[i];
+            if (component.StorageClsid == Guid.Empty && (!component.IsLoaded || library.IsOlderFormat))
+                component.StorageClsid = ids.Guid(storageNames[i]);
+            if (component.IsLoaded) continue;
+            component.DesignatorUniqueId ??= ids.UniqueId(storageNames[i] + "/Designator");
+            component.CommentUniqueId ??= ids.UniqueId(storageNames[i] + "/Comment");
+        }
     }
 
     /// <summary>
@@ -137,7 +158,7 @@ public sealed class SchLibWriter
         Add("HEADER", FileHeaderText);
         Add("Weight", (recordCount + 1).ToString(CultureInfo.InvariantCulture));
         Add("MinorVersion", "9");
-        Add("UniqueID", string.IsNullOrEmpty(library.UniqueId) ? GenerateUniqueId() : library.UniqueId);
+        Add("UniqueID", string.IsNullOrEmpty(library.UniqueId) ? new IdSource(library.DeterministicSeed).UniqueId("UniqueId") : library.UniqueId);
         var fonts = library.Fonts.Count > 0
             ? library.Fonts
             : new[] { new SchFontDefinition(1, "Times New Roman", 10, false, false, false) };
@@ -196,7 +217,7 @@ public sealed class SchLibWriter
         Add("HEADER", FileHeaderText);
         Add("Weight", (recordCount + 1).ToString(CultureInfo.InvariantCulture));
         Add("MinorVersion", "9");
-        Add("UniqueID", string.IsNullOrEmpty(library.UniqueId) ? GenerateUniqueId() : library.UniqueId);
+        Add("UniqueID", string.IsNullOrEmpty(library.UniqueId) ? new IdSource(library.DeterministicSeed).UniqueId("UniqueId") : library.UniqueId);
         AppendStoredFonts(header, Stored, Number("FONTIDCOUNT"));
         Add("UseMBCS", "T");
         Add("IsBOC", "T");
@@ -448,22 +469,21 @@ public sealed class SchLibWriter
         sectionKeysStream.SetData(ms.ToArray());
     }
 
-    private static string GenerateUniqueId() => Models.AltiumUniqueId.New();
-
     /// <summary>
     /// Writes the component aliases: for each, a root storage named after the alias holding a <c>Redirection</c>
     /// stream that names the component it stands for (<c>SectionName</c>). A loaded library's aliases are written as
     /// read (one read from the older format with the current format's key); an alias whose component is no longer in
     /// the library is left out.
     /// </summary>
-    private static void WriteAliases(CompoundFileAccessor cf, SchLibrary library, List<SchComponent> components, List<string> storageNames)
+    private static void WriteAliases(CompoundFileAccessor cf, SchLibrary library, List<SchComponent> components, List<string> storageNames, IdSource ids)
     {
         if (library.Aliases is not { Count: > 0 } aliases)
             return;
 
         var used = new HashSet<string>(storageNames, StringComparer.OrdinalIgnoreCase) { "FileHeader", "SectionKeys", "Storage" };
-        foreach (var alias in aliases)
+        for (var i = 0; i < aliases.Count; i++)
         {
+            var alias = aliases[i];
             if (!components.Exists(c => string.Equals(c.Name, alias.ComponentName, StringComparison.OrdinalIgnoreCase))
                 || !used.Add(alias.Name))
                 continue;
@@ -475,6 +495,9 @@ public sealed class SchLibWriter
             using var ms = new MemoryStream();
             using (var writer = new BinaryFormatWriter(ms, leaveOpen: true))
                 writer.WriteCStringParameterBlockRaw(BuildOrderedParamString(parameters));
+
+            // An alias read from the older format, which stores no class id, is given one, and keeps it.
+            if (library.IsOlderFormat && alias.Clsid == Guid.Empty) aliases[i] = alias = alias with { Clsid = ids.Guid(alias.Name) };
 
             var storage = cf.RootStorage.AddStorage(alias.Name);
             storage.Clsid = alias.Clsid;

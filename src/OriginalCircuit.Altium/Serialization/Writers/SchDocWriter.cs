@@ -864,7 +864,9 @@ public sealed class SchDocWriter
                 IsVisible = true,
                 IsReadOnly = isDesignator,
                 IndexInSheet = -1,
-                UniqueId = isDesignator ? component.DesignatorUniqueId : component.CommentUniqueId,
+                UniqueId = isDesignator
+                    ? component.DesignatorUniqueId ??= Models.AltiumUniqueId.New()
+                    : component.CommentUniqueId ??= Models.AltiumUniqueId.New(),
             };
         }
 

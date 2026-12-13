@@ -85,15 +85,19 @@ internal static class PcbFootprintIdentity
     /// added since the footprint was read get a fresh GUID. A footprint built in code gets a full table,
     /// footprint entry first.
     /// </summary>
-    public static List<PcbPrimitiveGuid> BuildPrimitiveGuids(PcbComponent component)
+    /// <param name="component">The footprint.</param>
+    /// <param name="ids">Makes the new GUIDs: random, or derived from the library's seed.</param>
+    /// <param name="label">Names the footprint (its storage) in the labels of derived GUIDs.</param>
+    public static List<PcbPrimitiveGuid> BuildPrimitiveGuids(PcbComponent component, IdSource ids = default, string label = "")
     {
         var table = component.PrimitiveGuids;
         var created = !component.IsLoadedFromLibrary && table.Count == 0;
         if (table.Count == 0 && !created)
             return table; // read from a library that has no table: keep it that way
 
+        var used = new HashSet<Guid>(table.Select(g => g.Guid));
         if (created)
-            table.Add(new PcbPrimitiveGuid { TypeId = FootprintTypeId, Index = 0, Guid = Guid.NewGuid() });
+            table.Add(new PcbPrimitiveGuid { TypeId = FootprintTypeId, Index = 0, Guid = ids.Guid($"{label}/PrimitiveGuids/{FootprintTypeId}/0", used) });
 
         var position = PositionMap(component);
         var bound = new HashSet<object>(ReferenceEqualityComparer.Instance);
@@ -113,7 +117,8 @@ internal static class PcbFootprintIdentity
             var typeId = TypeIdOf(order[i]);
             if (typeId == 0 || bound.Contains(order[i])) continue;
             if (component.PrimitivesAsRead?.Contains(order[i]) == true) continue; // read without a record
-            result.Add(new PcbPrimitiveGuid { TypeId = typeId, Index = (uint)i, Guid = Guid.NewGuid(), BoundPrimitive = order[i] });
+            var guid = ids.Guid($"{label}/PrimitiveGuids/{typeId}/{i}", used);
+            result.Add(new PcbPrimitiveGuid { TypeId = typeId, Index = (uint)i, Guid = guid, BoundPrimitive = order[i] });
         }
 
         table.Clear();
@@ -129,7 +134,10 @@ internal static class PcbFootprintIdentity
     /// none, unless the footprint was read from a library too old to have identity tables. A pad that was
     /// read without a record keeps having none.
     /// </summary>
-    public static List<PcbPrimitiveUniqueId> BuildPrimitiveUniqueIds(PcbComponent component)
+    /// <param name="component">The footprint.</param>
+    /// <param name="ids">Makes the new short ids: random, or derived from the library's seed.</param>
+    /// <param name="label">Names the footprint (its storage) in the labels of derived ids.</param>
+    public static List<PcbPrimitiveUniqueId> BuildPrimitiveUniqueIds(PcbComponent component, IdSource ids = default, string label = "")
     {
         var records = component.PrimitiveUniqueIds;
         var addNew = !component.IsLoadedFromLibrary || records.Count > 0 || component.PrimitiveGuids.Count > 0;
@@ -158,11 +166,12 @@ internal static class PcbFootprintIdentity
         if (addNew)
         {
             var order = component.PrimitivesInOrder;
+            var used = new HashSet<string>(order.OfType<PcbPad>().Select(p => p.UniqueId).OfType<string>(), StringComparer.Ordinal);
             for (var i = 0; i < order.Count; i++)
             {
                 if (order[i] is not PcbPad pad || bound.Contains(pad)) continue;
                 if (component.PrimitivesAsRead?.Contains(pad) == true) continue;
-                if (string.IsNullOrEmpty(pad.UniqueId)) pad.UniqueId = AltiumUniqueId.New();
+                if (string.IsNullOrEmpty(pad.UniqueId)) pad.UniqueId = ids.UniqueId($"{label}/UniqueIDPrimitiveInformation/{i}", used);
                 result.Add(new PcbPrimitiveUniqueId { PrimitiveIndex = i, ObjectId = "Pad", UniqueId = pad.UniqueId, BoundPrimitive = pad });
             }
         }

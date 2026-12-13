@@ -74,8 +74,20 @@ public readonly record struct PcbLayerKindEntry(uint LayerId, uint Kind);
 /// </summary>
 public sealed class PcbPadViaLibrary
 {
-    /// <summary>Library GUID (braced, uppercase on disk).</summary>
-    public Guid LibraryId { get; set; } = Guid.NewGuid();
+    /// <summary>
+    /// Library GUID (braced, uppercase on disk). A new library's is made when first read or written: random, or, when
+    /// written for a library with a deterministic seed, derived from the seed.
+    /// </summary>
+    public Guid LibraryId
+    {
+        get => _libraryId ??= Guid.NewGuid();
+        set => _libraryId = value;
+    }
+
+    private Guid? _libraryId;
+
+    /// <summary>Gives the library the GUID <paramref name="make"/> returns, unless it already has one.</summary>
+    internal Guid EnsureLibraryId(Func<Guid> make) => _libraryId ??= make();
 
     /// <summary>Library display name; default <c>"&lt;Local&gt;"</c>.</summary>
     public string LibraryName { get; set; } = "<Local>";

@@ -248,6 +248,23 @@ internal sealed class CompoundFileAccessor : IAsyncDisposable, IDisposable
         => storage.EnumerateStreams();
 
     /// <summary>
+    /// Stamps every storage, the root included, with <paramref name="time"/> as both its creation and modification
+    /// time (UTC), in place of the times each was given when created.
+    /// </summary>
+    public void SetAllStorageTimes(DateTime time)
+    {
+        Stamp(_root);
+
+        void Stamp(Storage storage)
+        {
+            storage.CreationTime = time;
+            storage.ModifiedTime = time;
+            foreach (var entry in storage.EnumerateEntries().Where(e => e.Type == EntryType.Storage).ToList())
+                Stamp(storage.OpenStorage(entry.Name));
+        }
+    }
+
+    /// <summary>
     /// Saves the compound file to a new path.
     /// </summary>
     public async ValueTask SaveAsync(string path, CancellationToken cancellationToken = default)

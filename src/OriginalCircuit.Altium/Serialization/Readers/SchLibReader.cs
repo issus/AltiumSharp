@@ -347,11 +347,10 @@ public sealed class SchLibReader
         var aliases = new List<SchLibAlias>();
         void Take(string name, string componentName)
         {
-            // Like a component's storage, an alias's storage read from the older format (class id 0) gets a class id of
-            // its own, as Altium Designer gives it when it opens the library.
+            // Like a component's storage, an alias's storage read from the older format (class id 0) is given a class id
+            // of its own when it is written, as Altium Designer gives it one when it opens the library.
             if (found.Remove(name, out var alias))
-                aliases.Add(new SchLibAlias(alias.Storage.Name, componentName, alias.Parameters,
-                    library.IsOlderFormat && alias.Storage.Clsid == Guid.Empty ? Guid.NewGuid() : alias.Storage.Clsid));
+                aliases.Add(new SchLibAlias(alias.Storage.Name, componentName, alias.Parameters, alias.Storage.Clsid));
         }
 
         for (var i = 0; header.TryGetValue($"LIBREF{i}", out var componentName); i++)
@@ -393,8 +392,8 @@ public sealed class SchLibReader
 
     /// <summary>
     /// Holds a component read from the older format as Altium Designer holds one once it has opened the library, so
-    /// that saving it writes what Altium Designer writes when it saves the library. Its storage, and each of its
-    /// records but the pins, gets an identity when it has none (a fresh class id, a fresh UniqueID). The children of
+    /// that saving it writes what Altium Designer writes when it saves the library. Each of its records but the pins
+    /// gets an identity when it has none (a fresh UniqueID), and its storage is given a class id when it is written. The children of
     /// the part that was shown when the library was saved (<see cref="SchComponent.CurrentPartId"/>, in the
     /// component's display mode) are drawn last, each keeping its own parameters (a pin's HiddenNetName...) right
     /// after it, before the designator and comment. IndexInSheet then numbers the children in that order (-1 for the
@@ -403,8 +402,6 @@ public sealed class SchLibReader
     /// </summary>
     private static void HoldAsCurrentFormat(SchComponent component)
     {
-        if (component.StorageClsid == Guid.Empty)
-            component.StorageClsid = Guid.NewGuid();
         // Altium Designer gives every pin with a custom text position its vertical margins.
         component.OmitsPinVerticalMargins = false;
         // It reads a missing library path, source library, sheet part file or target file as "*", and writes it so.

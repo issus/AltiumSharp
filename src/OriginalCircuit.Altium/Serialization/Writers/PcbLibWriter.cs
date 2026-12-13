@@ -59,15 +59,18 @@ public sealed class PcbLibWriter
     {
         using var cf = CompoundFileAccessor.Create();
         var sectionKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var ids = new IdSource(library.DeterministicSeed);
+        if (ids.IsDeterministic) fileName = null;   // the same bytes wherever the library is written
 
-        WriteFileHeader(cf, library);
+        WriteFileHeader(cf, library, ids);
         WriteSectionKeys(cf, library, sectionKeys);
-        WriteLibrary(cf, library, sectionKeys, fileName, cancellationToken);
+        WriteLibrary(cf, library, sectionKeys, fileName, ids, cancellationToken);
         WriteFileVersionInfo(cf.RootStorage, library.IsAuthored && IsEmpty(library.FileVersionInfo)
             ? PcbBlankLibrary.CreateFileVersionInfo()   // the version messages Altium writes in a new library
             : library.FileVersionInfo);
         WriteAdditionalRootStreams(cf, library);
 
+        if (ids.IsDeterministic) cf.SetAllStorageTimes(IdSource.FixedTime);
         cf.Save(stream);
     }
 
@@ -76,7 +79,7 @@ public sealed class PcbLibWriter
     private static bool IsEmpty(PcbFileVersionInfo info) =>
         !info.Present && info.Parameters.Count == 0 && info.OrderedParameters is null;
 
-    private static void WriteFileHeader(CompoundFileAccessor cf, PcbLibrary library)
+    private static void WriteFileHeader(CompoundFileAccessor cf, PcbLibrary library, IdSource ids)
     {
         var headerStream = cf.RootStorage.AddStream("FileHeader");
 
@@ -94,7 +97,7 @@ public sealed class PcbLibWriter
         writer.Write(5.01d);                                        // Reserved constant (no length prefix)
 
         // 8-character unique library identifier as a string block: [4-byte char count][pascal-string].
-        var uniqueId = string.IsNullOrEmpty(library.UniqueId) ? PcbLibrary.GenerateUniqueId() : library.UniqueId;
+        var uniqueId = string.IsNullOrEmpty(library.UniqueId) ? ids.UniqueId("UniqueId") : library.UniqueId;
         writer.Write(uniqueId.Length);
         writer.WritePascalShortString(uniqueId);
 
@@ -164,7 +167,7 @@ public sealed class PcbLibWriter
         sectionKeysStream.SetData(ms.ToArray());
     }
 
-    private static void WriteLibrary(CompoundFileAccessor cf, PcbLibrary library, Dictionary<string, string> sectionKeys, string? fileName, CancellationToken cancellationToken = default)
+    private static void WriteLibrary(CompoundFileAccessor cf, PcbLibrary library, Dictionary<string, string> sectionKeys, string? fileName, IdSource ids, CancellationToken cancellationToken = default)
     {
         var libraryStorage = cf.RootStorage.AddStorage("Library");
 
@@ -172,14 +175,14 @@ public sealed class PcbLibWriter
         WriteStorageHeader(libraryStorage, 1);
 
         // Write library data
-        WriteLibraryData(cf, libraryStorage, library, sectionKeys, fileName, cancellationToken);
+        WriteLibraryData(cf, libraryStorage, library, sectionKeys, fileName, ids, cancellationToken);
 
         // Write models
         WriteLibraryModels(libraryStorage, library);
 
         // Write the modeled library metadata storages (emitted for from-scratch libraries too).
         WriteLayerKindMapping(libraryStorage, library);
-        WritePadViaLibrary(libraryStorage, library);
+        WritePadViaLibrary(libraryStorage, library, ids);
         WriteComponentParamsToc(libraryStorage, library);
 
         // Reproduce the always-empty library sub-storages (Textures, ModelsNoEmbed) explicitly rather
@@ -308,8 +311,11 @@ public sealed class PcbLibWriter
         return entries;
     }
 
-    private static void WritePadViaLibrary(CompoundStorage libraryStorage, PcbLibrary library)
-        => WritePadViaLibrary(libraryStorage, library.PadViaLibrary, "PadViaLibrary");
+    private static void WritePadViaLibrary(CompoundStorage libraryStorage, PcbLibrary library, IdSource ids)
+    {
+        library.PadViaLibrary.EnsureLibraryId(() => ids.Guid("Library/PadViaLibrary"));
+        WritePadViaLibrary(libraryStorage, library.PadViaLibrary, "PadViaLibrary");
+    }
 
     internal static void WritePadViaLibrary(CompoundStorage parentStorage, PcbPadViaLibrary pvl, string storageName)
     {
@@ -347,7 +353,7 @@ public sealed class PcbLibWriter
         headerStream.SetData(ms.ToArray());
     }
 
-    private static void WriteLibraryData(CompoundFileAccessor cf, CompoundStorage libraryStorage, PcbLibrary library, Dictionary<string, string> sectionKeys, string? fileName, CancellationToken cancellationToken = default)
+    private static void WriteLibraryData(CompoundFileAccessor cf, CompoundStorage libraryStorage, PcbLibrary library, Dictionary<string, string> sectionKeys, string? fileName, IdSource ids, CancellationToken cancellationToken = default)
     {
         var dataStream = libraryStorage.AddStream("Data");
         using var ms = new MemoryStream();
@@ -388,7 +394,7 @@ public sealed class PcbLibWriter
             // A library built in code: the header Altium Designer writes for a library it created (layer
             // stack, colours, rules, view settings), with this file's path, the save time, the library's
             // own GUIDs and the layers its current footprint uses.
-            var header = PcbBlankLibrary.CreateHeader(library, fileName, DateTime.Now);
+            var header = PcbBlankLibrary.CreateHeader(library, fileName, ids.IsDeterministic ? null : DateTime.Now);
             if (library.ModifiedMechanicalLayers is { } layers) PcbMechanicalLayerHeader.Apply(header, layers);
             var sb = new System.Text.StringBuilder();
             foreach (var kvp in header)
@@ -403,7 +409,7 @@ public sealed class PcbLibWriter
             cancellationToken.ThrowIfCancellationRequested();
             writer.WriteStringBlock(component.Name);
             AssignPadViaGuids(library, component);
-            WriteFootprint(cf, component, sectionKeys);
+            WriteFootprint(cf, component, sectionKeys, ids);
         }
 
         writer.Flush();
@@ -431,7 +437,7 @@ public sealed class PcbLibWriter
     private static Guid StackGuid(PcbLibrary library, string stackKey)
     {
         if (!library.StackGuids.TryGetValue(stackKey, out var guid))
-            library.StackGuids[stackKey] = guid = Guid.NewGuid();
+            library.StackGuids[stackKey] = guid = new IdSource(library.DeterministicSeed).Guid("stack:" + stackKey);
         return guid;
     }
 
@@ -483,7 +489,7 @@ public sealed class PcbLibWriter
         return blocks;
     }
 
-    private static void WriteFootprint(CompoundFileAccessor cf, PcbComponent component, Dictionary<string, string> sectionKeys)
+    private static void WriteFootprint(CompoundFileAccessor cf, PcbComponent component, Dictionary<string, string> sectionKeys, IdSource ids)
     {
         var sectionKey = sectionKeys.TryGetValue(component.Name, out var key)
             ? key
@@ -504,14 +510,14 @@ public sealed class PcbLibWriter
         WriteFootprintParameters(footprintStorage, component);
         WriteWideStrings(footprintStorage, component);
         WriteFootprintData(footprintStorage, component);
-        WriteUniqueIdPrimitiveInformation(footprintStorage, component);
-        WritePrimitiveGuids(footprintStorage, component);
+        WriteUniqueIdPrimitiveInformation(footprintStorage, component, ids, sectionKey);
+        WritePrimitiveGuids(footprintStorage, component, ids, sectionKey);
         WriteAdditionalComponentStreams(footprintStorage, component);
     }
 
-    internal static void WritePrimitiveGuids(CompoundStorage parentStorage, PcbComponent component)
+    internal static void WritePrimitiveGuids(CompoundStorage parentStorage, PcbComponent component, IdSource ids, string label)
     {
-        var table = PcbFootprintIdentity.BuildPrimitiveGuids(component);
+        var table = PcbFootprintIdentity.BuildPrimitiveGuids(component, ids, label);
         if (table.Count == 0) return;   // a footprint read from a library too old to carry the table
         var storage = parentStorage.AddStorage("PrimitiveGuids");
         WriteStorageHeader(storage, table.Count);
@@ -1505,9 +1511,9 @@ public sealed class PcbLibWriter
         });
     }
 
-    private static void WriteUniqueIdPrimitiveInformation(CompoundStorage parentStorage, PcbComponent component)
+    private static void WriteUniqueIdPrimitiveInformation(CompoundStorage parentStorage, PcbComponent component, IdSource ids, string label)
     {
-        var records = PcbFootprintIdentity.BuildPrimitiveUniqueIds(component);
+        var records = PcbFootprintIdentity.BuildPrimitiveUniqueIds(component, ids, label);
         if (records.Count == 0) return;   // no pads (or a library too old to carry the table)
         var storage = parentStorage.AddStorage(component.UniqueIdStorageName ?? "UniqueIDPrimitiveInformation");
         WriteStorageHeader(storage, records.Count);

@@ -12,6 +12,7 @@
   - [PCB Footprint Library (PcbLib)](#pcb-footprint-library-pcblib)
   - [Component Layer Pairs (Mechanical Layers)](#component-layer-pairs-mechanical-layers)
   - [Schematic Symbol Library (SchLib)](#schematic-symbol-library-schlib)
+  - [Deterministic Output](#deterministic-output)
   - [Schematic Document (SchDoc)](#schematic-document-schdoc)
   - [PCB Document (PcbDoc)](#pcb-document-pcbdoc)
 - [Loading Files](#loading-files)
@@ -460,6 +461,29 @@ schLib.Add(opamp);
 using var fs = File.Create("MySymbols.SchLib");
 new SchLibWriter().Write(schLib, fs);
 ```
+
+### Deterministic Output
+
+A library normally gets random GUIDs and unique ids, and the current time, each time it is written, as Altium
+Designer gives it. Set `DeterministicSeed` on a `PcbLibrary` or `SchLibrary` to write the same bytes every time:
+
+```csharp
+var pcbLib = new PcbLibrary { DeterministicSeed = "SOT-23-5 rev 3" };
+var schLib = new SchLibrary { DeterministicSeed = "LDO rev 3" };
+```
+
+- Every id the writer makes is derived from the seed and what the id is for (a name-based UUID, or eight letters for
+  a unique id): in a PcbLib the header and layer-stack GUIDs, the pad and via stack GUIDs, the footprints'
+  `PrimitiveGuids` tables, the unique ids of pads that have none, the `PadViaLibrary` id and the library's own id; in
+  a SchLib each component storage's class id, the UniqueIDs of the Designator and Comment parameters made for a
+  component built in code, and the library's own id. Another seed gives other ids.
+- Every storage's creation and modification time is written as zero. A PcbLib's header keeps the date and time of
+  the blank library it is made from, and its file name is left empty, so writing to a file or to a stream gives the
+  same bytes.
+- Ids already held are kept: read from a file, set by you, or made by an earlier save.
+- Set the seed before reading the library's `UniqueId`, which is made the first time it is read.
+- A schematic primitive built in code (a component, pin, rectangle, implementation...) is given a random
+  `UniqueId` when it is constructed: set it yourself to keep it stable.
 
 ### Schematic Document (SchDoc)
 

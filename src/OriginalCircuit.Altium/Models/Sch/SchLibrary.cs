@@ -1,4 +1,5 @@
 using OriginalCircuit.Altium.Diagnostics;
+using OriginalCircuit.Altium.Serialization;
 using OriginalCircuit.Altium.Serialization.Writers;
 
 namespace OriginalCircuit.Altium.Models.Sch;
@@ -50,9 +51,31 @@ public sealed class SchLibrary : ISchLibrary
     /// <summary>
     /// The library's identifier (its FileHeader <c>UniqueID</c>): eight uppercase letters, fresh for a new library.
     /// A library read from a file in the older format without one is given a fresh one, as Altium Designer gives it
-    /// one when it opens such a library; one read from a current-format file without one has none (empty).
+    /// one when it opens such a library; one read from a current-format file without one has none (empty). A new
+    /// library's is made when first read or written: derived from <see cref="DeterministicSeed"/> when that is set by
+    /// then, otherwise random.
     /// </summary>
-    public string UniqueId { get; set; } = AltiumUniqueId.New();
+    public string UniqueId
+    {
+        get => _uniqueId ??= new IdSource(DeterministicSeed).UniqueId("UniqueId");
+        set => _uniqueId = value;
+    }
+
+    private string? _uniqueId;
+
+    /// <summary>
+    /// Makes writing this library deterministic: when set, every id the writer makes (the class id of each
+    /// component's storage, the UniqueIDs of the Designator and Comment parameters it gives a component built in
+    /// code, the library's own UniqueID) is derived from this seed and what the id is for, rather than random, and
+    /// every storage's creation and modification time is written as zero, so the same library writes the same bytes
+    /// whenever it is written. Ids already held (read from a file, set by the caller, or made by an earlier save) are
+    /// kept. Null (the default) writes random ids and the current time, as Altium Designer does.
+    /// </summary>
+    /// <remarks>
+    /// The UniqueIDs a primitive is given when it is built in code are random: set them to make them stable. Set the
+    /// seed before <see cref="UniqueId"/> is first read, or that keeps the random id it was given.
+    /// </remarks>
+    public string? DeterministicSeed { get; set; }
 
     /// <summary>
     /// The library's font table (the FileHeader FontID table), shared by all components: text records refer to a

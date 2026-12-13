@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using OriginalCircuit.Altium.Serialization;
 using OriginalCircuit.Altium.Serialization.Readers;
 using OriginalCircuit.Altium.Serialization.Writers;
 using OriginalCircuit.Eda.Primitives;
@@ -40,9 +41,13 @@ internal static partial class PcbBlankLibrary
     /// </summary>
     /// <param name="library">The library being written; keeps its header GUIDs across saves.</param>
     /// <param name="fileName">The full path of the file being written, or null when unknown.</param>
-    /// <param name="now">The save time (local).</param>
-    internal static List<KeyValuePair<string, string>> CreateHeader(PcbLibrary library, string? fileName, DateTime now)
+    /// <param name="now">
+    /// The save time (local), or null to keep the date and time Altium Designer saved the blank library with (a
+    /// deterministic write).
+    /// </param>
+    internal static List<KeyValuePair<string, string>> CreateHeader(PcbLibrary library, string? fileName, DateTime? now)
     {
+        var ids = new IdSource(library.DeterministicSeed);
         var template = Blank.Value.LibraryParametersOrdered!;
         var guids = library.HeaderGuids ??= new Dictionary<string, string>(StringComparer.Ordinal);
         var usedLayerIds = UsedLayerIds(library.Components.LastOrDefault() as PcbComponent);
@@ -58,14 +63,14 @@ internal static partial class PcbBlankLibrary
             var newValue = key switch
             {
                 "FILENAME" => fileName ?? string.Empty,
-                "DATE" => now.ToString("d", CultureInfo.CurrentCulture),
-                "TIME" => now.ToString("T", CultureInfo.CurrentCulture),
+                "DATE" when now is { } date => date.ToString("d", CultureInfo.CurrentCulture),
+                "TIME" when now is { } time => time.ToString("T", CultureInfo.CurrentCulture),
                 _ when key.EndsWith("USEDBYPRIMS", StringComparison.OrdinalIgnoreCase) =>
                     IsUsed(key, firstValue, usedLayerIds) ? "TRUE" : "FALSE",
                 _ => GuidPattern().Replace(value, m =>
                 {
                     if (!guids.TryGetValue(m.Value, out var fresh))
-                        guids[m.Value] = fresh = "{" + Guid.NewGuid().ToString("D").ToUpperInvariant() + "}";
+                        guids[m.Value] = fresh = "{" + ids.Guid("header:" + m.Value).ToString("D").ToUpperInvariant() + "}";
                     return fresh;
                 }),
             };
