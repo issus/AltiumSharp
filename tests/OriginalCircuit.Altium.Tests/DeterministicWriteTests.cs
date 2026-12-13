@@ -175,12 +175,10 @@ public sealed class DeterministicWriteTests
         Assert.Empty(library.Diagnostics);
         Assert.Equal(5, library.Components.Cast<SchComponent>().Single().Pins.Count);
 
-        // What was read writes the same bytes each time it is saved with a seed. (Not quite the bytes it was read
-        // from: an implementation read back gains an empty ModelDatafileEntity0, seed or not.)
+        // Saved again with the same seed, what was read writes the same bytes (its implementation, which has a kind
+        // but no entity, among them).
         library.DeterministicSeed = "s";
-        var rewritten = Write(library);
-        Assert.Equal(rewritten, Write(library));
-        Assert.All(Entries(rewritten), e => Assert.Equal(Zero, e.Value.Created));
+        Assert.Equal(bytes, Write(library));
     }
 
     private sealed record Entry(Guid Clsid, DateTime Created, DateTime Modified);

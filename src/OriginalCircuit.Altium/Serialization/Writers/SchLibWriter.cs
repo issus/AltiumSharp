@@ -1790,14 +1790,16 @@ public sealed class SchLibWriter
             parameters["ModelItemGUID"] = impl.ModelItemGuid;
         if (!string.IsNullOrEmpty(impl.ModelRevisionGuid))
             parameters["ModelRevisionGUID"] = impl.ModelRevisionGuid;
+        // An empty entry is left out, as Altium never writes one: the reader fills a missing key in as empty to keep
+        // the lists parallel, so a record without it reads back and writes the same.
         for (var i = 0; i < dataFileCount; i++)
         {
             var n = i.ToString(CultureInfo.InvariantCulture);
             if (i < impl.DataFileLocations.Count && !string.IsNullOrEmpty(impl.DataFileLocations[i]))
                 parameters["ModelDatafile" + n] = impl.DataFileLocations[i];
-            if (i < impl.DataFileEntities.Count)
+            if (i < impl.DataFileEntities.Count && !string.IsNullOrEmpty(impl.DataFileEntities[i]))
                 parameters["ModelDatafileEntity" + n] = impl.DataFileEntities[i];
-            if (i < impl.DataFileKinds.Count)
+            if (i < impl.DataFileKinds.Count && !string.IsNullOrEmpty(impl.DataFileKinds[i]))
                 parameters["ModelDatafileKind" + n] = impl.DataFileKinds[i];
         }
 
