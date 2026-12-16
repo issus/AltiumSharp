@@ -47,7 +47,7 @@ For installation, the quick-start, and the coordinate system, see the top-level
 | [Creating files from scratch](../examples/CreateFiles/) | Build PcbLib, SchLib, SchDoc, PcbDoc with the fluent builders | `CreateFiles` |
 | [Modifying existing files](../examples/ModifyFiles/) | Load → change → save round-trips for all four types | `ModifyFiles` |
 | [Programmatic footprint generation](../examples/BuildFootprintGenerator/) | Parametric QFN/DIP footprint families | `BuildFootprintGenerator` |
-| [Multi-part components](../examples/BuildMultiPartComponent/) | Symbols with `PartCount > 1` and `OwnerPartId` | `BuildMultiPartComponent` |
+| [Multi-part components](../examples/BuildMultiPartComponent/) | Symbols with `PartCount > 1` and `OwnerPartId`, and placing each part on a sheet | `BuildMultiPartComponent` |
 
 ### Rendering
 

@@ -143,7 +143,8 @@ dotnet run --project examples/BuildFootprintGenerator
 
 ### BuildMultiPartComponent
 
-Builds a multi-part symbol with `PartCount` and per-primitive `OwnerPartId`.
+Builds a multi-part symbol with `PartCount` and per-primitive `OwnerPartId`, then places
+both parts on a schematic sheet with `PlaceComponent` (one call per `PartId`, same designator).
 See [BuildMultiPartComponent/README.md](BuildMultiPartComponent/README.md).
 
 ```
