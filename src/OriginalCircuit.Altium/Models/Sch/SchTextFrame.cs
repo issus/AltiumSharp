@@ -22,6 +22,9 @@ public enum SchTextFrameAlignment
 /// </summary>
 public sealed class SchTextFrame : ISchTextFrame, ISchComponentChild
 {
+    /// <summary>A copy of the textframe with the same values, owned by no component.</summary>
+    internal SchTextFrame Clone() => (SchTextFrame)MemberwiseClone();
+
     /// <summary>
     /// Creates a text frame with the properties Altium Designer gives a new one: a solid white, borderless frame of left-aligned, word-wrapped and clipped text in font 1, owned by no part
     /// (<see cref="OwnerPartId"/> -1) until it is added to a component.

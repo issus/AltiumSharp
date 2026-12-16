@@ -7,6 +7,9 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchRoundedRectangle : ISchRoundedRectangle, ISchComponentChild
 {
+    /// <summary>A copy of the roundedrectangle with the same values, owned by no component.</summary>
+    internal SchRoundedRectangle Clone() => (SchRoundedRectangle)MemberwiseClone();
+
     /// <summary>
     /// Creates a rounded rectangle with the properties Altium Designer gives a new one: a solid rounded rectangle with 200 mil corner radii, a blue border and a grey fill, owned by no part
     /// (<see cref="OwnerPartId"/> -1) until it is added to a component.

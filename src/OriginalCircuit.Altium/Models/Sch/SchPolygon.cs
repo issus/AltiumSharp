@@ -7,6 +7,17 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchPolygon : ISchPolygon, ISchComponentChild
 {
+    /// <summary>A copy of the polygon, with its own list of points, owned by no component.</summary>
+    internal SchPolygon Clone()
+    {
+        var copy = (SchPolygon)MemberwiseClone();
+        copy._vertices = new List<CoordPoint>(_vertices);
+        return copy;
+    }
+
+    /// <summary>Moves every point of the polygon to where <paramref name="map"/> takes it.</summary>
+    internal void MapPoints(Func<CoordPoint, CoordPoint> map) => _vertices = _vertices.ConvertAll(p => map(p));
+
     /// <summary>
     /// Creates a polygon with the properties Altium Designer gives a new one: a solid polygon with a large blue border and a grey fill, owned by no part
     /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
@@ -26,7 +37,7 @@ public sealed class SchPolygon : ISchPolygon, ISchComponentChild
     {
     }
 
-    private readonly List<CoordPoint> _vertices = new();
+    private List<CoordPoint> _vertices = new();
 
     /// <inheritdoc />
     public IReadOnlyList<CoordPoint> Vertices => _vertices;

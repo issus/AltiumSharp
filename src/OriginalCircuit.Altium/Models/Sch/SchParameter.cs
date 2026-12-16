@@ -23,6 +23,9 @@ public enum SchParameterReadOnlyState
 /// </summary>
 public sealed class SchParameter : ISchParameter, ISchComponentChild
 {
+    /// <summary>A copy of the parameter with the same values, owned by no component.</summary>
+    internal SchParameter Clone() => (SchParameter)MemberwiseClone();
+
     /// <summary>
     /// Creates a parameter with the properties Altium Designer gives a new one: a hidden navy parameter in font 1, as Altium adds one to a component, owned by no part
     /// (<see cref="OwnerPartId"/> -1) until it is added to a component.

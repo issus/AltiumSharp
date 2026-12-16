@@ -7,6 +7,9 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchRectangle : ISchRectangle, ISchComponentChild
 {
+    /// <summary>A copy of the rectangle with the same values, owned by no component.</summary>
+    internal SchRectangle Clone() => (SchRectangle)MemberwiseClone();
+
     /// <summary>
     /// Creates a rectangle with the properties Altium Designer gives a new one: a solid rectangle with Altium's dark red border and pale yellow fill and the smallest line width, owned by no part
     /// (<see cref="OwnerPartId"/> -1) until it is added to a component.

@@ -7,6 +7,9 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchEllipticalArc : ISchEllipticalArc, ISchComponentChild
 {
+    /// <summary>A copy of the ellipticalarc with the same values, owned by no component.</summary>
+    internal SchEllipticalArc Clone() => (SchEllipticalArc)MemberwiseClone();
+
     /// <summary>
     /// Creates an elliptical arc with the properties Altium Designer gives a new one: a small blue arc from 30° to 330°, owned by no part
     /// (<see cref="OwnerPartId"/> -1) until it is added to a component.

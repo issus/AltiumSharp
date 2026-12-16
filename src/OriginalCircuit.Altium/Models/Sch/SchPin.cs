@@ -23,6 +23,20 @@ public enum PinElectricalType
 public sealed class SchPin : ISchPin, ISchComponentChild
 {
     /// <summary>
+    /// A copy of the pin, with its own function lists and copies of its own parameters, owned by no component. The
+    /// copy gets its own <c>PinUniqueId</c> parameter id when it is written.
+    /// </summary>
+    internal SchPin Clone()
+    {
+        var copy = (SchPin)MemberwiseClone();
+        copy.Functions = new List<string>(Functions);
+        copy.SelectedFunctions = new List<string>(SelectedFunctions);
+        copy.OwnedParameters = OwnedParameters.ConvertAll(p => p.Clone());
+        copy._pinUniqueIdParameterId = null;
+        return copy;
+    }
+
+    /// <summary>
     /// Creates a pin with the properties Altium Designer gives a new one: a 300 mil passive pin showing its name and designator, owned by no part
     /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
     /// </summary>
@@ -343,7 +357,7 @@ public sealed class SchPin : ISchPin, ISchComponentChild
     /// The parameters a schematic document stores as owned by this placed pin, in record order: Altium Designer
     /// follows each placed pin with a hidden <c>PinUniqueId</c> parameter holding the pin's UniqueID.
     /// </summary>
-    internal List<SchParameter> OwnedParameters { get; } = new();
+    internal List<SchParameter> OwnedParameters { get; private set; } = new();
 
     private string? _pinUniqueIdParameterId;
 

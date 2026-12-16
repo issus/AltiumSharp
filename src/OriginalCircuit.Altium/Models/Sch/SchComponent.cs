@@ -528,6 +528,10 @@ public sealed class SchComponent : ISchComponent
         _implementations.Add(implementation);
     }
 
+    /// <summary>Removes an implementation link (a footprint, simulation or signal integrity model).</summary>
+    /// <returns>Whether the component had it.</returns>
+    public bool RemoveImplementation(SchImplementation implementation) => _implementations.Remove(implementation);
+
     /// <summary>
     /// Links the component to a PCB footprint, as Altium's library editor does when a footprint is added in the
     /// component's properties: the link becomes the current footprint unless the component already has one.
@@ -582,6 +586,22 @@ public sealed class SchComponent : ISchComponent
     /// </summary>
     internal void AddLoaded(object child)
     {
+        if (AddUnplaced(child))
+            _loadedChildren.Add(child);
+    }
+
+    /// <summary>
+    /// Adds a child copied from a library component as it is, with none of the placement an API add applies (its part,
+    /// accessibility and drawing order come from the library). It is written as a child built in code.
+    /// </summary>
+    internal void AddCopied(object child) => AddUnplaced(child);
+
+    /// <summary>
+    /// Adds a child to its typed collection and, unless it is an implementation (kept apart from the drawing order),
+    /// to <see cref="OrderedChildren"/>. Returns whether it joined the drawing order.
+    /// </summary>
+    private bool AddUnplaced(object child)
+    {
         switch (child)
         {
             case SchPin pin: _pins.Add(pin); break;
@@ -604,13 +624,13 @@ public sealed class SchComponent : ISchComponent
             case SchSymbol symbol: _symbols.Add(symbol); break;
             case SchEllipticalArc ellipticalArc: _ellipticalArcs.Add(ellipticalArc); break;
             case SchPowerObject powerObject: _powerObjects.Add(powerObject); break;
-            case SchImplementation implementation: _implementations.Add(implementation); return;
+            case SchImplementation implementation: _implementations.Add(implementation); return false;
             case SchOpaqueRecord: break;
             default: throw new ArgumentException($"Unsupported component child {child.GetType().Name}.", nameof(child));
         }
 
         OrderedChildren.Add(child);
-        _loadedChildren.Add(child);
+        return true;
     }
 
     /// <summary>

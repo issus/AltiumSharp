@@ -7,6 +7,9 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchArc : ISchArc, ISchComponentChild
 {
+    /// <summary>A copy of the arc with the same values, owned by no component.</summary>
+    internal SchArc Clone() => (SchArc)MemberwiseClone();
+
     /// <summary>
     /// Creates an arc with the properties Altium Designer gives a new one: a small blue arc from 30° to 330°, owned by no part
     /// (<see cref="OwnerPartId"/> -1) until it is added to a component.

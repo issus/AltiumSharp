@@ -6,6 +6,14 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchMapDefiner : ISchMapDefiner
 {
+    /// <summary>A copy of the map definer, with its own list of implementation designators.</summary>
+    internal SchMapDefiner Clone()
+    {
+        var copy = (SchMapDefiner)MemberwiseClone();
+        copy.DesignatorImplementations = new List<string>(DesignatorImplementations);
+        return copy;
+    }
+
     /// <summary>
     /// The schematic-side designator interface name.
     /// </summary>

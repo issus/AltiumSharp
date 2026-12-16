@@ -363,6 +363,126 @@ public sealed class SchDocument : ISchDocument
     /// </summary>
     public void AddComponent(SchComponent component) => _components.Add(component);
 
+    /// <summary>
+    /// Places a copy of a library component (from a <see cref="SchLibrary"/>) on the sheet, as Altium Designer places
+    /// one: every part's pins and graphics are copied and moved to <paramref name="location"/>, rotated and mirrored as
+    /// <paramref name="options"/> say, each with a fresh UniqueID; its fonts are added to the sheet's font table; its
+    /// parameters and footprint links come with it; and the visible parameters Altium positions itself are put beside
+    /// the body. The library component is left unchanged.
+    /// </summary>
+    /// <param name="symbol">The library component to place.</param>
+    /// <param name="location">Where its origin goes on the sheet.</param>
+    /// <param name="options">The rotation, mirroring, part, designator and source library; the defaults when null.</param>
+    /// <returns>The placed component, which the document now holds.</returns>
+    public SchComponent PlaceComponent(ISchComponent symbol, CoordPoint location, SchPlacementOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(symbol);
+        if (symbol is not SchComponent component)
+            throw new ArgumentException($"Expected {nameof(SchComponent)}", nameof(symbol));
+        return SchComponentPlacement.Place(this, component, location, options ?? new SchPlacementOptions());
+    }
+
+    /// <summary>
+    /// Places a part of a database library on the sheet, as Altium Designer places one from a DbLib: its symbol is
+    /// placed as <see cref="PlaceComponent(ISchComponent, CoordPoint, SchPlacementOptions?)"/> places one and then
+    /// given the part's database link (the DbLib as its source library, the table, and the key as its design item id),
+    /// its description, its parameters (a parameter the symbol already has takes the database's value) and its
+    /// footprints, which take the place of any the symbol links to.
+    /// </summary>
+    /// <param name="part">The database part, mapped from its row.</param>
+    /// <param name="symbol">The part's symbol, from its schematic library (see <see cref="Database.DbLibComponent.ReadSymbolAsync(CancellationToken)"/>).</param>
+    /// <param name="location">Where the symbol's origin goes on the sheet.</param>
+    /// <param name="options">The rotation, mirroring, part and designator; its source library is the DbLib.</param>
+    /// <returns>The placed component, which the document now holds.</returns>
+    public SchComponent PlaceComponent(Database.DbLibComponent part, ISchComponent symbol, CoordPoint location,
+        SchPlacementOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(part);
+        ArgumentNullException.ThrowIfNull(symbol);
+        if (symbol is not SchComponent component)
+            throw new ArgumentException($"Expected {nameof(SchComponent)}", nameof(symbol));
+        return SchComponentPlacement.Place(this, part, component, location, options ?? new SchPlacementOptions());
+    }
+
+    /// <summary>
+    /// Returns the id of a font in the sheet's font table, adding it when the table has no font with the same name
+    /// (compared case-insensitively), size and style. Text placed on the sheet refers to its font by this id (the
+    /// <c>FontId</c> of a label, parameter or text frame).
+    /// </summary>
+    /// <param name="name">The font family, for example <c>Arial</c>.</param>
+    /// <param name="size">The size in points.</param>
+    /// <param name="bold">Whether the font is bold.</param>
+    /// <param name="italic">Whether the font is italic.</param>
+    /// <param name="underline">Whether the font is underlined.</param>
+    /// <returns>The font's 1-based id.</returns>
+    public int AddFont(string name, double size, bool bold = false, bool italic = false, bool underline = false)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        if (SheetSettings is not { Count: > 0 })
+        {
+            // A sheet built in code is written with the settings Altium gives a new sheet: its one font comes first.
+            SheetSettings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (key, value) in SchDocRecords.NewSheet())
+            {
+                if (!string.Equals(key, "RECORD", StringComparison.OrdinalIgnoreCase))
+                    SheetSettings[key] = value;
+            }
+            Fonts = Serialization.Readers.SchLibReader.ParseFontTable(SheetSettings);
+        }
+
+        foreach (var font in Fonts)
+        {
+            if (string.Equals(font.Name, name, StringComparison.OrdinalIgnoreCase) && font.Size == size
+                && font.Bold == bold && font.Italic == italic && font.Underline == underline)
+                return font.FontId;
+        }
+
+        var id = Fonts.Count + 1;
+        var suffix = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var added = new List<KeyValuePair<string, string>>
+        {
+            new("Size" + suffix, size.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+        };
+        if (italic) added.Add(new("Italic" + suffix, "T"));
+        if (bold) added.Add(new("Bold" + suffix, "T"));
+        if (underline) added.Add(new("Underline" + suffix, "T"));
+        added.Add(new("FontName" + suffix, name));
+
+        // Altium lists the fonts after the count, in id order, before the sheet's other settings: the new font goes
+        // after the last one. The dictionary is rebuilt in place, as the record read from the file shares it.
+        var settings = SheetSettings.ToList();
+        var countKey = settings.FindIndex(p => string.Equals(p.Key, "FontIdCount", StringComparison.OrdinalIgnoreCase));
+        var last = settings.FindLastIndex(p => IsFontKey(p.Key));
+        var insertAt = last >= 0 ? last + 1 : countKey >= 0 ? countKey + 1 : 0;
+        settings.InsertRange(insertAt, added);
+        if (countKey >= 0)
+            settings[countKey] = new(settings[countKey].Key, suffix);
+        else
+            settings.Insert(0, new("FontIdCount", suffix));
+
+        SheetSettings.Clear();
+        foreach (var (key, value) in settings)
+            SheetSettings[key] = value;
+
+        var fonts = new List<SchFontDefinition>(Fonts) { new(id, name, size, bold, italic, underline) };
+        Fonts = fonts;
+        return id;
+
+        static bool IsFontKey(string key)
+        {
+            foreach (var prefix in FontKeyPrefixes)
+            {
+                if (key.Length > prefix.Length && key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    && key.AsSpan(prefix.Length).IndexOfAnyExceptInRange('0', '9') < 0)
+                    return true;
+            }
+            return false;
+        }
+    }
+
+    // The keys of a font table entry, each followed by the font's id.
+    private static readonly string[] FontKeyPrefixes = ["Size", "Rotation", "Italic", "Bold", "Underline", "Strikeout", "FontName"];
+
     void ISchDocument.AddComponent(ISchComponent component)
     {
         if (component is not SchComponent c) throw new ArgumentException($"Expected {nameof(SchComponent)}", nameof(component));

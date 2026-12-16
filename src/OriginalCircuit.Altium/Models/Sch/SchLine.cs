@@ -7,6 +7,9 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchLine : ISchLine, ISchComponentChild
 {
+    /// <summary>A copy of the line with the same values, owned by no component.</summary>
+    internal SchLine Clone() => (SchLine)MemberwiseClone();
+
     /// <summary>
     /// Creates a line with the properties Altium Designer gives a new one: a <see cref="SchLineWidth.Small"/> blue line,
     /// owned by no part (<see cref="OwnerPartId"/> -1) until it is added to a component.

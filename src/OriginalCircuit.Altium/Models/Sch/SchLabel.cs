@@ -7,6 +7,9 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchLabel : ISchLabel, ISchComponentChild
 {
+    /// <summary>A copy of the label with the same values, owned by no component.</summary>
+    internal SchLabel Clone() => (SchLabel)MemberwiseClone();
+
     /// <summary>
     /// Creates a text label with the properties Altium Designer gives a new one: a navy label in font 1, owned by no part
     /// (<see cref="OwnerPartId"/> -1) until it is added to a component.

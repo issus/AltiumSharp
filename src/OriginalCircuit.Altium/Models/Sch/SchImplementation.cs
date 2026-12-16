@@ -6,6 +6,18 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchImplementation : ISchImplementation
 {
+    /// <summary>A copy of the implementation, with copies of its data file lists, map definers and parameters.</summary>
+    internal SchImplementation Clone()
+    {
+        var copy = (SchImplementation)MemberwiseClone();
+        copy.DataFileKinds = new List<string>(DataFileKinds);
+        copy.DataFileEntities = new List<string>(DataFileEntities);
+        copy.DataFileLocations = new List<string>(DataFileLocations);
+        copy._mapDefiners = _mapDefiners.ConvertAll(d => d.Clone());
+        copy.OwnedParameters = OwnedParameters.ConvertAll(p => p.Clone());
+        return copy;
+    }
+
     /// <summary>
     /// Creates an implementation link with the properties Altium Designer gives a new one: not the current
     /// implementation, outside the component's drawing order (<see cref="IndexInSheet"/> -1), and with a fresh
@@ -112,7 +124,7 @@ public sealed class SchImplementation : ISchImplementation
 
     /// <inheritdoc />
     IReadOnlyList<string> ISchImplementation.DataFileKinds => DataFileKinds;
-    private readonly List<SchMapDefiner> _mapDefiners = new();
+    private List<SchMapDefiner> _mapDefiners = new();
 
     /// <summary>
     /// Adds a map definer to this implementation.
@@ -123,7 +135,7 @@ public sealed class SchImplementation : ISchImplementation
     /// The parameters a schematic document keeps for the implementation (the records owned by its implementation
     /// parameters list, RECORD=48), as read; written back under the implementation.
     /// </summary>
-    internal List<SchParameter> OwnedParameters { get; } = new();
+    internal List<SchParameter> OwnedParameters { get; private set; } = new();
 
     // Standard ownership fields (used in SchDoc flat format)
 

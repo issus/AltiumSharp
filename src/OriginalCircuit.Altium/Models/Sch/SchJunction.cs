@@ -7,6 +7,9 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchJunction : ISchJunction, ISchComponentChild
 {
+    /// <summary>A copy of the junction with the same values, owned by no component.</summary>
+    internal SchJunction Clone() => (SchJunction)MemberwiseClone();
+
     /// <summary>
     /// Creates a junction with the colour Altium Designer gives one on a sheet (dark red), owned by no part
     /// (<see cref="OwnerPartId"/> -1). Altium gives a junction no UniqueID.

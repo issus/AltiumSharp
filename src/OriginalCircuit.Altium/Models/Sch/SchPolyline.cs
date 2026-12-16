@@ -7,6 +7,17 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchPolyline : ISchPolyline, ISchComponentChild
 {
+    /// <summary>A copy of the polyline, with its own list of points, owned by no component.</summary>
+    internal SchPolyline Clone()
+    {
+        var copy = (SchPolyline)MemberwiseClone();
+        copy._vertices = new List<CoordPoint>(_vertices);
+        return copy;
+    }
+
+    /// <summary>Moves every point of the polyline to where <paramref name="map"/> takes it.</summary>
+    internal void MapPoints(Func<CoordPoint, CoordPoint> map) => _vertices = _vertices.ConvertAll(p => map(p));
+
     /// <summary>
     /// Creates a polyline with the properties Altium Designer gives a new one: a small blue line, as Altium's Place Line tool draws one, owned by no part
     /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
@@ -24,7 +35,7 @@ public sealed class SchPolyline : ISchPolyline, ISchComponentChild
     {
     }
 
-    private readonly List<CoordPoint> _vertices = new();
+    private List<CoordPoint> _vertices = new();
 
     /// <inheritdoc />
     public IReadOnlyList<CoordPoint> Vertices => _vertices;

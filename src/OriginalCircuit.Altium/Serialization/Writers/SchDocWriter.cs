@@ -751,7 +751,8 @@ public sealed class SchDocWriter
                     continue;
                 foreach (var parameter in pin.OwnedParameters)
                     Write(parameter, at, null);
-                if (pin.OwnedParameters.Count == 0 && !component.IsLoadedChild(pin))
+                if (!component.IsLoadedChild(pin)
+                    && !pin.OwnedParameters.Exists(p => string.Equals(p.Name, "PinUniqueId", StringComparison.Ordinal)))
                     Write(PinUniqueIdParameter(pin), at, null);
             }
 

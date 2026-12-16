@@ -7,6 +7,9 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchPie : ISchPie, ISchComponentChild
 {
+    /// <summary>A copy of the pie with the same values, owned by no component.</summary>
+    internal SchPie Clone() => (SchPie)MemberwiseClone();
+
     /// <summary>
     /// Creates a pie with the properties Altium Designer gives a new one: a solid pie from 30° to 330° with a small blue border and a grey fill (Altium gives a pie no UniqueID), owned by no part
     /// (<see cref="OwnerPartId"/> -1) until it is added to a component.

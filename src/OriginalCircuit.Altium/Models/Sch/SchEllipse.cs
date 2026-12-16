@@ -7,6 +7,9 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchEllipse : ISchEllipse, ISchComponentChild
 {
+    /// <summary>A copy of the ellipse with the same values, owned by no component.</summary>
+    internal SchEllipse Clone() => (SchEllipse)MemberwiseClone();
+
     /// <summary>
     /// Creates an ellipse with the properties Altium Designer gives a new one: a solid ellipse with a blue border and a grey fill, owned by no part
     /// (<see cref="OwnerPartId"/> -1) until it is added to a component.

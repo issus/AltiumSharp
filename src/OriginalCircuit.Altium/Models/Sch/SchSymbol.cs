@@ -7,6 +7,9 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchSymbol : ISchSymbol, ISchComponentChild
 {
+    /// <summary>A copy of the symbol with the same values, owned by no component.</summary>
+    internal SchSymbol Clone() => (SchSymbol)MemberwiseClone();
+
     /// <inheritdoc />
     public CoordPoint Location { get; set; }
 

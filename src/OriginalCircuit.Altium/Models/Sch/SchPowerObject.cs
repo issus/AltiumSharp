@@ -7,6 +7,9 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchPowerObject : ISchPowerObject, ISchComponentChild
 {
+    /// <summary>A copy of the powerobject with the same values, owned by no component.</summary>
+    internal SchPowerObject Clone() => (SchPowerObject)MemberwiseClone();
+
     /// <summary>
     /// Creates a power port with the properties Altium Designer gives one placed on a sheet: its net name shown in dark
     /// red in the document's first font, with a fresh UniqueID, owned by no part (<see cref="OwnerPartId"/> -1).

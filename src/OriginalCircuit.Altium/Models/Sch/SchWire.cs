@@ -7,6 +7,17 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchWire : ISchWire, ISchComponentChild
 {
+    /// <summary>A copy of the wire, with its own list of points, owned by no component.</summary>
+    internal SchWire Clone()
+    {
+        var copy = (SchWire)MemberwiseClone();
+        copy._vertices = new List<CoordPoint>(_vertices);
+        return copy;
+    }
+
+    /// <summary>Moves every point of the wire to where <paramref name="map"/> takes it.</summary>
+    internal void MapPoints(Func<CoordPoint, CoordPoint> map) => _vertices = _vertices.ConvertAll(p => map(p));
+
     /// <summary>
     /// Creates a wire with the properties Altium Designer gives one placed on a sheet: a small (<see cref="LineWidth"/>
     /// 1) navy wire with a fresh UniqueID, owned by no part (<see cref="OwnerPartId"/> -1).
@@ -23,7 +34,7 @@ public sealed class SchWire : ISchWire, ISchComponentChild
     {
     }
 
-    private readonly List<CoordPoint> _vertices = new();
+    private List<CoordPoint> _vertices = new();
 
     /// <inheritdoc />
     public IReadOnlyList<CoordPoint> Vertices => _vertices;

@@ -7,6 +7,17 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchBezier : ISchBezier, ISchComponentChild
 {
+    /// <summary>A copy of the bezier, with its own list of points, owned by no component.</summary>
+    internal SchBezier Clone()
+    {
+        var copy = (SchBezier)MemberwiseClone();
+        copy._controlPoints = new List<CoordPoint>(_controlPoints);
+        return copy;
+    }
+
+    /// <summary>Moves every point of the bezier to where <paramref name="map"/> takes it.</summary>
+    internal void MapPoints(Func<CoordPoint, CoordPoint> map) => _controlPoints = _controlPoints.ConvertAll(p => map(p));
+
     /// <summary>
     /// Creates a Bezier curve with the properties Altium Designer gives a new one: a small red curve, owned by no part
     /// (<see cref="OwnerPartId"/> -1) until it is added to a component.
@@ -24,7 +35,7 @@ public sealed class SchBezier : ISchBezier, ISchComponentChild
     {
     }
 
-    private readonly List<CoordPoint> _controlPoints = new();
+    private List<CoordPoint> _controlPoints = new();
 
     /// <inheritdoc />
     public IReadOnlyList<CoordPoint> ControlPoints => _controlPoints;

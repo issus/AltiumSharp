@@ -7,6 +7,14 @@ namespace OriginalCircuit.Altium.Models.Sch;
 /// </summary>
 public sealed class SchImage : ISchImage, ISchComponentChild
 {
+    /// <summary>A copy of the image, with its own copy of the image data, owned by no component.</summary>
+    internal SchImage Clone()
+    {
+        var copy = (SchImage)MemberwiseClone();
+        copy.ImageData = (byte[]?)ImageData?.Clone();
+        return copy;
+    }
+
     /// <inheritdoc />
     public CoordPoint Corner1 { get; set; }
 
