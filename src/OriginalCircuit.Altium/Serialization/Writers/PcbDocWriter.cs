@@ -64,6 +64,7 @@ public sealed class PcbDocWriter
     /// </summary>
     /// <param name="document">The PCB document to write.</param>
     /// <param name="stream">Destination stream.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
     /// <remarks>This instance is stateless and thread-safe.</remarks>
     public void Write(PcbDocument document, Stream stream, CancellationToken cancellationToken = default)
     {

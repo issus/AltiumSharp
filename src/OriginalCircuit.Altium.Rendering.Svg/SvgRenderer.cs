@@ -53,7 +53,11 @@ public sealed class SvgRenderer : IRenderer
     }
 
     /// <summary>Renders a whole PCB document (board) to SVG.</summary>
+    /// <param name="document">The board to render.</param>
+    /// <param name="output">The stream the SVG is written to.</param>
+    /// <param name="options">Size, scale and background; null uses the defaults.</param>
     /// <param name="settings">Optional view-side and layer-visibility settings; null renders a top view with every layer.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
     public async ValueTask RenderAsync(
         PcbDocument document,
         Stream output,
@@ -78,7 +82,11 @@ public sealed class SvgRenderer : IRenderer
     /// substrate colours via <paramref name="style"/>; null uses the default green-mask / ENIG / white
     /// preset. The supersample knob is ignored for vector output.
     /// </summary>
+    /// <param name="document">The board to render.</param>
+    /// <param name="output">The stream the SVG is written to.</param>
+    /// <param name="options">Size, scale and background; null uses the defaults.</param>
     /// <param name="style">Appearance (colours, viewed side, finish); null uses the default preset.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
     public async ValueTask RenderRealisticAsync(
         PcbDocument document,
         Stream output,
@@ -112,7 +120,11 @@ public sealed class SvgRenderer : IRenderer
     }
 
     /// <summary>Renders a whole PCB document (board) as a photorealistic 2D SVG to a file.</summary>
+    /// <param name="document">The board to render.</param>
+    /// <param name="path">The SVG file to write.</param>
+    /// <param name="options">Size, scale and background; null uses the defaults.</param>
     /// <param name="style">Appearance (colours, viewed side, finish); null uses the default preset.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
     public async ValueTask RenderRealisticAsync(
         PcbDocument document,
         string path,
@@ -197,7 +209,11 @@ public sealed class SvgRenderer : IRenderer
     }
 
     /// <summary>Renders a whole PCB document (board) to an SVG file.</summary>
+    /// <param name="document">The board to render.</param>
+    /// <param name="path">The SVG file to write.</param>
+    /// <param name="options">Size, scale and background; null uses the defaults.</param>
     /// <param name="settings">Optional view-side and layer-visibility settings; null renders a top view with every layer.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
     public async ValueTask RenderAsync(
         PcbDocument document,
         string path,

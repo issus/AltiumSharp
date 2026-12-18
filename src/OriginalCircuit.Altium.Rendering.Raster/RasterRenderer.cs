@@ -37,7 +37,11 @@ public sealed class RasterRenderer : IRenderer, IPcbLibRenderer
     }
 
     /// <summary>Renders a whole PCB document (board) to a raster image.</summary>
+    /// <param name="document">The board to render.</param>
+    /// <param name="output">The stream the image is written to.</param>
+    /// <param name="options">Size, scale, format and background; null uses the defaults.</param>
     /// <param name="settings">Optional view-side and layer-visibility settings; null renders a top view with every layer.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
     public async ValueTask RenderAsync(
         PcbDocument document,
         Stream output,
@@ -81,7 +85,11 @@ public sealed class RasterRenderer : IRenderer, IPcbLibRenderer
     }
 
     /// <summary>Renders a whole PCB document (board) to a raster file (format inferred from the extension).</summary>
+    /// <param name="document">The board to render.</param>
+    /// <param name="path">The image file to write.</param>
+    /// <param name="options">Size, scale, format and background; null uses the defaults.</param>
     /// <param name="settings">Optional view-side and layer-visibility settings; null renders a top view with every layer.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
     public async ValueTask RenderAsync(
         PcbDocument document,
         string path,
@@ -122,7 +130,11 @@ public sealed class RasterRenderer : IRenderer, IPcbLibRenderer
     /// and substrate colours via <paramref name="style"/>; null uses the default green-mask / ENIG / white
     /// preset (<see cref="PcbRealisticStyle.GreenEnig"/>).
     /// </summary>
+    /// <param name="document">The board to render.</param>
+    /// <param name="output">The stream the image is written to.</param>
+    /// <param name="options">Size, scale, format and background; null uses the defaults.</param>
     /// <param name="style">Appearance (colours, viewed side, finish, supersampling); null uses the default preset.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
     public async ValueTask RenderRealisticAsync(
         PcbDocument document,
         Stream output,
@@ -142,7 +154,11 @@ public sealed class RasterRenderer : IRenderer, IPcbLibRenderer
     /// Renders a whole PCB document (board) as a photorealistic 2D image to a file (format inferred from
     /// the extension: .png / .jpg / .jpeg).
     /// </summary>
+    /// <param name="document">The board to render.</param>
+    /// <param name="path">The image file to write.</param>
+    /// <param name="options">Size, scale, format and background; null uses the defaults.</param>
     /// <param name="style">Appearance (colours, viewed side, finish, supersampling); null uses the default preset.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
     public async ValueTask RenderRealisticAsync(
         PcbDocument document,
         string path,

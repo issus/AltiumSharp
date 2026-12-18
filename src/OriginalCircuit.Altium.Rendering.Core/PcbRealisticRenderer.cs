@@ -150,10 +150,10 @@ public sealed class PcbRealisticRenderer
         // manufactured board area is trimmed. Needs a real outline; a board with none is left unclipped.
         // The substrate already fills only the outline, so clipping mainly trims the silk/copper overhang.
         bool clip = _style.ClipToBoardOutline && outline is not null;
-        if (clip)
+        if (clip && outline is { } clipOutline)
         {
             context.SaveState();
-            context.SetClipPath(new[] { outline.Value });
+            context.SetClipPath(new[] { clipOutline });
         }
 
         // The renderer composites by physical layer, each emitted as a named group ("substrate", "copper",

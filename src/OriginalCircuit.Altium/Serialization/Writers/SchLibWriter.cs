@@ -49,6 +49,7 @@ public sealed class SchLibWriter
     /// </summary>
     /// <param name="library">The schematic library to write.</param>
     /// <param name="stream">Destination stream.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
     /// <remarks>This instance is stateless and thread-safe.</remarks>
     public void Write(SchLibrary library, Stream stream, CancellationToken cancellationToken = default)
     {
