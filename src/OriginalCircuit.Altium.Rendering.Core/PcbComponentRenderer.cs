@@ -362,25 +362,23 @@ public sealed class PcbComponentRenderer
         // 3. Bottom copper layer
         // 4. Top copper layer
         // A custom pad's own 1-mil shape is only its anchor: its shapes stand in for it.
+        // The copper (and its mask opening) sits at its offset from the hole, in the pad's frame: Location is the
+        // hole's centre. Index 0 of the offsets is the top layer, 31 the bottom.
         if (customShapes is null)
         {
             var expansion = _transform.ScaleValue(pad.SolderMaskExpansion);
 
             // Bottom solder mask
-            DrawPadShape(context, pad.ShapeBottom, pad.SizeBottom, pad.CornerRadiusPercentage,
-                LayerColors.GetColor(38), expansion); // 38 = BottomSolder
+            DrawPadShapeAt(context, pad, 31, pad.ShapeBottom, pad.SizeBottom, LayerColors.GetColor(38), expansion); // 38 = BottomSolder
 
             // Top solder mask
-            DrawPadShape(context, pad.ShapeTop, pad.SizeTop, pad.CornerRadiusPercentage,
-                LayerColors.GetColor(37), expansion); // 37 = TopSolder
+            DrawPadShapeAt(context, pad, 0, pad.ShapeTop, pad.SizeTop, LayerColors.GetColor(37), expansion); // 37 = TopSolder
 
             // Bottom copper
-            DrawPadShape(context, pad.ShapeBottom, pad.SizeBottom, pad.CornerRadiusPercentage,
-                LayerColors.GetColor(pad.Layer), 0);
+            DrawPadShapeAt(context, pad, 31, pad.ShapeBottom, pad.SizeBottom, LayerColors.GetColor(pad.Layer), 0);
 
             // Top copper
-            DrawPadShape(context, pad.ShapeTop, pad.SizeTop, pad.CornerRadiusPercentage,
-                LayerColors.GetColor(pad.Layer), 0);
+            DrawPadShapeAt(context, pad, 0, pad.ShapeTop, pad.SizeTop, LayerColors.GetColor(pad.Layer), 0);
         }
 
         // Drill hole
@@ -400,7 +398,14 @@ public sealed class PcbComponentRenderer
                 if (pad.HoleType == PadHoleType.Square)
                     context.FillRectangle(-holeR, -holeR, holeR * 2, holeR * 2, holeColor);
                 else if (pad.HoleType == PadHoleType.Slot)
-                    context.FillRoundedRectangle(-holeR * 1.5, -holeR, holeR * 3, holeR * 2, holeR, holeColor);
+                {
+                    // A slot runs along the pad's X for its slot length (never shorter than it is wide); a slot
+                    // with no length recorded is drawn 1.5 hole sizes long.
+                    var half = pad.HoleSlotLength > 0
+                        ? Math.Max(holeR, _transform.ScaleValue(Coord.FromRaw(pad.HoleSlotLength)) / 2.0)
+                        : holeR * 1.5;
+                    context.FillRoundedRectangle(-half, -holeR, half * 2, holeR * 2, holeR, holeColor);
+                }
                 else
                     context.FillEllipse(0, 0, holeR, holeR, holeColor);
             }
@@ -433,6 +438,24 @@ public sealed class PcbComponentRenderer
                     });
             }
         }
+    }
+
+    // Draws one layer's pad shape at that layer's copper offset from the hole (in the pad's rotated frame; screen Y
+    // runs down, so a positive Y offset moves up).
+    private void DrawPadShapeAt(IRenderContext context, PcbPad pad, int offsetIndex, PadShape shape, CoordPoint size,
+        uint color, double expansion)
+    {
+        var ox = _transform.ScaleValue(Coord.FromRaw(pad.OffsetXFromHoleCenter[offsetIndex]));
+        var oy = _transform.ScaleValue(Coord.FromRaw(pad.OffsetYFromHoleCenter[offsetIndex]));
+        var offset = ox != 0 || oy != 0;
+        if (offset)
+        {
+            context.SaveState();
+            context.Translate(ox, -oy);
+        }
+        DrawPadShape(context, shape, size, pad.CornerRadiusPercentage, color, expansion);
+        if (offset)
+            context.RestoreState();
     }
 
     // Half the shorter side of the box around a custom pad's shapes, in screen units.

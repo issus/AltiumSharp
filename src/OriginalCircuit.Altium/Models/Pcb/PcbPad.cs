@@ -734,17 +734,30 @@ public sealed class PcbPad : IPcbPad
     {
         get
         {
+            // The top copper is centred at its offset from the hole (Location), turned with the pad.
+            var center = Location;
+            double offsetX = OffsetXFromHoleCenter[0], offsetY = OffsetYFromHoleCenter[0];
             if (Rotation == 0)
-                return CoordRect.FromCenter(Location, SizeTop.X, SizeTop.Y);
+            {
+                if (offsetX != 0 || offsetY != 0)
+                    center = Location.Offset(Coord.FromRaw((int)offsetX), Coord.FromRaw((int)offsetY));
+                return CoordRect.FromCenter(center, SizeTop.X, SizeTop.Y);
+            }
             // Axis-aligned bounding box of the rotated pad rectangle: a rotated W x H rectangle
             // spans (W*|cos| + H*|sin|) x (W*|sin| + H*|cos|). Without this, a rotated pad reports
             // a too-small extent and gets clipped by AutoZoom framing.
             var rad = Rotation * System.Math.PI / 180.0;
+            if (offsetX != 0 || offsetY != 0)
+            {
+                center = Location.Offset(
+                    Coord.FromRaw((int)System.Math.Round(offsetX * System.Math.Cos(rad) - offsetY * System.Math.Sin(rad))),
+                    Coord.FromRaw((int)System.Math.Round(offsetX * System.Math.Sin(rad) + offsetY * System.Math.Cos(rad))));
+            }
             var cos = System.Math.Abs(System.Math.Cos(rad));
             var sin = System.Math.Abs(System.Math.Sin(rad));
             var width = SizeTop.X * cos + SizeTop.Y * sin;
             var height = SizeTop.X * sin + SizeTop.Y * cos;
-            return CoordRect.FromCenter(Location, width, height);
+            return CoordRect.FromCenter(center, width, height);
         }
     }
 
