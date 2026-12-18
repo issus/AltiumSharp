@@ -105,7 +105,7 @@ internal static class AltiumEncoding
     }
 
     /// <summary>
-    /// Encodes text read by <see cref="DecodeText"/>: as Windows-1252 when it was read that way and
+    /// Encodes text read by <see cref="DecodeText(ReadOnlySpan{byte}, out bool, out bool)"/>: as Windows-1252 when it was read that way and
     /// every character still fits, otherwise as UTF-8 (without a byte-order mark).
     /// </summary>
     public static byte[] EncodeText(string text, bool asWindows1252)

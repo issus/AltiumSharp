@@ -7,7 +7,7 @@ namespace OriginalCircuit.Altium.Rendering.Gltf.Geometry;
 /// to build the solder mask as "board outline minus the union of openings" (an inverse layer): the
 /// openings — non-tented pad/via expansions plus the negative geometry drawn on the solder-mask layer
 /// — can overlap arbitrarily, which an even-odd hole fill or a naive ear-clip cannot handle, so the
-/// union/difference is computed with <see cref="SKPath.Op"/> and the result re-grouped into
+/// union/difference is computed with <see cref="SKPath.Op(SKPath, SKPathOp, SKPath)"/> and the result re-grouped into
 /// outer/hole contours for triangulation.
 /// </summary>
 internal static class SkiaPolyTools

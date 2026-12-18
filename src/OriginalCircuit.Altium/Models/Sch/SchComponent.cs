@@ -119,7 +119,7 @@ public sealed class SchComponent : ISchComponent
     /// <summary>
     /// The component's comment: on read, the raw text of its <c>Comment</c> parameter. Altium
     /// usually stores a reference here, such as <c>=Value</c> or <c>=Part Number</c>; use
-    /// <see cref="GetResolvedComment"/> for the text Altium displays.
+    /// <see cref="GetResolvedComment(SchDocument?, Project.AltiumProject?)"/> for the text Altium displays.
     /// </summary>
     public string? Comment { get; set; }
 
@@ -965,7 +965,7 @@ public sealed class SchComponent : ISchComponent
 
     /// <summary>
     /// Returns a parameter's value with any parameter reference resolved (see
-    /// <see cref="ResolveParameterText"/>), or <c>null</c> when the component has no such parameter.
+    /// <see cref="ResolveParameterText(string?, SchDocument?, Project.AltiumProject?)"/>), or <c>null</c> when the component has no such parameter.
     /// </summary>
     /// <param name="name">The parameter name (case-insensitive).</param>
     /// <param name="sheet">The sheet the component is placed on; its parameters are the second lookup scope.</param>

@@ -339,7 +339,7 @@ public sealed class PcbRegion : IPcbRegion
     /// arcs flattened) and once as an arc-exact <see cref="PcbShapeBasedRegion"/> (ShapeBasedRegions6) —
     /// so an edit to one copy must be mirrored onto the other or the file ends up holding two different
     /// outlines for one region. Linked positionally when a document is read; null for a from-scratch
-    /// region. Geometry edits (<see cref="SetOutline"/>/<see cref="Translate"/>/<see cref="Rotate"/>)
+    /// region. Geometry edits (<see cref="SetOutline"/>/<see cref="Translate(Coord, Coord)"/>/<see cref="Rotate(double, CoordPoint)"/>)
     /// propagate here automatically.
     /// </summary>
     internal PcbShapeBasedRegion? ShapeBasedTwin { get; set; }

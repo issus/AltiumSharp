@@ -408,13 +408,13 @@ internal static class Triangulator
                     if (pSize != 0 && (qSize == 0 || q is null || p!.Z <= q.Z))
                     {
                         e = p!;
-                        p = p.NextZ;
+                        p = e.NextZ;
                         pSize--;
                     }
                     else
                     {
                         e = q!;
-                        q = q.NextZ;
+                        q = e.NextZ;
                         qSize--;
                     }
 

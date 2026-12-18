@@ -10,7 +10,7 @@ namespace OriginalCircuit.Altium.Connectivity;
 /// The setting lives in the <c>[Design]</c> section of the <c>.PrjPcb</c> file. Modern projects
 /// encode it with the <c>HierarchyMode</c> / <c>NameNetsHierarchically</c> flags; older projects use a
 /// spread of boolean flags (<c>AllowPortNetNames</c>, <c>AllowSheetEntryNetNames</c>, …). See
-/// <see cref="OriginalCircuit.Altium.Connectivity.NetIdentifierScopeReader"/>.
+/// <see cref="OriginalCircuit.Altium.Connectivity.Internal.NetIdentifierScopeReader"/>.
 /// </remarks>
 public enum NetIdentifierScope
 {

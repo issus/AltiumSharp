@@ -779,7 +779,7 @@ public sealed class SchDocWriter
         private static SchParameter PinUniqueIdParameter(SchPin pin) => new()
         {
             Name = "PinUniqueId",
-            Value = pin.UniqueId,
+            Value = pin.UniqueId ?? string.Empty,
             Location = pin.Location,
             IsVisible = false,
             UniqueId = pin.PinUniqueIdParameterId,

@@ -276,7 +276,8 @@ public readonly partial struct RepeatInfo
         IsUnreadable = isUnreadable;
     }
 
-    /// <summary>Whether the designator carries a <c>Repeat(...)</c> directive.</summary>
+    /// <summary>Whether the designator carries a <c>Repeat(...)</c> directive (and so a <see cref="ChannelName"/>).</summary>
+    [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, nameof(ChannelName))]
     public bool IsRepeated { get; }
 
     /// <summary>

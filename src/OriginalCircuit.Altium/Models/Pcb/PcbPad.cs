@@ -650,8 +650,8 @@ public sealed class PcbPad : IPcbPad
     internal string? PadSubrecord2 { get; set; }
 
     /// <summary>
-    /// SubRecord 3 (a Pascal string, usually "|&|0") captured from the source so non-default values
-    /// round-trip. Null for pads built from scratch (written as "|&|0").
+    /// SubRecord 3 (a Pascal string, usually <c>|&amp;|0</c>) captured from the source so non-default values
+    /// round-trip. Null for pads built from scratch (written as <c>|&amp;|0</c>).
     /// </summary>
     internal string? PadNetString { get; set; }
 
