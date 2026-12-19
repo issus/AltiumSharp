@@ -31,6 +31,9 @@ public sealed class PcbComponent : IPcbComponent
     /// </summary>
     internal PcbDocument? OwnerDocument { get; set; }
 
+    /// <summary>The footprint library this footprint was last added to, whose <c>Models</c> hold its embedded 3D models.</summary>
+    internal PcbLibrary? OwnerLibrary { get; set; }
+
     /// <inheritdoc />
     public string Name { get; set; } = string.Empty;
 

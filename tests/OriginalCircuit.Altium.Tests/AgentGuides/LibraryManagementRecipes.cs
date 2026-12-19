@@ -182,9 +182,7 @@ public sealed class LibraryManagementRecipes : AgentGuideTest
         var source = (PcbLibrary)await AltiumLibrary.OpenPcbLibAsync(Sample("PCB - LEADLESS - QFN - PSEMI QFN-24 4x4.PcbLib"));
         var target = (PcbLibrary)await AltiumLibrary.OpenPcbLibAsync(Sample("PCB - LEADLESS - LFCSP - AD LFCSP-24 4X4MM CP-24-8.PcbLib"));
         var footprint = (PcbComponent)source["PSEMI QFN-24 4x4"]!;
-        target.Add(footprint);                                    // throws if the name is taken
-        var modelIds = footprint.ComponentBodies.Cast<PcbComponentBody>().Select(b => b.ModelId).ToHashSet();
-        target.Models.AddRange(source.Models.Where(m => modelIds.Contains(m.Id) && !target.Models.Any(t => t.Id == m.Id)));
+        target.Add(footprint);                                    // brings its 3D models; throws if the name is taken
         await target.SaveAsync(Output("Footprints.PcbLib"));
 
         var saved = (PcbLibrary)await AltiumLibrary.OpenPcbLibAsync(Output("Footprints.PcbLib"));
@@ -206,27 +204,8 @@ public sealed class LibraryManagementRecipes : AgentGuideTest
         Assert.Equal(2, source.Fonts.Count);
         Assert.Single(target.Fonts);
 
-        void CopySymbol(SchLibrary from, SchComponent symbol, SchLibrary to)
-        {
-            // Font ids index the library's font table: give the target the source's fonts and renumber.
-            var fontMap = from.Fonts.ToDictionary(f => f.FontId, f => to.AddFont(f.Name, f.Size, f.Bold, f.Italic, f.Underline));
-            int Map(int id) => fontMap.GetValueOrDefault(id, id);
-            foreach (var parameter in symbol.Parameters.Cast<SchParameter>())
-                parameter.FontId = Map(parameter.FontId);
-            foreach (var label in symbol.Labels.Cast<SchLabel>())
-                label.FontId = Map(label.FontId);
-            foreach (var frame in symbol.TextFrames.Cast<SchTextFrame>())
-                frame.FontId = Map(frame.FontId);
-            foreach (var pin in symbol.Pins.Cast<SchPin>())
-            {
-                if (pin.NameCustomFontId > 0) pin.NameCustomFontId = Map(pin.NameCustomFontId);
-                if (pin.DesignatorCustomFontId > 0) pin.DesignatorCustomFontId = Map(pin.DesignatorCustomFontId);
-            }
-            symbol.Fonts = to.Fonts;
-            to.Add(symbol);                                       // throws if the name is taken
-        }
-
-        CopySymbol(source, (SchComponent)source["BOURNS PEC11R-4315F-S0012"]!, target);
+        var symbol = (SchComponent)source["BOURNS PEC11R-4315F-S0012"]!;
+        target.Add(symbol);                                       // gives its text the same fonts in the target; throws if the name is taken
         await target.SaveAsync(Output("Symbols.SchLib"));
 
         var saved = (SchLibrary)await AltiumLibrary.OpenSchLibAsync(Output("Symbols.SchLib"));
@@ -296,9 +275,7 @@ public sealed class LibraryManagementRecipes : AgentGuideTest
                     skipped.Add($"{footprint.Name} from {path}: the name is taken");
                     continue;
                 }
-                merged.Add(footprint);
-                var modelIds = footprint.ComponentBodies.Cast<PcbComponentBody>().Select(b => b.ModelId).ToHashSet();
-                merged.Models.AddRange(source.Models.Where(m => modelIds.Contains(m.Id) && !merged.Models.Any(x => x.Id == m.Id)));
+                merged.Add(footprint);                            // with its 3D models
             }
         }
         await merged.SaveAsync(Output("Merged.PcbLib"));

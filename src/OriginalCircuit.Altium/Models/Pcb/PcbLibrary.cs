@@ -210,6 +210,39 @@ public sealed class PcbLibrary : IPcbLibrary
         _components.Add(component);
         _componentsByName[component.Name] = component;
         _allComponentsCache = null; // Invalidate cache
+        if (component is PcbComponent footprint)
+        {
+            // A footprint from another library brings the embedded 3D models its bodies show.
+            if (footprint.OwnerLibrary is { } source && !ReferenceEquals(source, this))
+                AddModelsUsedBy(footprint, source.Models);
+            footprint.OwnerLibrary = this;
+        }
+    }
+
+    /// <summary>
+    /// Adds to <see cref="Models"/> each model in <paramref name="models"/> that a body of
+    /// <paramref name="footprint"/> shows (by <see cref="PcbComponentBody.ModelId"/>) and this library lacks.
+    /// <see cref="Add"/> does this for a footprint read from or added to another library.
+    /// </summary>
+    /// <param name="footprint">The footprint whose bodies name the models.</param>
+    /// <param name="models">Where to find them, such as the other library's <see cref="Models"/>.</param>
+    /// <returns>The number of models added.</returns>
+    public int AddModelsUsedBy(PcbComponent footprint, IEnumerable<PcbModel> models)
+    {
+        ArgumentNullException.ThrowIfNull(footprint);
+        ArgumentNullException.ThrowIfNull(models);
+        var used = footprint.ComponentBodies.OfType<PcbComponentBody>()
+            .Select(b => b.ModelId).Where(id => !string.IsNullOrEmpty(id))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var added = 0;
+        foreach (var model in models)
+        {
+            if (!used.Contains(model.Id) || Models.Exists(m => string.Equals(m.Id, model.Id, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            Models.Add(model);
+            added++;
+        }
+        return added;
     }
 
     /// <inheritdoc />

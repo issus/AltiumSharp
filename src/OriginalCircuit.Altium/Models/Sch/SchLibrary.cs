@@ -148,8 +148,44 @@ public sealed class SchLibrary : ISchLibrary
         _components.Add(component);
         _componentsByName[component.Name] = component;
         _allComponentsCache = null; // Invalidate cache
-        if (component is SchComponent { Fonts.Count: 0 } schComponent)
+        if (component is SchComponent schComponent && !ReferenceEquals(schComponent.Fonts, Fonts))
+        {
+            // A component from another library names that library's fonts: give its text the same fonts
+            // from this library's table, adding the ones it lacks.
+            if (schComponent.Fonts.Count > 0)
+            {
+                var map = new Dictionary<int, int>();
+                foreach (var font in schComponent.Fonts)
+                    map[font.FontId] = AddFont(font.Name, font.Size, font.Bold, font.Italic, font.Underline);
+                RemapFonts(schComponent, id => map.TryGetValue(id, out var mapped) ? mapped : id);
+            }
             schComponent.Fonts = Fonts;
+        }
+    }
+
+    /// <summary>Gives every font id the component's text uses the id <paramref name="map"/> returns for it.</summary>
+    private static void RemapFonts(SchComponent component, Func<int, int> map)
+    {
+        int Map(int id) => id > 0 ? map(id) : id;
+        foreach (var child in component.OrderedChildren)
+        {
+            switch (child)
+            {
+                case SchPin pin:
+                    pin.NameCustomFontId = Map(pin.NameCustomFontId);
+                    pin.DesignatorCustomFontId = Map(pin.DesignatorCustomFontId);
+                    foreach (var owned in pin.OwnedParameters) owned.FontId = Map(owned.FontId);
+                    break;
+                case SchParameter parameter: parameter.FontId = Map(parameter.FontId); break;
+                case SchLabel label: label.FontId = Map(label.FontId); break;
+                case SchTextFrame frame: frame.FontId = Map(frame.FontId); break;
+                case SchNetLabel netLabel: netLabel.FontId = Map(netLabel.FontId); break;
+                case SchPowerObject power: power.FontId = Map(power.FontId); break;
+            }
+        }
+        foreach (var implementation in component.Implementations.OfType<SchImplementation>())
+            foreach (var parameter in implementation.OwnedParameters)
+                parameter.FontId = Map(parameter.FontId);
     }
 
     /// <inheritdoc />

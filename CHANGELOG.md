@@ -41,6 +41,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Adding a symbol from one `SchLibrary` to another kept its text's font ids, which named other fonts (or none) in the new library's font table. `SchLibrary.Add` now adds the fonts the symbol uses to the library's table when it lacks them and renumbers the symbol's labels, parameters, text frames, net labels, power objects and custom pin fonts to match. A symbol built in code with its own `Fonts` is adopted the same way.
+- Adding a footprint from one `PcbLibrary` to another left its embedded 3D models behind, so its bodies showed nothing once saved. `PcbLibrary.Add` now copies the models the footprint's bodies show that the library lacks; `PcbLibrary.AddModelsUsedBy(footprint, models)` does it for models from elsewhere.
 - Hidden pins on a sheet read back as visible: a sheet's pin record keeps the hidden flag (and the not-accessible and locked flags) in its `PinConglomerate`, which the sheet reader ignored for them. It now reads them as the library reader does.
 - `SchPin.HiddenNetName` was neither read from nor saved to a `.SchLib`, where Altium keeps it as a `HiddenNetName` parameter the pin owns; such parameters read as component parameters. A library pin now reads its hidden net name from that parameter, and saving writes the name back to it, adds one after a pin given a name in code and leaves it out for a pin whose name was cleared. Parameters a pin owns name its record as written. Placing a library symbol on a sheet keeps a pin's parameters with the pin rather than making them component parameters.
 - A sheet pin's `HiddenNetName` is also read from a `HiddenNetName` parameter the pin owns.

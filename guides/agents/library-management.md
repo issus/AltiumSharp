@@ -179,16 +179,14 @@ changes.ForEach(Console.WriteLine);
 
 ## Copy a footprint to another library
 
-`Add` takes a component from any library. A footprint's 3D bodies point at models in the
-library's `Models` list by id, so copy those too.
+`Add` takes a component from any library. A footprint's 3D bodies show models in its library's
+`Models` list, and `Add` copies the ones the target lacks.
 
 ```csharp
 var source = (PcbLibrary)await AltiumLibrary.OpenPcbLibAsync("Vendor.PcbLib");
 var target = (PcbLibrary)await AltiumLibrary.OpenPcbLibAsync("Footprints.PcbLib");
 var footprint = (PcbComponent)source["PSEMI QFN-24 4x4"]!;
-target.Add(footprint);                                    // throws if the name is taken
-var modelIds = footprint.ComponentBodies.Cast<PcbComponentBody>().Select(b => b.ModelId).ToHashSet();
-target.Models.AddRange(source.Models.Where(m => modelIds.Contains(m.Id) && !target.Models.Any(t => t.Id == m.Id)));
+target.Add(footprint);                                    // brings its 3D models; throws if the name is taken
 await target.SaveAsync("Footprints.PcbLib");
 ```
 
@@ -200,35 +198,15 @@ await target.SaveAsync("Footprints.PcbLib");
 
 ## Copy a symbol to another library
 
-Text in a symbol names its font by an id into the library's font table. Add the source's fonts to
-the target and renumber, or text can end up in the wrong font.
+With both libraries open (`source` and `target`, from `OpenSchLibAsync`):
 
 ```csharp
-void CopySymbol(SchLibrary from, SchComponent symbol, SchLibrary to)
-{
-    // Font ids index the library's font table: give the target the source's fonts and renumber.
-    var fontMap = from.Fonts.ToDictionary(f => f.FontId, f => to.AddFont(f.Name, f.Size, f.Bold, f.Italic, f.Underline));
-    int Map(int id) => fontMap.GetValueOrDefault(id, id);
-    foreach (var parameter in symbol.Parameters.Cast<SchParameter>())
-        parameter.FontId = Map(parameter.FontId);
-    foreach (var label in symbol.Labels.Cast<SchLabel>())
-        label.FontId = Map(label.FontId);
-    foreach (var frame in symbol.TextFrames.Cast<SchTextFrame>())
-        frame.FontId = Map(frame.FontId);
-    foreach (var pin in symbol.Pins.Cast<SchPin>())
-    {
-        if (pin.NameCustomFontId > 0) pin.NameCustomFontId = Map(pin.NameCustomFontId);
-        if (pin.DesignatorCustomFontId > 0) pin.DesignatorCustomFontId = Map(pin.DesignatorCustomFontId);
-    }
-    symbol.Fonts = to.Fonts;
-    to.Add(symbol);                                       // throws if the name is taken
-}
+var symbol = (SchComponent)source["BOURNS PEC11R-4315F-S0012"]!;
+target.Add(symbol);                                       // gives its text the same fonts in the target; throws if the name is taken
 ```
 
-Call it as `CopySymbol(source, (SchComponent)source["LM358"]!, target);` and save the target.
-
-- `SchLibrary.Add` alone keeps the font ids as they were. That is only safe when both libraries
-  have the same font table.
+- `Add` adds the fonts the symbol uses to the target's font table when it lacks them, and
+  renumbers the symbol's text to match.
 - The symbol is changed in place; reopen the source if you need it as it was.
 
 ## Split a library into one file per component
@@ -274,9 +252,7 @@ foreach (var path in new[] { "Passives.PcbLib", "ICs.PcbLib", "Connectors.PcbLib
             skipped.Add($"{footprint.Name} from {path}: the name is taken");
             continue;
         }
-        merged.Add(footprint);
-        var modelIds = footprint.ComponentBodies.Cast<PcbComponentBody>().Select(b => b.ModelId).ToHashSet();
-        merged.Models.AddRange(source.Models.Where(m => modelIds.Contains(m.Id) && !merged.Models.Any(x => x.Id == m.Id)));
+        merged.Add(footprint);                            // with its 3D models
     }
 }
 await merged.SaveAsync("Merged.PcbLib");
@@ -285,7 +261,7 @@ skipped.ForEach(Console.WriteLine);
 
 - A new `PcbLibrary` has default mechanical layer names and no component layer pairs. To keep
   the first source's layer setup, open it and add the others to it instead of starting empty.
-- For symbols, merge into a `SchLibrary` with `CopySymbol` from the section above.
+- For symbols, merge into a `SchLibrary` the same way; `Add` brings each symbol's fonts.
 - Two components with one name may still differ; compare them (see above) before skipping.
 
 ## Stable files for version control
