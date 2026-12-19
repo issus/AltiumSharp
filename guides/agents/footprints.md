@@ -377,6 +377,5 @@ await new RasterRenderer().RenderAsync(check, "SOIC-8.png", new RenderOptions { 
 - No copy method for a footprint or a primitive. To reuse a footprint from another library, open
   that library and `Add` its footprint object to yours.
 - The library stores STEP models but does not make them; supply STEP text.
-- Extruded bodies are saved, but the glTF export draws only bodies with an embedded STEP model.
 
 Back to [the index](README.md).

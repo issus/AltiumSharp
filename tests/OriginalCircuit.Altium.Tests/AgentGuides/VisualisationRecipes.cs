@@ -230,9 +230,9 @@ public sealed class VisualisationRecipes : AgentGuideTest
         using var bareJson = GlbJson(bare);
         Assert.Contains("Substrate", NodeNames(fullJson));
         Assert.Contains("Components", NodeNames(fullJson));
-        Assert.Contains("Molex 2047110001", NodeNames(fullJson));        // J2, named by its footprint
+        Assert.Contains("J2", NodeNames(fullJson));                      // a part, named by its designator
         Assert.Contains("Copper.Top Layer", NodeNames(bareJson));
-        Assert.DoesNotContain("Molex 2047110001", NodeNames(bareJson));
+        Assert.DoesNotContain("J2", NodeNames(bareJson));
         Assert.True(bare.Length < full.Length);
     }
 

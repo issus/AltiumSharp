@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Json.Nodes;
 using OriginalCircuit.Altium.Models.Pcb;
+using OriginalCircuit.Altium.Rendering.Gltf.Geometry;
 using OriginalCircuit.Mech.GLTF;
 using OriginalCircuit.Mech.GLTF.Step;
 using OriginalCircuit.Mech.STEP.Geometry;
@@ -59,13 +60,19 @@ internal sealed class GltfComponentPlacer(
         var models = new Dictionary<string, PcbModel>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in doc.Models)
             if (!string.IsNullOrEmpty(m.Id)) models[m.Id] = m;
-        if (models.Count == 0) return result;
 
         double boardTopZ = stack.ForLayer(37)?.Z1Mm ?? stack.TotalThicknessMm;
         double boardBottomZ = stack.ForLayer(38)?.Z0Mm ?? 0;
 
         foreach (var body in doc.ComponentBodies.OfType<PcbComponentBody>())
         {
+            // An extruded body: MODELTYPE 0, or a body with no model at all (as built in code; it reads back as 0).
+            if (body.ModelType == ExtrudedModelType || string.IsNullOrEmpty(body.ModelId))
+            {
+                if (EmitExtrudedBody(body, boardTopZ, boardBottomZ) is { } extruded)
+                    result.Add(extruded);
+                continue;
+            }
             if (string.IsNullOrEmpty(body.ModelId) || !models.TryGetValue(body.ModelId, out var model)) continue;
             if (string.IsNullOrWhiteSpace(model.StepData)) continue;
 
@@ -129,6 +136,73 @@ internal sealed class GltfComponentPlacer(
 
         var extras = new JsonObject { ["role"] = "component", ["group"] = "Components", ["designator"] = name, ["side"] = bottom ? "bottom" : "top" };
         if (!string.IsNullOrEmpty(body.ModelName)) extras["model"] = body.ModelName;
+        return (mesh, name, extras);
+    }
+
+    // MODEL.MODELTYPE 0: a body drawn as its outline extruded between two heights, with no model file.
+    private const int ExtrudedModelType = 0;
+
+    /// <summary>
+    /// An extruded body: its outline as a prism from <see cref="PcbComponentBody.StandoffHeight"/> to
+    /// <see cref="PcbComponentBody.OverallHeight"/> off the board face (below the bottom face for a
+    /// bottom-side part), in the body's colour and opacity.
+    /// </summary>
+    private (int Mesh, string Name, JsonObject Extras)? EmitExtrudedBody(PcbComponentBody body, double boardTopZ, double boardBottomZ)
+    {
+        var ring = body.Outline.Select(p => new Vec2(p.X.ToMm() - centerXMm, p.Y.ToMm() - centerYMm)).ToList();
+        if (ring.Count >= 2 && ring[0] == ring[^1]) ring.RemoveAt(ring.Count - 1);
+        if (ring.Count < 3) return null;
+        double area = 0;
+        for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++) area += (ring[j].X - ring[i].X) * (ring[j].Y + ring[i].Y);
+        if (Math.Abs(area) < 1e-12) return null;
+        if (area > 0) ring.Reverse();                                   // counter-clockwise
+
+        double low = body.StandoffHeight.ToMm(), high = body.OverallHeight.ToMm();
+        if (high < low) (low, high) = (high, low);
+        if (high - low < 1e-6) return null;
+        bool bottom = IsBottomSide(body);
+        double z0 = bottom ? boardBottomZ - high : boardTopZ + low;
+        double z1 = bottom ? boardBottomZ - low : boardTopZ + high;
+
+        var positions = new List<Vector3>();
+        var normals = new List<Vector3>();
+        var indices = new List<int>();
+        var cap = Triangulator.Triangulate(ring);
+        void Cap(double z, bool up)
+        {
+            int start = positions.Count;
+            foreach (var p in ring) { positions.Add(new Vector3((float)p.X, (float)p.Y, (float)z)); normals.Add(new Vector3(0, 0, up ? 1 : -1)); }
+            for (int t = 0; t + 2 < cap.Count; t += 3)
+            {
+                indices.Add(start + cap[t]);
+                if (up) { indices.Add(start + cap[t + 1]); indices.Add(start + cap[t + 2]); }
+                else { indices.Add(start + cap[t + 2]); indices.Add(start + cap[t + 1]); }
+            }
+        }
+        Cap(z1, up: true);
+        Cap(z0, up: false);
+        for (int i = 0; i < ring.Count; i++)
+        {
+            var a = ring[i];
+            var b = ring[(i + 1) % ring.Count];
+            var outward = Vector3.Normalize(new Vector3((float)(b.Y - a.Y), (float)(a.X - b.X), 0));
+            if (float.IsNaN(outward.X)) continue;
+            int start = positions.Count;
+            positions.Add(new Vector3((float)a.X, (float)a.Y, (float)z0));
+            positions.Add(new Vector3((float)b.X, (float)b.Y, (float)z0));
+            positions.Add(new Vector3((float)b.X, (float)b.Y, (float)z1));
+            positions.Add(new Vector3((float)a.X, (float)a.Y, (float)z1));
+            for (int k = 0; k < 4; k++) normals.Add(outward);
+            indices.AddRange([start, start + 1, start + 2, start, start + 2, start + 3]);
+        }
+
+        // Altium colours are Delphi TColor values: 0x00BBGGRR.
+        int c = body.BodyColor3D;
+        var color = new Rgba((c & 0xFF) / 255.0, ((c >> 8) & 0xFF) / 255.0, ((c >> 16) & 0xFF) / 255.0,
+            Math.Clamp(body.BodyOpacity3D, 0, 1));
+        string name = ComponentName(body);
+        int mesh = builder.AddMesh(positions, normals, indices, [new MeshPartSpec(0, indices.Count, MaterialFor(color, null))], name);
+        var extras = new JsonObject { ["role"] = "component", ["group"] = "Components", ["designator"] = name, ["side"] = bottom ? "bottom" : "top", ["extruded"] = true };
         return (mesh, name, extras);
     }
 
@@ -242,7 +316,8 @@ internal sealed class GltfComponentPlacer(
     {
         if (body.ComponentIndex >= 0 && body.ComponentIndex < doc.Components.Count)
         {
-            string? designator = doc.Components[body.ComponentIndex].Name;
+            var component = doc.Components[body.ComponentIndex];
+            string? designator = (component as PcbComponent)?.Designator ?? component.Name;
             if (!string.IsNullOrEmpty(designator)) return designator;
         }
         if (!string.IsNullOrEmpty(body.Name)) return body.Name!;

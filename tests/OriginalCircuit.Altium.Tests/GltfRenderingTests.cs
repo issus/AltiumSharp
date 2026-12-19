@@ -116,6 +116,56 @@ public class GltfRenderingTests
         }
     }
 
+    [Fact]
+    public async Task RenderAsync_ExtrudedBody_IsAPrismBetweenItsHeights()
+    {
+        var doc = AltiumLibrary.CreateBlankPcbDoc();
+        doc.SetBoardOutline(new CoordRect(Coord.Zero, Coord.Zero, Coord.FromMm(20), Coord.FromMm(20)));
+        var part = new PcbComponent { Name = "BOX", X = Coord.FromMm(10), Y = Coord.FromMm(10) };
+        doc.AddComponent(part);
+        part.Designator = "J1";
+        var body = new PcbComponentBody
+        {
+            ComponentIndex = 0, Layer = 57,                       // no model: an extruded body
+            StandoffHeight = Coord.FromMm(0.5), OverallHeight = Coord.FromMm(3), BodyColor3D = 0x0000FF,   // red
+        };
+        foreach (var (x, y) in new[] { (8.0, 8.0), (12.0, 8.0), (12.0, 12.0), (8.0, 12.0) })
+            body.AddPoint(new CoordPoint(Coord.FromMm(x), Coord.FromMm(y)));
+        doc.AddComponentBody(body);
+
+        async Task<(double MinZ, double MaxZ, double Width, string Side, double BoardBottom, double BoardTop)> Render()
+        {
+            using var ms = new MemoryStream();
+            await new GltfRenderer().RenderAsync(doc, ms);
+            using var json = System.Text.Json.JsonDocument.Parse(ExtractGlbJson(ms.ToArray()));
+            var root = json.RootElement;
+            var accessors = root.GetProperty("accessors");
+            (double, double, double) Extent(System.Text.Json.JsonElement node)
+            {
+                var mesh = root.GetProperty("meshes")[node.GetProperty("mesh").GetInt32()];
+                var position = accessors[mesh.GetProperty("primitives")[0].GetProperty("attributes").GetProperty("POSITION").GetInt32()];
+                return (position.GetProperty("min")[2].GetDouble(), position.GetProperty("max")[2].GetDouble(),
+                    position.GetProperty("max")[0].GetDouble() - position.GetProperty("min")[0].GetDouble());
+            }
+            var nodes = root.GetProperty("nodes").EnumerateArray().ToList();
+            var box = nodes.Single(n => n.TryGetProperty("name", out var name) && name.GetString() == "J1");
+            Assert.True(box.GetProperty("extras").GetProperty("extruded").GetBoolean());
+            var substrate = nodes.First(n => n.TryGetProperty("name", out var name) && name.GetString() == "Substrate" && n.TryGetProperty("mesh", out _));
+            var (minZ, maxZ, width) = Extent(box);
+            var (bottom, top, _) = Extent(substrate);
+            return (minZ, maxZ, width, box.GetProperty("extras").GetProperty("side").GetString()!, bottom, top);
+        }
+
+        var onTop = await Render();
+        Assert.Equal(("top", 2.5, 4.0), (onTop.Side, Math.Round(onTop.MaxZ - onTop.MinZ, 3), Math.Round(onTop.Width, 3)));
+        Assert.True(onTop.MinZ > onTop.BoardTop);
+
+        doc.FlipComponent(part);
+        var underneath = await Render();
+        Assert.Equal(("bottom", 2.5), (underneath.Side, Math.Round(underneath.MaxZ - underneath.MinZ, 3)));
+        Assert.True(underneath.MaxZ < underneath.BoardBottom);
+    }
+
     [SkippableFact]
     public async Task RenderAsync_BareBoard_OmitsComponents()
     {

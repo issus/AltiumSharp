@@ -45,6 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- The glTF export left out extruded 3D bodies (an outline and two heights, with no STEP model). They are now drawn as prisms in the body's colour and opacity, on either side of the board. Component nodes are named by designator; they were named by footprint, so every part with the same footprint had the same name.
 - A new `PcbComponent` had `Layer` 0, which is neither side; it is now 1 (the top).
 - `PcbDocument.GetBoardOutline()` cached the first outline it read, so an outline changed afterwards was not seen until the file was reopened. It now reads the current outline on each call.
 - `PcbText.Bounds` was a guess of 0.6 × height a character that ignored the font, descenders, line breaks, inverted rectangles and the `IsMirrored` flag the renderers use. Stroke text now measures its glyphs' ink with the stroke font's own metrics plus half the stroke width; inverted text and barcodes cover their rectangle. TrueType text is still estimated.

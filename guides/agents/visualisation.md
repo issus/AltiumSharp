@@ -191,9 +191,10 @@ byte[] model = glb.ToArray();
 - Units are metres, Y up, as glTF expects. Open the file in any glTF viewer (Blender, three.js,
   online viewers).
 - Nodes are named: `Substrate`, `Copper.Top Layer`, `SolderMask.Top`, `Silkscreen.Top`, `Drills`,
-  and under `Components` one node per part, named by its footprint.
-- Component bodies come from the STEP models embedded in the board (`board.Models`). A part whose
-  3D body has no embedded model is left out.
+  and under `Components` one node per 3D body, named by its part's designator
+  (an extruded body is drawn as a prism).
+- Component bodies come from the STEP models embedded in the board (`board.Models`); a body that
+  names a model the board does not embed is left out.
 - Embedded STEP models are tessellated on each render: about 1.5 s for a 4-layer board with 30
   models, against 0.4 s with `IncludeComponents = false`.
 - Files are large: tens of MB for a small 4-layer board, mostly copper and silkscreen. Drop parts
