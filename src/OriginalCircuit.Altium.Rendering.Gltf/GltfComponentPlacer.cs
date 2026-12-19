@@ -14,7 +14,7 @@ namespace OriginalCircuit.Altium.Rendering.Gltf;
 /// Places each component's embedded 3D STEP body onto the board. The model is parsed and tessellated
 /// once per unique model id (cached, with its per-face STEP colours preserved), then each placement
 /// is transformed into board space — the model's canonical orientation (PcbModel rotation/Dz), the
-/// body's 3D rotation, the footprint 2D rotation, the board XY location and the standoff height — and
+/// body's 3D rotation, the footprint 2D rotation, the board XY location and the model's Dz — and
 /// emitted as its own toggleable node under a single "Components" node. Bottom-side bodies are
 /// mirrored under the board.
 /// </summary>
@@ -87,10 +87,10 @@ internal sealed class GltfComponentPlacer(
         double rx = body.Model3DRotX, ry = body.Model3DRotY, rz = body.Model3DRotZ + body.Model2DRotation;
         double tx = body.Model2DLocation.X.ToMm() - centerXMm;
         double ty = body.Model2DLocation.Y.ToMm() - centerYMm;
-        // STEP models are authored with z=0 at the board mounting plane (body above, leads below). A
-        // NEGATIVE standoff is the lead-protrusion depth, which the mesh already includes, so it must
-        // not be re-applied (that sinks the body); only a positive standoff is a genuine raised gap.
-        double standoff = Math.Max(0, body.StandoffHeight.ToMm()) + body.Model3DDz.ToMm();
+        // Altium seats an embedded model by its Dz and rotations alone, with z=0 at the board face. The
+        // body's StandoffHeight records the model's clearance off the board, taken from the model, and
+        // does not move it.
+        double standoff = body.Model3DDz.ToMm();
 
         var positions = new List<Vector3>(canonical.Positions.Count);
         var normals = new List<Vector3>(canonical.Normals.Count);

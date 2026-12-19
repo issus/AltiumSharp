@@ -2,6 +2,7 @@ using System.Text;
 using OriginalCircuit.Altium;
 using OriginalCircuit.Altium.Models.Pcb;
 using OriginalCircuit.Altium.Rendering.Gltf;
+using OriginalCircuit.Eda.Primitives;
 
 namespace OriginalCircuit.Altium.Tests;
 
@@ -69,6 +70,50 @@ public class GltfRenderingTests
         string json = ExtractGlbJson(ms.ToArray());
         Assert.Contains("EmbeddedBoard.SPI Isolator", json); // the tiled sub-board array node
         Assert.Contains("\"r2c2\"", json);                   // its 3×3 grid is instanced (last cell present)
+    }
+
+    // Altium seats an embedded STEP model by its MODEL.3D.DZ and rotations only: a body's STANDOFFHEIGHT records the
+    // model's clearance off the board and does not move it.
+    [SkippableFact]
+    public async Task RenderAsync_StandoffHeight_DoesNotLiftEmbeddedModels()
+    {
+        var path = Path.Combine(GetTestDataPath(), "SPI Isolator.PcbDoc");
+        Skip.IfNot(File.Exists(path), "Test data not available");
+
+        async Task<Dictionary<string, (double Min, double Max)>> ComponentHeights(Coord standoff)
+        {
+            var doc = (PcbDocument)await AltiumLibrary.OpenPcbDocAsync(path);
+            foreach (var body in doc.ComponentBodies.OfType<PcbComponentBody>())
+                body.StandoffHeight = standoff;
+            using var ms = new MemoryStream();
+            await new GltfRenderer().RenderAsync(doc, ms);
+            using var json = System.Text.Json.JsonDocument.Parse(ExtractGlbJson(ms.ToArray()));
+            var root = json.RootElement;
+            var accessors = root.GetProperty("accessors");
+            var heights = new Dictionary<string, (double, double)>();
+            foreach (var node in root.GetProperty("nodes").EnumerateArray())
+            {
+                if (!node.TryGetProperty("extras", out var extras) || !extras.TryGetProperty("role", out var role) ||
+                    role.GetString() != "component" || !node.TryGetProperty("mesh", out var meshIndex))
+                    continue;
+                var mesh = root.GetProperty("meshes")[meshIndex.GetInt32()];
+                var position = accessors[mesh.GetProperty("primitives")[0].GetProperty("attributes").GetProperty("POSITION").GetInt32()];
+                heights[node.GetProperty("name").GetString()!] =
+                    (position.GetProperty("min")[2].GetDouble(), position.GetProperty("max")[2].GetDouble());
+            }
+            return heights;
+        }
+
+        var seated = await ComponentHeights(Coord.Zero);
+        var raised = await ComponentHeights(Coord.FromMm(5));
+
+        Assert.NotEmpty(seated);
+        Assert.Equal(seated.Keys.Order(), raised.Keys.Order());
+        foreach (var (name, (min, max)) in seated)
+        {
+            Assert.Equal(min, raised[name].Min, 4);
+            Assert.Equal(max, raised[name].Max, 4);
+        }
     }
 
     [SkippableFact]
