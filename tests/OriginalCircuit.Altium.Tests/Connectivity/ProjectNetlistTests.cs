@@ -220,6 +220,81 @@ public class ProjectNetlistTests : IDisposable
         Assert.Equal(3, nets.Distinct().Count());
     }
 
+    /// <summary>
+    /// A sheet repeated three times, each channel with a GND power port and a hidden pin on VCC, under a
+    /// parent with its own GND and VCC.
+    /// </summary>
+    private async Task<AltiumProject> RepeatedPowerProject(string hierarchyMode)
+    {
+        await WriteDoc("pchild.SchDoc", doc =>
+        {
+            doc.AddPrimitive(Wire(0, 0, 100, 0));
+            doc.AddComponent(Comp("X1", "1", 0, 0));
+            doc.AddPrimitive(new SchPowerObject { Text = "GND", Location = new CoordPoint(Coord.FromMils(100), Coord.FromMils(0)) });
+            var v = Comp("X2", "1", 2000, 2000);
+            var hidden = v.Pins.OfType<SchPin>().Single();
+            hidden.IsHidden = true;
+            hidden.HiddenNetName = "VCC";
+            doc.AddComponent(v);
+        });
+        await WriteDoc("pparent.SchDoc", doc =>
+        {
+            doc.AddPrimitive(new SchSheetSymbol
+            {
+                Location = new CoordPoint(Coord.FromMils(1000), Coord.FromMils(2000)),
+                XSize = Coord.FromMils(500),
+                YSize = Coord.FromMils(400),
+                FileName = "pchild.SchDoc",
+                SheetName = "Repeat(CH,1,3)",
+                NameLabel = new SchLabel { Text = "Repeat(CH,1,3)" },
+            });
+            doc.AddPrimitive(Wire(3000, 3000, 3200, 3000));
+            doc.AddComponent(Comp("P1", "1", 3000, 3000));
+            doc.AddPrimitive(new SchPowerObject { Text = "GND", Location = new CoordPoint(Coord.FromMils(3200), Coord.FromMils(3000)) });
+            doc.AddPrimitive(Wire(4000, 3000, 4200, 3000));
+            doc.AddComponent(Comp("P2", "1", 4000, 3000));
+            doc.AddPrimitive(new SchPowerObject { Text = "VCC", Location = new CoordPoint(Coord.FromMils(4200), Coord.FromMils(3000)) });
+        });
+
+        var path = Path.Combine(_dir, "power.PrjPcb");
+        await File.WriteAllTextAsync(path,
+            "[Design]\r\nVersion=1.0\r\nHierarchyMode=" + hierarchyMode + "\r\n\r\n" +
+            "[Document1]\r\nDocumentPath=pparent.SchDoc\r\n\r\n[Document2]\r\nDocumentPath=pchild.SchDoc\r\n");
+        return await AltiumLibrary.OpenProjectAsync(path);
+    }
+
+    [Theory]
+    [InlineData("0", NetIdentifierScope.Hierarchical)]   // Automatic, with sheet symbols
+    [InlineData("2", NetIdentifierScope.Hierarchical)]
+    public async Task Power_Ports_In_Repeated_Channels_Are_Global_Under_Hierarchical(string mode, NetIdentifierScope expected)
+    {
+        var pnl = await ProjectNetlistBuilder.BuildAsync(await RepeatedPowerProject(mode));
+
+        Assert.Equal(expected, pnl.Scope);
+        var gnd = pnl.NetForPin("P1", "1");
+        Assert.Equal("GND", gnd!.Name);
+        foreach (var channel in pnl.Sheets.Where(s => s.FileName == "pchild.SchDoc"))
+            Assert.Equal(gnd, pnl.NetForPin(channel.Id, "X1", "1"));
+        Assert.Single(pnl.Nets, n => n.Name == "GND");
+    }
+
+    [Fact]
+    public async Task Power_Ports_In_Repeated_Channels_Are_Channel_Local_Under_Strict_Hierarchical()
+    {
+        var pnl = await ProjectNetlistBuilder.BuildAsync(await RepeatedPowerProject("4"));
+
+        Assert.Equal(NetIdentifierScope.StrictHierarchical, pnl.Scope);
+        var channels = pnl.Sheets.Where(s => s.FileName == "pchild.SchDoc").ToList();
+        var channelGnd = channels.Select(c => pnl.NetForPin(c.Id, "X1", "1")).ToList();
+        Assert.Equal(3, channelGnd.Distinct().Count());
+        Assert.DoesNotContain(pnl.NetForPin("P1", "1"), channelGnd);
+
+        // Hidden pins stay global, as in Altium: the channels' hidden VCC pins are one net.
+        var vcc = channels.Select(c => pnl.NetForPin(c.Id, "X2", "1")).ToList();
+        Assert.NotNull(vcc[0]);
+        Assert.Single(vcc.Distinct());
+    }
+
     [Fact]
     public async Task Repeat_Channel_UidPath_Matches_Altiums_Pcb_SourceUniqueId()
     {

@@ -4,9 +4,11 @@ using OriginalCircuit.Altium.Models.Project;
 namespace OriginalCircuit.Altium.Connectivity.Internal;
 
 /// <summary>
-/// Reads Altium's net-identifier-scope setting from a project's <c>[Design]</c> section. Modern projects
-/// encode it with the <c>NameNetsHierarchically</c> / <c>HierarchyMode</c> flags; some carry a single
-/// <c>NetIdentifierScope</c> integer. Defaults to <see cref="NetIdentifierScope.Automatic"/>.
+/// Reads Altium's net-identifier-scope setting from a project's <c>[Design]</c> section: the
+/// <c>HierarchyMode</c> key, Altium's <c>TFlattenMode</c> (0 Automatic, 1 Flat, 2 Hierarchical, 3 Global,
+/// 4 Strict Hierarchical), or a <c>NetIdentifierScope</c> key with the same values. Defaults to
+/// <see cref="NetIdentifierScope.Automatic"/>. (<c>NameNetsHierarchically</c> is how nets are named, not
+/// their scope.)
 /// </summary>
 internal static class NetIdentifierScopeReader
 {
@@ -16,28 +18,25 @@ internal static class NetIdentifierScopeReader
         if (design is null)
             return NetIdentifierScope.Automatic;
 
-        // Single explicit integer key, when present.
-        var raw = design.Get("NetIdentifierScope");
-        if (!string.IsNullOrEmpty(raw) && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
+        foreach (var key in new[] { "HierarchyMode", "NetIdentifierScope" })
         {
-            return n switch
-            {
-                1 => NetIdentifierScope.Flat,
-                2 or 3 => NetIdentifierScope.Hierarchical,
-                4 => NetIdentifierScope.Global,
-                _ => NetIdentifierScope.Automatic,
-            };
+            var raw = design.Get(key);
+            if (!string.IsNullOrEmpty(raw) && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
+                return FromFlattenMode(n);
         }
-
-        // Flag form: NameNetsHierarchically drives whether net labels are sheet-local.
-        var nameHier = design.Get("NameNetsHierarchically");
-        if (nameHier == "1")
-            return NetIdentifierScope.Hierarchical;
-        if (nameHier == "0")
-            return NetIdentifierScope.Flat;
 
         return NetIdentifierScope.Automatic;
     }
+
+    /// <summary>The scope for a <c>TFlattenMode</c> value; Automatic for one Altium does not define.</summary>
+    public static NetIdentifierScope FromFlattenMode(int value) => value switch
+    {
+        1 => NetIdentifierScope.Flat,
+        2 => NetIdentifierScope.Hierarchical,
+        3 => NetIdentifierScope.Global,
+        4 => NetIdentifierScope.StrictHierarchical,
+        _ => NetIdentifierScope.Automatic,
+    };
 
     /// <summary>
     /// Resolves <see cref="NetIdentifierScope.Automatic"/> to a concrete scope: hierarchical when the

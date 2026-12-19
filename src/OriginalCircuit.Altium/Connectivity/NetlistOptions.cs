@@ -7,9 +7,9 @@ namespace OriginalCircuit.Altium.Connectivity;
 /// or global and how ports / sheet entries propagate connectivity across the hierarchy.
 /// </summary>
 /// <remarks>
-/// The setting lives in the <c>[Design]</c> section of the <c>.PrjPcb</c> file. Modern projects
-/// encode it with the <c>HierarchyMode</c> / <c>NameNetsHierarchically</c> flags; older projects use a
-/// spread of boolean flags (<c>AllowPortNetNames</c>, <c>AllowSheetEntryNetNames</c>, …). See
+/// The setting is the <c>HierarchyMode</c> key in the <c>[Design]</c> section of the <c>.PrjPcb</c>
+/// file, Altium's <c>TFlattenMode</c>: 0 Automatic, 1 Flat, 2 Hierarchical, 3 Global, 4 Strict
+/// Hierarchical. The values of this enum are the same. See
 /// <see cref="OriginalCircuit.Altium.Connectivity.Internal.NetIdentifierScopeReader"/>.
 /// </remarks>
 public enum NetIdentifierScope
@@ -28,7 +28,8 @@ public enum NetIdentifierScope
 
     /// <summary>
     /// Hierarchical: net labels are local to their sheet; connectivity crosses sheet boundaries only
-    /// through matching ports ↔ sheet entries. Power nets remain global by name.
+    /// through matching ports ↔ sheet entries. Power ports are global by name, in every channel of a
+    /// multi-channel design too.
     /// </summary>
     Hierarchical = 2,
 
@@ -36,6 +37,13 @@ public enum NetIdentifierScope
     /// Global: net labels AND ports are global across the whole project, regardless of hierarchy.
     /// </summary>
     Global = 3,
+
+    /// <summary>
+    /// Strict Hierarchical: as <see cref="Hierarchical"/>, but power ports are local to their sheet (to
+    /// each channel of a repeated sheet) and leave it only through ports ↔ sheet entries. Hidden pins'
+    /// nets stay global, as in Altium.
+    /// </summary>
+    StrictHierarchical = 4,
 }
 
 /// <summary>

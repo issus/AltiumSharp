@@ -84,34 +84,33 @@ public static class SchematicNetlistBuilder
     }
 
     /// <summary>
-    /// Unifies power objects / hidden power pins that share a name. Power on a non-repeated sheet is
-    /// global by name. Power inside a repeated (multi-channel) instance is channel-private — keyed by
-    /// the instance — so a channel-local rail (e.g. a per-channel <c>5V</c>) does not merge with the same
-    /// name in another channel or at board level; it escapes only through the port↔sheet-entry boundary,
-    /// which carries a truly-global rail (e.g. <c>GND</c>) up to its global power object.
+    /// Unifies power objects and hidden power pins that share a name. Power is global by name, as in
+    /// Altium's Hierarchical scope. With <paramref name="powerIsLocal"/> (Strict Hierarchical), a power
+    /// port joins only the same name on its own sheet instance (power ports and hidden pins there), so a
+    /// channel's <c>5V</c> stays the channel's own unless a port carries it out; hidden pins stay
+    /// global, as Altium keeps them.
     /// </summary>
-    internal static void UnifyPower(IReadOnlyList<SheetGraph> sheets, UnionFind uf, IReadOnlySet<int>? repeatedInstanceIds = null)
+    internal static void UnifyPower(IReadOnlyList<SheetGraph> sheets, UnionFind uf, bool powerIsLocal = false)
     {
         var byGlobalName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var byChannelName = new Dictionary<(int Sheet, string Name), int>();
+        var bySheetName = new Dictionary<(int Sheet, string Name), int>();
         foreach (var sheet in sheets)
         {
-            var channelScoped = repeatedInstanceIds?.Contains(sheet.SheetId) == true;
             foreach (var e in sheet.Elements)
             {
                 if (e.IntrinsicScope != NetScope.Power || string.IsNullOrEmpty(e.IntrinsicName))
                     continue;
-                if (channelScoped)
+                if (powerIsLocal)
                 {
-                    if (byChannelName.TryGetValue((sheet.SheetId, e.IntrinsicName), out var first))
+                    var key = (sheet.SheetId, e.IntrinsicName.ToUpperInvariant());
+                    if (bySheetName.TryGetValue(key, out var first))
                         uf.Union(first, e.Id);
                     else
-                        byChannelName[(sheet.SheetId, e.IntrinsicName)] = e.Id;
+                        bySheetName[key] = e.Id;
+                    if (e.Kind == ElementKind.Power)
+                        continue;
                 }
-                else
-                {
-                    Link(byGlobalName, e.IntrinsicName, e.Id, uf);
-                }
+                Link(byGlobalName, e.IntrinsicName, e.Id, uf);
             }
         }
     }

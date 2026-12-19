@@ -89,10 +89,9 @@ public static class ProjectNetlistBuilder
         var graphs = instances.Select(i => i.Graph!).ToList();
 
         // --- Cross-sheet merging ---
-        // Power is global by name, except inside repeated (multi-channel) instances where it is
-        // channel-private and escapes only through the boundary.
-        var repeatedInstanceIds = instances.Where(i => i.IsRepeated).Select(i => i.Id).ToHashSet();
-        SchematicNetlistBuilder.UnifyPower(graphs, uf, repeatedInstanceIds);
+        // Power ports are global by name, except under Strict Hierarchical, where each is local to its
+        // sheet instance (each channel of a repeated sheet) and leaves it only through the boundary.
+        SchematicNetlistBuilder.UnifyPower(graphs, uf, powerIsLocal: scope == NetIdentifierScope.StrictHierarchical);
 
         var labelReps = new List<(SchNetLabel Label, int Rep, int SheetId)>();
         foreach (var g in graphs)

@@ -169,7 +169,10 @@ foreach (var net in netlist.Nets)
   (`NetIC1_2`); `IsNamedExplicitly` is false for it.
 - One sheet without a project: `SchematicNetlistBuilder.Build(sheet)` returns the same kind of
   nets (see [schematic review](schematic-review.md#check-power-ports-and-net-labels)).
-- `NetlistOptions` sets the scope (`Scope`, `ScopeIsExplicit`), bus expansion and harness resolution.
+- `netlist.Scope` is the project's Net Identifier Scope, read from `HierarchyMode` in the project
+  file: `Flat`, `Hierarchical` (also what `Automatic` becomes when there are sheet symbols),
+  `Global` or `StrictHierarchical`. `NetlistOptions` can override it (`Scope`, `ScopeIsExplicit`),
+  and sets bus expansion and harness resolution.
 
 ## Find the pins on a net, and the net of a pin
 
@@ -185,9 +188,10 @@ var dacOutput = netlist.NetForPin("IC1", "2");
 
 - `NetPin` has `ComponentDesignator`, `PinDesignator`, `PinName`, `ElectricalType`, `Location`,
   `Component` and `Pin` (the `SchComponent` and `SchPin`), and `SheetInstanceId`.
-- **Shared names.** The pins of a power port inside a repeated sheet form a separate net per
-  channel, named like the global one (`GND` three times in a design with two channels). Altium joins
-  them into one net; merge them by name as above when you compare with the board.
+- **Power ports** join by name across the whole design, channels of repeated sheets included, as
+  Altium does. Under `StrictHierarchical` a power port belongs to its own sheet instance (each
+  channel apart) and leaves it only through ports and sheet entries, so a name can then cover
+  several nets. Hidden pins' nets are global under every scope.
 - A net label in a repeated sheet also gives one net per channel, under the same name. Altium adds
   the room name to tell them apart (`MISO_3V3_SPI_SHIFT`); the library does not.
 
@@ -238,8 +242,7 @@ so an opened project can be edited and saved back.
   schematic-to-board comparison (ECO); compare `netlist` with the board's `Nets` and pad
   `NetIndex` yourself.
 - **Logical designators on pins.** `NetPin` has no physical designator; map it as above.
-- **Repeated sheets.** Power nets inside a repeated sheet are not joined to the global power net,
-  and channel nets keep the drawn name (see [the pins on a net](#find-the-pins-on-a-net-and-the-net-of-a-pin)).
+- **Repeated sheets.** Channel nets keep the drawn name (see [the pins on a net](#find-the-pins-on-a-net-and-the-net-of-a-pin)).
 - **Variants are not applied** to the hierarchy, the netlist or a BOM.
 - **Output jobs** (`OutputGroups`) are read, not run.
 - **Only the files given.** Sheets come from disk next to the project (or from your callback);

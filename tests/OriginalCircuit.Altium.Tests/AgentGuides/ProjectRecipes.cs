@@ -184,7 +184,7 @@ public sealed class ProjectRecipes : AgentGuideTest
         Assert.Contains(gndPins, p => p.Key == "C2.1");                              // DAC sheet, the same net as J1.2
         Assert.Same(netlist.NetForPin("J1", "2"), netlist.NetForPin("C2", "1"));
         Assert.Equal(2, gndPins.Count(p => p.Key == "IC5.7"));                       // both channels
-        Assert.Equal(3, netlist.Nets.Count(n => n.Name == "GND"));                  // the global GND and one per channel
+        Assert.Single(netlist.Nets, n => n.Name == "GND");                          // power ports are global under Hierarchical
         Assert.Equal("DAC_OUT", dacOutput!.Name);
         Assert.Contains(dacOutput.Pins, p => p.Key == "IC2.3");
 
