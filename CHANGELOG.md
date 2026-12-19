@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- SVG output began with a UTF-8 byte-order mark, which many XML and SVG tools reject before the `<?xml ...?>` declaration and which turned up as a stray character when the text was put in HTML or JSON. It is now written without one.
 - A board component's `Comment` and `Pattern` were empty on every board read: Altium keeps the comment in the component's comment text and the footprint name in `PATTERN`, which is read into `Name`, and `Pattern` was never read or written. `PcbComponent.Comment` is now the comment text when the component has one (setting it sets the text), and `Pattern` is `Name`. The GeneratePickAndPlace example's Comment column was empty because of it.
 - Adding a symbol from one `SchLibrary` to another kept its text's font ids, which named other fonts (or none) in the new library's font table. `SchLibrary.Add` now adds the fonts the symbol uses to the library's table when it lacks them and renumbers the symbol's labels, parameters, text frames, net labels, power objects and custom pin fonts to match. A symbol built in code with its own `Fonts` is adopted the same way.
 - Adding a footprint from one `PcbLibrary` to another left its embedded 3D models behind, so its bodies showed nothing once saved. `PcbLibrary.Add` now copies the models the footprint's bodies show that the library lacks; `PcbLibrary.AddModelsUsedBy(footprint, models)` does it for models from elsewhere.

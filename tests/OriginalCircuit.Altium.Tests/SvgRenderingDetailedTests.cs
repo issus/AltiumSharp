@@ -37,6 +37,19 @@ public sealed class SvgRenderingDetailedTests
         return XDocument.Load(ms);
     }
 
+    [Fact]
+    public async Task SvgOutput_HasNoByteOrderMark_AndParsesAsAString()
+    {
+        var component = new SchComponent { Name = "R" };
+        component.AddRectangle(new SchRectangle { Corner1 = CoordPoint.Zero, Corner2 = new CoordPoint(Coord.FromMils(100), Coord.FromMils(50)), OwnerPartId = 1 });
+        using var ms = new MemoryStream();
+        await new SvgRenderer().RenderAsync(component, ms, new RenderOptions { Width = 64, Height = 64 });
+
+        var bytes = ms.ToArray();
+        Assert.Equal((byte)'<', bytes[0]);
+        XDocument.Parse(System.Text.Encoding.UTF8.GetString(bytes));
+    }
+
     /// <summary>
     /// Count elements excluding the background rect (first child of root from Clear()).
     /// </summary>

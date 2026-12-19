@@ -111,7 +111,7 @@ public sealed class VisualisationRecipes : AgentGuideTest
 
         using var svg = new MemoryStream();
         await new SvgRenderer().RenderAsync(footprint, svg, new RenderOptions { Width = 512, Height = 512 });
-        string svgText = Encoding.UTF8.GetString(svg.ToArray()).TrimStart('\uFEFF');   // drop the byte-order mark
+        string svgText = Encoding.UTF8.GetString(svg.ToArray());   // UTF-8, starting with the <?xml ...?> declaration
 
         Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, pngBytes[..4]);
         Assert.Equal((512, 512), ImageSize(pngBytes));

@@ -63,11 +63,11 @@ await new RasterRenderer().RenderAsync(footprint, jpeg,
 
 using var svg = new MemoryStream();
 await new SvgRenderer().RenderAsync(footprint, svg, new RenderOptions { Width = 512, Height = 512 });
-string svgText = Encoding.UTF8.GetString(svg.ToArray()).TrimStart('\uFEFF');   // drop the byte-order mark
+string svgText = Encoding.UTF8.GetString(svg.ToArray());   // UTF-8, starting with the <?xml ...?> declaration
 ```
 
-- SVG output begins with a UTF-8 byte-order mark and an `<?xml ...?>` declaration. Strip the
-  mark before putting the text inside HTML or JSON.
+- SVG output is UTF-8 (no byte-order mark) and begins with an `<?xml ...?>` declaration; drop
+  the declaration before putting the text inside HTML.
 - The renderers write asynchronously, so an ASP.NET response body can be the stream.
 - JPEG has no transparency and blurs thin lines; prefer PNG or SVG for drawings.
 
