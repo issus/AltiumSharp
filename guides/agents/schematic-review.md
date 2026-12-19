@@ -147,15 +147,16 @@ using OriginalCircuit.Altium.Connectivity;
 var powerNets = sheet.PowerObjects.Select(p => p.Text).Distinct().Order().ToList();
 
 var netlist = SchematicNetlistBuilder.Build(sheet);
-var singlePinNets = netlist.Nets.Where(n => n.Pins.Count == 1).Select(n => $"{n.Name} ({n.Pins[0].Key})").ToList();
-var unconnectedPins = netlist.UnconnectedPins.Where(p => !sheet.NoErcs.Any(x => x.Location == p.Location)).Select(p => $"{p.Key} {p.PinName}").ToList();
+var singlePinNets = netlist.Nets.Where(n => n.Pins.Count == 1 && n.NoErcs.Count == 0).Select(n => $"{n.Name} ({n.Pins[0].Key})").ToList();
+var unconnectedPins = netlist.UnconnectedPins.Where(p => !p.HasNoErc).Select(p => $"{p.Key} {p.PinName}").ToList();
 var lookAlikes = netlist.Nets.Select(n => n.Name).Distinct()
     .GroupBy(name => new string(name.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant())
     .Where(g => g.Count() > 1).Select(g => string.Join(" / ", g)).ToList();
 ```
 
 - `NetPin.Key` is `designator.pin`, such as `IC1.7`.
-- The netlist does not look at No ERC markers; the filter above drops pins that carry one.
+- A No ERC marker says a pin or net is meant to be as drawn: `p.HasNoErc` (on the pin's tip) and
+  `n.NoErcs` (anywhere on the net) leave those out.
 - On one sheet, a net that leaves through a port has a single pin here. Build the project netlist
   (see [projects and netlists](projects-and-netlists.md)) to judge those.
 

@@ -65,7 +65,7 @@ foreach (var parameter in project.Parameters)
 - `variation.Kind` is `VariationKind.NotFitted` or `VariationKind.Alternate`. `UniqueId` is the
   component's instance path, which `hierarchy.FindComponentByUniqueIdPath` resolves, also in
   repeated sheets.
-- Variants are read, not applied: nothing in the library leaves out a not-fitted part for you (see
+- `hierarchy.ApplyVariant(variant)` applies one to the compiled design (see
   [Build a project BOM](#build-a-project-bom)).
 - `project.Configurations`, `project.OutputGroups` and `project.Design` (the `[Design]` settings)
   are read the same way.
@@ -117,20 +117,24 @@ The physical designator follows `hierarchy.DesignatorFormat`, Altium's default b
 
 ## Build a project BOM
 
-Group the physical components, leaving out those the chosen variant does not fit. Variations
-name their component by instance path.
+Apply a variant, then group the components it fits by their comment in that variant.
 
 ```csharp
-var notFitted = (project.Variants.FirstOrDefault()?.Variations ?? [])
-    .Where(v => v.Kind == VariationKind.NotFitted && v.UniqueId is not null)
-    .Select(v => hierarchy.FindComponentByUniqueIdPath(v.UniqueId!))
-    .ToHashSet();
+var variant = hierarchy.ApplyVariant("No coax");             // or ApplyVariant(project.Variants[0])
 
-var projectBom = hierarchy.Components.Where(c => c.IsInBom && !notFitted.Contains(c))
-    .GroupBy(c => c.Comment ?? "")
+var projectBom = variant.FittedComponents.Where(c => c.IsInBom)
+    .GroupBy(c => variant.GetComment(c) ?? "")
     .Select(g => (Comment: g.Key, Quantity: g.Count(), Designators: string.Join(", ", g.Select(c => c.Designator))))
     .ToList();
 ```
+
+- `variant.IsFitted(c)`, `variant.GetVariation(c)` (its `Kind` and `AlternatePart`, or `null`
+  when the part is as designed) and `variant.GetParameterValue(c, name)`, which gives the
+  variant's value for a changed parameter.
+- A variation finds its component by instance path, so each channel of a repeated sheet can be
+  varied apart, and by designator when the path matches nothing. A parameter change finds it by
+  physical designator. `UnmatchedVariations` and `UnmatchedParameterVariations` list the rest.
+- With no variant, use `hierarchy.Components` and `c.Comment`.
 
 Add the footprint to the key as in [schematic review](schematic-review.md#build-a-bom-grouped-by-comment-and-footprint),
 using `c.Component.Implementations`.
@@ -187,42 +191,53 @@ var dacOutput = netlist.NetForPin("IC1", "2");
 ```
 
 - `NetPin` has `ComponentDesignator`, `PinDesignator`, `PinName`, `ElectricalType`, `Location`,
-  `Component` and `Pin` (the `SchComponent` and `SchPin`), and `SheetInstanceId`.
+  `Component` and `Pin` (the `SchComponent` and `SchPin`), `SheetInstanceId`, and the board names
+  `PhysicalDesignator` and `PhysicalKey` (next section).
 - **Power ports** join by name across the whole design, channels of repeated sheets included, as
   Altium does. Under `StrictHierarchical` a power port belongs to its own sheet instance (each
   channel apart) and leaves it only through ports and sheet entries, so a name can then cover
   several nets. Hidden pins' nets are global under every scope.
-- A net label in a repeated sheet also gives one net per channel, under the same name. Altium adds
-  the room name to tell them apart (`MISO_3V3_SPI_SHIFT`); the library does not.
+- A net label in a repeated sheet also gives one net per channel, under the same name.
+  `net.PhysicalName` is the name on the board, with the room name added as Altium adds it
+  (`MISO_3V3_SPI_SHIFT`); see the next section.
 
 ## Use physical designators for pins in repeated sheets
 
-`NetPin.ComponentDesignator` is the designator **as drawn**, so `IC5.5` can be in either channel.
-`SheetInstanceId` is the index of the pin's sheet in `hierarchy.Sheets`, which leads to the
-physical designator. `NetForPin(sheetInstanceId, designator, pin)` looks up a pin in one channel.
+`NetPin.ComponentDesignator` and `Key` are **as drawn**, so `IC5.5` can be in either channel.
+`PhysicalDesignator` and `PhysicalKey` are the names on the board (`IC5_SPI_SHIFT.5`), and
+`net.PhysicalName` is the net's name on the board.
 
 ```csharp
-string PhysicalKey(NetPin pin) =>
-    (hierarchy.Sheets[pin.SheetInstanceId].Parts.FirstOrDefault(p => p.Component == pin.Component)?.PhysicalDesignator
-     ?? pin.ComponentDesignator) + "." + pin.PinDesignator;
-
 foreach (var pin in netlist.Nets.SelectMany(n => n.Pins).Where(p => hierarchy.Sheets[p.SheetInstanceId].IsMultiChannel))
-    Console.WriteLine(PhysicalKey(pin));
+    Console.WriteLine($"{pin.Key} is {pin.PhysicalKey}");
+foreach (var net in netlist.Nets.Where(n => n.PhysicalName != n.Name))
+    Console.WriteLine($"{net.Name} is {net.PhysicalName} on the board");
 ```
 
-This needs the netlist built from the same `hierarchy` (`ProjectNetlistBuilder.Build(hierarchy)`).
+- A net that stays inside one channel takes the room name (`MISO_3V3_SPI_SHIFT`); a net named by
+  a power port or a global label keeps its name; an `Auto` net is named after the physical
+  designator (`NetIC5_SPI_SHIFT_3`). On the MAX5719 breakout every `PhysicalName` matches a net on
+  the board.
+- `pin.UniqueIdPath` is the component's instance path, what a board component's `SourceUniqueId`
+  holds. Use it to find the pin's part on the board: a board that shows logical designators has
+  two `IC5`s.
+- `SheetInstanceId` is the index of the pin's sheet in `hierarchy.Sheets`.
+  `NetForPin(sheetInstanceId, designator, pin)` looks up a pin in one channel.
+- A single sheet's netlist (`SchematicNetlistBuilder`) has no channels: there `PhysicalName` is
+  `Name` and `PhysicalDesignator` is `ComponentDesignator`.
 
 ## Find unconnected pins and single-pin nets
 
 ```csharp
-var unconnected = netlist.UnconnectedPins.Select(p => $"{PhysicalKey(p)} {p.PinName}").ToList();
-var singlePinNets = netlist.Nets.Where(n => n.Pins.Count == 1).Select(n => $"{n.Name}: {PhysicalKey(n.Pins[0])}").ToList();
+var unconnected = netlist.UnconnectedPins.Where(p => !p.HasNoErc).Select(p => $"{p.PhysicalKey} {p.PinName}").ToList();
+var singlePinNets = netlist.Nets.Where(n => n.Pins.Count == 1 && n.NoErcs.Count == 0)
+    .Select(n => $"{n.PhysicalName}: {n.Pins[0].PhysicalKey}").ToList();
 ```
 
 - `UnconnectedPins` are pins touching nothing. A pin with only a net label or a wire stub is a
   single-pin net instead.
-- No ERC markers are not considered: filter them out by location
-  (see [schematic review](schematic-review.md#check-power-ports-and-net-labels)).
+- A No ERC marker says the pin or net is meant to be as drawn. `pin.NoErc` is the active marker on
+  the pin's tip; `net.NoErcs` are those on any of the net's pins, wires, ports or sheet entries.
 
 ## Create a project file
 
@@ -238,12 +253,12 @@ so an opened project can be edited and saved back.
 
 ## Limits
 
-- **No ERC and no board comparison.** The netlist is not checked against pin types, and there is no
-  schematic-to-board comparison (ECO); compare `netlist` with the board's `Nets` and pad
-  `NetIndex` yourself.
-- **Logical designators on pins.** `NetPin` has no physical designator; map it as above.
-- **Repeated sheets.** Channel nets keep the drawn name (see [the pins on a net](#find-the-pins-on-a-net-and-the-net-of-a-pin)).
-- **Variants are not applied** to the hierarchy, the netlist or a BOM.
+- **No ERC and no board comparison.** The netlist is not checked against pin types (No ERC
+  markers are reported, not acted on), and there is no schematic-to-board comparison (ECO);
+  compare `PhysicalName` and `PhysicalKey` with the board's `Nets` and pad `NetIndex` yourself.
+- **A variant changes the parts, not the connections.** A part it does not fit stays in the
+  netlist, as in Altium; leave it out with `variant.IsFitted`. An alternate part is reported
+  (`AlternatePart`), not loaded from its library.
 - **Output jobs** (`OutputGroups`) are read, not run.
 - **Only the files given.** Sheets come from disk next to the project (or from your callback);
   Altium's device sheets and vault documents are not fetched (they appear in `MissingDocuments`).

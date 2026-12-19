@@ -125,6 +125,7 @@ public static class ProjectNetlistBuilder
         };
         var assembler = new NetlistAssembler(elements, uf, graphs, labelsByRoot, assembleOptions, diagnostics);
         var result = assembler.Assemble();
+        ApplyPhysicalNames(hierarchy, result.Nets, result.Unconnected);
 
         if (options.ExtractIntents)
             NetIntentExtractor.Extract(graphs, uf, result.RootToNet, assembleOptions);
@@ -208,4 +209,41 @@ public static class ProjectNetlistBuilder
 
     private static bool NameEq(string? a, string? b) =>
         string.Equals((a ?? string.Empty).Trim(), (b ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Gives each pin its physical designator and each net the name Altium gives it on the board: a net
+    /// that stays inside one channel of a multi-channel sheet takes the channel's room name after its own,
+    /// and an automatically named net is named after the physical designator of its lowest pin.
+    /// </summary>
+    private static void ApplyPhysicalNames(ProjectHierarchy hierarchy, IReadOnlyList<SchematicNet> nets, IReadOnlyList<NetPin> unconnected)
+    {
+        var sheets = hierarchy.Sheets;
+        foreach (var pin in nets.SelectMany(n => n.Pins).Concat(unconnected))
+        {
+            if (pin.SheetInstanceId >= 0 && pin.SheetInstanceId < sheets.Count
+                && sheets[pin.SheetInstanceId].Parts.FirstOrDefault(p => ReferenceEquals(p.Component, pin.Component)) is { } part)
+            {
+                pin.PhysicalDesignator = part.PhysicalDesignator;
+                pin.UniqueIdPath = part.UniqueIdPath;
+            }
+        }
+
+        foreach (var net in nets)
+        {
+            if (net.Scope == NetScope.Auto)
+            {
+                if (net.Pins.Count > 0)
+                {
+                    var lowest = net.Pins.OrderBy(p => p.PhysicalKey, NaturalComparer.Instance).First();
+                    net.PhysicalName = $"Net{lowest.PhysicalDesignator}_{lowest.PinDesignator}";
+                }
+                continue;
+            }
+            if (net.Scope is NetScope.Power or NetScope.GlobalLabel)
+                continue;
+            if (net.SheetInstanceIds.Count == 1 && net.SheetInstanceIds[0] < sheets.Count
+                && sheets[net.SheetInstanceIds[0]] is { IsMultiChannel: true, RoomName: { Length: > 0 } room })
+                net.PhysicalName = $"{net.Name}_{room}";
+        }
+    }
 }

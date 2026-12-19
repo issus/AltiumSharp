@@ -1036,11 +1036,12 @@ foreach (var group in hierarchy.Diagnostics.Where(d => d.DocumentKey is not null
 
 | Type | Key members |
 |------|-------------|
-| `ProjectHierarchy` | `Roots`, `Sheets`, `Parts`, `Components`, `Documents` (by file name), `DocumentsByKey`, `DesignatorFormat`, `Diagnostics`, `IsTruncated`, `MissingDocuments`, `DuplicateDesignators`, `FindComponent`, `FindComponents`, `FindComponentByUniqueIdPath`, `FindSheetByUniqueIdPath`, `ParameterScopeFor`, `FormatDesignator`, `NormalizeFileName`, `NormalizePath`, `OrderSiblings` |
+| `ProjectHierarchy` | `Roots`, `Sheets`, `Parts`, `Components`, `Documents` (by file name), `DocumentsByKey`, `DesignatorFormat`, `Diagnostics`, `IsTruncated`, `MissingDocuments`, `DuplicateDesignators`, `FindComponent`, `FindComponents`, `FindComponentByUniqueIdPath`, `FindSheetByUniqueIdPath`, `ApplyVariant`, `ParameterScopeFor`, `FormatDesignator`, `NormalizeFileName`, `NormalizePath`, `OrderSiblings` |
 | `ProjectHierarchyOptions` | `MaxDepth`, `MaxSheetInstances`, `MaxComponentParts`, `MaxUniqueIdLength`, `MaxDesignatorLength`, `MaxRoomNameLength`, `FollowSheetSymbol`, `ReaderOptions`, `Default` |
 | `HierarchySheetInstance` | `Document`, `FileName`, `DocumentKey`, `Parent`, `Children`, `SheetSymbol`, `RepeatIndex`, `ChannelName`, `RoomName`, `ChannelIndex`, `IsMultiChannel`, `UniqueIdPath`, `HierarchicalPath`, `Parts` |
 | `PhysicalComponent` | `Designator`, `LogicalDesignator`, `Parts`, `Component`, `Sheet`, `ComponentType`, `IsInBom`, `Comment`, `UniqueIdPaths`, `GetParameterValue` |
 | `PhysicalComponentPart` | `Component`, `Sheet`, `LogicalDesignator`, `PhysicalDesignator`, `PartId`, `UniqueIdPath`, `Owner` |
+| `VariantView` (`hierarchy.ApplyVariant(variant or name)`) | `Variant`, `FittedComponents`, `IsFitted`, `GetVariation`, `GetParameterValue`, `GetComment`, `UnmatchedVariations`, `UnmatchedParameterVariations` |
 | `AltiumDiagnostic` | `Severity`, `Message`, `Code` (`AltiumDiagnosticCode`), `DocumentName`, `DocumentKey`, `DocumentPath`, `SheetInstance`, `SheetInstances`, `SheetSymbol`, `Designator`, `DesignatorTokens` |
 | `AltiumReaderOptions` | `ReadEmbeddedPayloads`, `MaxInflatedPayloadBytes`, `MaxInflatedTotalBytes`, `Default` |
 | `ParameterScope` | `Find`, `WithSheet`, `Empty`; used by `SchComponent.GetResolvedComment(scope)` and friends |
@@ -1056,6 +1057,19 @@ more than once they get the project's designator format, with Altium's keywords 
 Records with one designator merge into one component only as its parts (U1A, U1B): different
 part numbers from the same library symbol.
 `ProjectNetlistBuilder.Build(hierarchy)` builds a netlist from the same in-memory hierarchy.
+Its nets carry the names Altium gives them on the board (`SchematicNet.PhysicalName`: a net
+inside one channel of a repeated sheet takes the room name, as in `MISO_3V3_SPI_SHIFT`), and its
+pins the physical designator and instance path (`NetPin.PhysicalDesignator`, `PhysicalKey`,
+`UniqueIdPath`). No ERC markers are reported on pins (`NetPin.NoErc`, `HasNoErc`) and nets
+(`SchematicNet.NoErcs`).
+
+A variant applied to the hierarchy gives the parts it fits and the values it changes:
+
+```csharp
+var variant = hierarchy.ApplyVariant("No coax");
+var bom = variant.FittedComponents.Where(c => c.IsInBom).GroupBy(c => variant.GetComment(c));
+string? value = variant.GetParameterValue(hierarchy.FindComponent("R1")!, "Value");
+```
 
 ### Component Data on a Single Sheet
 

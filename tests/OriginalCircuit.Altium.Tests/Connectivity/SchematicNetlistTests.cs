@@ -58,6 +58,34 @@ public class SchematicNetlistTests
         return SchematicNetlistBuilder.Build(doc);
     }
 
+    // ---- No ERC markers -------------------------------------------------------------------------
+
+    private static SchNoErc NoErc(int x, int y, bool active = true) =>
+        new() { Location = new CoordPoint(Coord.FromMils(x), Coord.FromMils(y)), IsActive = active };
+
+    [Fact]
+    public void NoErc_On_A_Pin_Tip_Marks_The_Pin()
+    {
+        var marker = NoErc(0, 0);
+        var nl = Solve(Comp("U1", ("1", 0, 0), ("2", 0, 100), ("3", 0, 200)), marker, NoErc(0, 100, active: false));
+
+        Assert.Equal(3, nl.UnconnectedPins.Count);
+        Assert.Same(marker, nl.UnconnectedPins.Single(p => p.PinDesignator == "1").NoErc);
+        Assert.All(nl.UnconnectedPins.Where(p => p.PinDesignator != "1"), p => Assert.False(p.HasNoErc));   // an inactive marker counts for nothing
+    }
+
+    [Fact]
+    public void NoErc_On_A_Wire_Marks_The_Net()
+    {
+        var marker = NoErc(200, 0);
+        var nl = Solve(Comp("U1", ("1", 0, 0)), Wire((0, 0), (500, 0)), Label("FLOAT", 300, 0), marker);
+
+        var net = Assert.Single(nl.Nets);
+        Assert.Equal("FLOAT", net.Name);
+        Assert.Same(marker, Assert.Single(net.NoErcs));
+        Assert.False(net.Pins[0].HasNoErc);   // the marker is on the wire, not the pin
+    }
+
     // ---- pin tip geometry -----------------------------------------------------------------------
 
     [Theory]

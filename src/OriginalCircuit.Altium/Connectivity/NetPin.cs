@@ -22,6 +22,7 @@ public sealed class NetPin : IEquatable<NetPin>
         int sheetInstanceId = 0)
     {
         ComponentDesignator = componentDesignator;
+        PhysicalDesignator = componentDesignator;
         PinDesignator = pinDesignator;
         PinName = pinName;
         ElectricalType = electricalType;
@@ -35,6 +36,23 @@ public sealed class NetPin : IEquatable<NetPin>
 
     /// <summary>The owning component's reference designator (e.g. <c>"U1"</c>).</summary>
     public string ComponentDesignator { get; }
+
+    /// <summary>
+    /// The component's designator on the board: in a sheet used more than once (a multi-channel design)
+    /// its physical designator, such as <c>IC5_SPI_SHIFT</c> (see <c>ProjectHierarchy.DesignatorFormat</c>);
+    /// otherwise <see cref="ComponentDesignator"/>. Filled by <see cref="ProjectNetlistBuilder"/>.
+    /// </summary>
+    public string PhysicalDesignator { get; internal set; }
+
+    /// <summary>
+    /// The instance path of the pin's component, such as <c>\TUJYNILL\UJNMFYQH</c>: what a board
+    /// component's <c>SourceUniqueId</c> holds, so it finds the part on the board even when the board shows
+    /// logical designators. Filled by <see cref="ProjectNetlistBuilder"/>; <c>null</c> in a single-sheet netlist.
+    /// </summary>
+    public string? UniqueIdPath { get; internal set; }
+
+    /// <summary><see cref="PhysicalDesignator"/>.<see cref="PinDesignator"/>, e.g. <c>"IC5_SPI_SHIFT.3"</c>: the pad on the board.</summary>
+    public string PhysicalKey => $"{PhysicalDesignator}.{PinDesignator}";
 
     /// <summary>The pin designator / number within the component (e.g. <c>"3"</c>, <c>"A7"</c>).</summary>
     public string PinDesignator { get; }
@@ -56,6 +74,15 @@ public sealed class NetPin : IEquatable<NetPin>
     /// designator appears on several channel instances; this distinguishes them. 0 for a single sheet.
     /// </summary>
     public int SheetInstanceId { get; }
+
+    /// <summary>
+    /// The active No ERC marker placed on the pin's tip, or <c>null</c>. A marked pin is meant to be left
+    /// as it is: leave it out of unconnected-pin and single-pin-net findings.
+    /// </summary>
+    public SchNoErc? NoErc { get; internal init; }
+
+    /// <summary>Whether an active No ERC marker sits on the pin's tip (<see cref="NoErc"/>).</summary>
+    public bool HasNoErc => NoErc is not null;
 
     /// <summary>Whether the pin is hidden (e.g. an implicit power pin).</summary>
     public bool IsHidden { get; }

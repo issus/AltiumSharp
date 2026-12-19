@@ -113,7 +113,10 @@ internal sealed class SheetGraph
                     pin.IsHidden,
                     pin,
                     sc,
-                    SheetId);
+                    SheetId)
+                {
+                    NoErc = NoErcAt(tip),
+                };
 
                 // Hidden pins with an explicit net name join that named net globally (implicit power pins).
                 if (pin.IsHidden && !string.IsNullOrEmpty(pin.HiddenNetName))
@@ -325,5 +328,14 @@ internal sealed class SheetGraph
                 if (ConnectivityGeometry.SegmentsCollinearOverlap(a1, a2, b1, b2, _tolRaw))
                     return true;
         return false;
+    }
+
+    // The active No ERC marker on a point, if any.
+    private SchNoErc? NoErcAt(CoordPoint point)
+    {
+        foreach (var marker in Doc.NoErcs)
+            if (marker.IsActive && marker.Location == point)
+                return marker;
+        return null;
     }
 }

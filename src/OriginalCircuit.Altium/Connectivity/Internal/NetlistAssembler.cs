@@ -1,4 +1,5 @@
 using OriginalCircuit.Altium.Diagnostics;
+using OriginalCircuit.Altium.Models.Sch;
 using OriginalCircuit.Eda.Primitives;
 
 namespace OriginalCircuit.Altium.Connectivity.Internal;
@@ -84,7 +85,13 @@ internal sealed class NetlistAssembler
                 foreach (var b in labels)
                     sources.Add(b.Label);
 
-            var net = new SchematicNet(name, scope, explicitName, pins, sources, new List<NetIntent>());
+            // The sheets the net reaches: a sheet entry alone (unwired on the parent) does not take it there.
+            var sheetIds = group.Where(e => e.Kind != ElementKind.SheetEntry).Select(e => e.SheetId).Distinct().Order().ToList();
+            if (sheetIds.Count == 0) sheetIds = group.Select(e => e.SheetId).Distinct().Order().ToList();
+            var net = new SchematicNet(name, scope, explicitName, pins, sources, new List<NetIntent>(), sheetIds)
+            {
+                NoErcs = NoErcsOn(group),
+            };
             nets.Add(net);
             rootToNet[root] = net;
         }
@@ -166,4 +173,27 @@ internal sealed class NetlistAssembler
 
     private static bool Less(CoordPoint a, CoordPoint b) =>
         a.X.ToRaw() != b.X.ToRaw() ? a.X.ToRaw() < b.X.ToRaw() : a.Y.ToRaw() < b.Y.ToRaw();
+
+    // The active No ERC markers on the net: on a pin tip, a port or sheet entry, or a wire.
+    private IReadOnlyList<SchNoErc> NoErcsOn(List<Element> group)
+    {
+        List<SchNoErc>? found = null;
+        foreach (var sheet in group.Select(e => e.SheetId).Distinct())
+        {
+            var graph = _sheets.FirstOrDefault(g => g.SheetId == sheet);
+            if (graph is null || graph.Doc.NoErcs.Count == 0)
+                continue;
+            foreach (var marker in graph.Doc.NoErcs)
+            {
+                if (!marker.IsActive)
+                    continue;
+                var on = group.Any(e => e.SheetId == sheet
+                    && (e.Points.Contains(marker.Location)
+                        || e.Segments.Any(s => ConnectivityGeometry.PointOnSegment(marker.Location, s.A, s.B, 0))));
+                if (on)
+                    (found ??= new List<SchNoErc>()).Add(marker);
+            }
+        }
+        return found ?? (IReadOnlyList<SchNoErc>)Array.Empty<SchNoErc>();
+    }
 }

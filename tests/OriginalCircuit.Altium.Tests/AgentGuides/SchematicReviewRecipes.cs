@@ -147,8 +147,8 @@ public sealed class SchematicReviewRecipes : AgentGuideTest
         var powerNets = sheet.PowerObjects.Select(p => p.Text).Distinct().Order().ToList();
 
         var netlist = SchematicNetlistBuilder.Build(sheet);
-        var singlePinNets = netlist.Nets.Where(n => n.Pins.Count == 1).Select(n => $"{n.Name} ({n.Pins[0].Key})").ToList();
-        var unconnectedPins = netlist.UnconnectedPins.Where(p => !sheet.NoErcs.Any(x => x.Location == p.Location)).Select(p => $"{p.Key} {p.PinName}").ToList();
+        var singlePinNets = netlist.Nets.Where(n => n.Pins.Count == 1 && n.NoErcs.Count == 0).Select(n => $"{n.Name} ({n.Pins[0].Key})").ToList();
+        var unconnectedPins = netlist.UnconnectedPins.Where(p => !p.HasNoErc).Select(p => $"{p.Key} {p.PinName}").ToList();
         var lookAlikes = netlist.Nets.Select(n => n.Name).Distinct()
             .GroupBy(name => new string(name.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant())
             .Where(g => g.Count() > 1).Select(g => string.Join(" / ", g)).ToList();

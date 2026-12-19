@@ -169,6 +169,30 @@ public sealed class ProjectHierarchy
     public IReadOnlyList<string> MissingDocuments => _missing;
 
     /// <summary>
+    /// Applies a variant to the hierarchy: which components it fits, which it replaces, and the
+    /// parameter values it changes (see <see cref="VariantView"/>).
+    /// </summary>
+    public VariantView ApplyVariant(ProjectVariant variant)
+    {
+        ArgumentNullException.ThrowIfNull(variant);
+        return new VariantView(this, variant);
+    }
+
+    /// <summary>
+    /// Applies the project's variant with the given name (its <see cref="ProjectVariant.Description"/>,
+    /// case-insensitive). Throws <see cref="KeyNotFoundException"/> when the project has no such variant,
+    /// and <see cref="InvalidOperationException"/> when the hierarchy was not loaded from a project.
+    /// </summary>
+    public VariantView ApplyVariant(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var project = Project ?? throw new InvalidOperationException("The hierarchy was not loaded from a project, so it has no variants.");
+        var variant = project.Variants.FirstOrDefault(v => string.Equals(v.Description, name, StringComparison.OrdinalIgnoreCase))
+            ?? throw new KeyNotFoundException($"The project has no variant named '{name}'.");
+        return ApplyVariant(variant);
+    }
+
+    /// <summary>
     /// Returns the physical component with the given physical designator (case-insensitive), or
     /// <c>null</c>. For a designator in <see cref="DuplicateDesignators"/> it is the first of them;
     /// <see cref="FindComponents"/> returns them all.

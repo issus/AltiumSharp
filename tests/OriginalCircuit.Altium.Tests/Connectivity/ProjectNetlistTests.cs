@@ -362,4 +362,67 @@ public class ProjectNetlistTests : IDisposable
         Assert.Equal(pnl.NetForPin("P1", "1"), pnl.NetForPin("C1", "1"));
         Assert.Equal(2, pnl.Sheets.Count);
     }
+
+    // ---- the MAX5719 breakout: physical names and variants ----
+
+    private async Task<string?> BreakoutProject()
+    {
+        if (!File.Exists(Path.Combine(AgentGuides.AgentGuideTest.RepoRoot, "TestData", "MAX5719 Breakout.PcbDoc")))
+            return null;
+        return await AgentGuides.ProjectRecipes.CreateBreakoutProject(name => Path.Combine(_dir, name));
+    }
+
+    [SkippableFact]
+    public async Task Physical_Net_Names_And_Designators_Match_The_Board()
+    {
+        var path = await BreakoutProject();
+        Skip.If(path is null, "Test data not available");
+        var project = await AltiumLibrary.OpenProjectAsync(path!);
+        var netlist = await ProjectNetlistBuilder.BuildAsync(project);
+        var board = (Models.Pcb.PcbDocument)await AltiumLibrary.OpenPcbDocAsync(Path.Combine(_dir, "MAX5719 Breakout.PcbDoc"));
+
+        // Every net, named as the board names it: the Level Shifter's channel nets carry the room name.
+        Assert.Equal(board.Nets.Select(n => n.Name).Order(), netlist.Nets.Select(n => n.PhysicalName).Order());
+        var miso = netlist.Nets.Single(n => n.PhysicalName == "MISO_3V3_SPI_SHIFT");
+        Assert.Equal("MISO_3V3", miso.Name);
+        Assert.Equal("IC5_SPI_SHIFT.5", Assert.Single(miso.Pins).PhysicalKey);
+        Assert.Equal("IC5", miso.Pins[0].ComponentDesignator);
+
+        // And every pin's pad is on that net. The board shows logical designators (it has two IC5s), so a
+        // pin finds its board part by instance path.
+        var components = board.Components.Cast<Models.Pcb.PcbComponent>().ToList();
+        var padNets = board.Pads.Cast<Models.Pcb.PcbPad>().Where(p => p.ComponentIndex >= 0 && board.GetNetName(p.NetIndex) is not null)
+            .GroupBy(p => $"{components[p.ComponentIndex].SourceUniqueId}.{p.Designator}")       // a part can have several pads of one name
+            .ToDictionary(g => g.Key, g => Assert.Single(g.Select(p => board.GetNetName(p.NetIndex)).Distinct()));
+        var pins = netlist.Nets.SelectMany(n => n.Pins.Select(p => (Net: n, Pin: p))).ToList();
+        Assert.All(pins, x => Assert.NotNull(x.Pin.UniqueIdPath));
+        var onPads = pins.Where(x => padNets.ContainsKey($"{x.Pin.UniqueIdPath}.{x.Pin.PinDesignator}")).ToList();
+        Assert.True(onPads.Count > 100);
+        Assert.All(onPads, x => Assert.Equal(x.Net.PhysicalName, padNets[$"{x.Pin.UniqueIdPath}.{x.Pin.PinDesignator}"]));
+    }
+
+    [SkippableFact]
+    public async Task A_Variant_Applied_To_The_Hierarchy_Leaves_Out_And_Changes_Parts()
+    {
+        var path = await BreakoutProject();
+        Skip.If(path is null, "Test data not available");
+        var project = await AltiumLibrary.OpenProjectAsync(path!);
+        var hierarchy = await ProjectHierarchy.LoadAsync(project);
+
+        var variant = hierarchy.ApplyVariant("no COAX");                 // by name, case ignored
+        var j3 = hierarchy.FindComponent("J3")!;
+        var r1 = hierarchy.FindComponent("R1")!;
+
+        Assert.False(variant.IsFitted(j3));                               // matched by instance path
+        Assert.DoesNotContain(j3, variant.FittedComponents);
+        Assert.Equal(hierarchy.Components.Count - 1, variant.FittedComponents.Count);
+        Assert.Equal(VariationKind.Alternate, variant.GetVariation(r1)!.Kind);   // its path matches nothing: by designator
+        Assert.True(variant.IsFitted(r1));
+        Assert.Equal("4.7 kOhms", variant.GetParameterValue(r1, "value"));
+        Assert.NotEqual("4.7 kOhms", r1.GetParameterValue("Value"));
+        Assert.Equal(r1.Comment, variant.GetComment(r1));
+        Assert.Null(variant.GetVariation(hierarchy.FindComponent("IC1")!));
+        Assert.Empty(variant.UnmatchedVariations);
+        Assert.Throws<KeyNotFoundException>(() => hierarchy.ApplyVariant("Missing"));
+    }
 }

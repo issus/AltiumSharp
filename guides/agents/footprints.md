@@ -374,8 +374,8 @@ await new RasterRenderer().RenderAsync(check, "SOIC-8.png", new RenderOptions { 
 - No land-pattern calculator: pad sizes, courtyard excess and names (IPC-7351 or not) are yours.
 - No checks: nothing finds overlapping pads, silkscreen on copper, duplicate designators or a
   missing pin 1. Read back and render to check.
-- No copy method for a footprint or a primitive. To reuse a footprint from another library, open
-  that library and `Add` its footprint object to yours.
+- `footprint.Copy()` copies a footprint with everything it holds; there is no copy of a single
+  primitive. `Add` a footprint (or a copy) from another library to yours; its 3D models come along.
 - The library stores STEP models but does not make them; supply STEP text.
 
 Back to [the index](README.md).

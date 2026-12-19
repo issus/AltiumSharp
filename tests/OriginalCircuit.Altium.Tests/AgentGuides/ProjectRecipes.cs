@@ -128,17 +128,16 @@ public sealed class ProjectRecipes : AgentGuideTest
         Assert.Null(hierarchy.FindComponent("IC5"));
         Assert.Equal("$Component_$RoomName", hierarchy.DesignatorFormat);
 
-        var notFitted = (project.Variants.FirstOrDefault()?.Variations ?? [])
-            .Where(v => v.Kind == VariationKind.NotFitted && v.UniqueId is not null)
-            .Select(v => hierarchy.FindComponentByUniqueIdPath(v.UniqueId!))
-            .ToHashSet();
+        var variant = hierarchy.ApplyVariant("No coax");             // or ApplyVariant(project.Variants[0])
 
-        var projectBom = hierarchy.Components.Where(c => c.IsInBom && !notFitted.Contains(c))
-            .GroupBy(c => c.Comment ?? "")
+        var projectBom = variant.FittedComponents.Where(c => c.IsInBom)
+            .GroupBy(c => variant.GetComment(c) ?? "")
             .Select(g => (Comment: g.Key, Quantity: g.Count(), Designators: string.Join(", ", g.Select(c => c.Designator))))
             .ToList();
 
-        Assert.Equal("J3", Assert.Single(notFitted)!.Designator);
+        Assert.Equal("J3", Assert.Single(hierarchy.Components, c => !variant.IsFitted(c)).Designator);
+        Assert.Equal(VariationKind.Alternate, variant.GetVariation(hierarchy.FindComponent("R1")!)!.Kind);
+        Assert.Equal("4.7 kOhms", variant.GetParameterValue(hierarchy.FindComponent("R1")!, "Value"));
         Assert.DoesNotContain(projectBom, l => l.Comment == "901-10510-2");          // J3, not fitted
         var shifters = Assert.Single(projectBom, l => l.Comment == "TXU0304PWR");
         Assert.Equal(2, shifters.Quantity);
@@ -188,25 +187,26 @@ public sealed class ProjectRecipes : AgentGuideTest
         Assert.Equal("DAC_OUT", dacOutput!.Name);
         Assert.Contains(dacOutput.Pins, p => p.Key == "IC2.3");
 
-        string PhysicalKey(NetPin pin) =>
-            (hierarchy.Sheets[pin.SheetInstanceId].Parts.FirstOrDefault(p => p.Component == pin.Component)?.PhysicalDesignator
-             ?? pin.ComponentDesignator) + "." + pin.PinDesignator;
-
         foreach (var pin in netlist.Nets.SelectMany(n => n.Pins).Where(p => hierarchy.Sheets[p.SheetInstanceId].IsMultiChannel))
-            Console.WriteLine(PhysicalKey(pin));
+            Console.WriteLine($"{pin.Key} is {pin.PhysicalKey}");
+        foreach (var net in netlist.Nets.Where(n => n.PhysicalName != n.Name))
+            Console.WriteLine($"{net.Name} is {net.PhysicalName} on the board");
 
-        var channelPins = netlist.Nets.SelectMany(n => n.Pins).Where(p => p.ComponentDesignator == "IC5").Select(PhysicalKey).ToList();
+        var channelPins = netlist.Nets.SelectMany(n => n.Pins).Where(p => p.ComponentDesignator == "IC5").Select(p => p.PhysicalKey).ToList();
         Assert.Contains("IC5_SPI_SHIFT.7", channelPins);
         Assert.Contains("IC5_LDAC_SHIFT.7", channelPins);
-        Assert.Equal("J1.2", PhysicalKey(gndPins.First(p => p.Key == "J1.2")));
+        Assert.Equal("J1.2", gndPins.First(p => p.Key == "J1.2").PhysicalKey);
         Assert.All(hierarchy.Sheets, s => Assert.Same(s, hierarchy.Sheets[s.Index]));
+        Assert.Contains(netlist.Nets, n => n.Name == "MISO_3V3" && n.PhysicalName == "MISO_3V3_LDAC_SHIFT");
 
-        var unconnected = netlist.UnconnectedPins.Select(p => $"{PhysicalKey(p)} {p.PinName}").ToList();
-        var singlePinNets = netlist.Nets.Where(n => n.Pins.Count == 1).Select(n => $"{n.Name}: {PhysicalKey(n.Pins[0])}").ToList();
+        var unconnected = netlist.UnconnectedPins.Where(p => !p.HasNoErc).Select(p => $"{p.PhysicalKey} {p.PinName}").ToList();
+        var singlePinNets = netlist.Nets.Where(n => n.Pins.Count == 1 && n.NoErcs.Count == 0)
+            .Select(n => $"{n.PhysicalName}: {n.Pins[0].PhysicalKey}").ToList();
 
         Console.WriteLine(string.Join("; ", singlePinNets));
         Assert.Equal(new[] { "IC1.1 RFB", "IC1.13 INV" }, unconnected.Order());
-        Assert.Contains("MISO_3V3: IC5_SPI_SHIFT.5", singlePinNets);
+        Assert.DoesNotContain("MISO_3V3_SPI_SHIFT: IC5_SPI_SHIFT.5", singlePinNets);   // the top sheet marks it No ERC
+        Assert.Contains(netlist.Nets, n => n.PhysicalName == "MISO_3V3_SPI_SHIFT" && n.NoErcs.Count == 1);
     }
 
     [Fact]
