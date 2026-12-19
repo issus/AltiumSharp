@@ -48,6 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- `Coord.FromMils`, `FromMm` and `FromInches` truncated, so a value whose product came out just under a whole unit lost one: 1279.5276 mil became 1279.5275. They now round to the nearest unit, as the file readers do.
 - The glTF export left out extruded 3D bodies (an outline and two heights, with no STEP model). They are now drawn as prisms in the body's colour and opacity, on either side of the board. Component nodes are named by designator; they were named by footprint, so every part with the same footprint had the same name.
 - A new `PcbComponent` had `Layer` 0, which is neither side; it is now 1 (the top).
 - `PcbDocument.GetBoardOutline()` cached the first outline it read, so an outline changed afterwards was not seen until the file was reopened. It now reads the current outline on each call.

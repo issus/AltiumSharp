@@ -5,6 +5,23 @@ namespace OriginalCircuit.Altium.Tests;
 
 public class CoordTests
 {
+    [Theory]
+    [InlineData(1279.5276, 12795276)]     // the product is 12795275.999...: truncation lost a unit
+    [InlineData(0.29, 2900)]              // 2899.9999999999995
+    [InlineData(-0.29, -2900)]
+    [InlineData(0.00005, 1)]              // half a unit rounds away from zero
+    [InlineData(-0.00005, -1)]
+    public void FromMils_RoundsToTheNearestUnit(double mils, int raw) => Assert.Equal(raw, Coord.FromMils(mils).ToRaw());
+
+    [Fact]
+    public void FromMm_And_FromInches_RoundToTheNearestUnit()
+    {
+        Assert.Equal(Coord.FromMils(1000).ToRaw(), Coord.FromMm(25.4).ToRaw());
+        Assert.Equal(Coord.FromMils(1279.5276).ToRaw(), Coord.FromMm(32.5).ToRaw());   // 32.5 mm, to 0.0001 mil
+        Assert.Equal(12795276, Coord.FromInches(1.2795276).ToRaw());
+        Assert.Throws<OverflowException>(() => Coord.FromMils(double.NaN));
+    }
+
     [Fact]
     public void FromMils_CreatesCorrectValue()
     {
