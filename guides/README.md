@@ -21,6 +21,10 @@ and accept a path to your own file as an argument.
 For installation, the quick-start, and the coordinate system, see the top-level
 [README](../README.md) and the [API reference](../API-REFERENCE.md).
 
+**For AI agents:** the [agent guides](agents/README.md) are short, task-by-task recipes, such as
+reviewing a design, creating a footprint or placing database parts, indexed by task. Their code
+is checked by the test suite rather than by example projects.
+
 ## Guides
 
 ### Reading & inspecting
@@ -30,6 +34,7 @@ For installation, the quick-start, and the coordinate system, see the top-level
 | [Loading & inspecting files](../examples/LoadFiles/) | Open all four file types and walk their contents | `LoadFiles` |
 | [Inspecting a PCB](../examples/InspectBoard/) | Board size, layer stack, primitive/net counts, rule summary | `InspectBoard` |
 | [Nets & connectivity](../examples/NetReport/) | Per-net copper membership, and what the model does/doesn't track | `NetReport` |
+| [Schematic netlists](../examples/SchematicNetlist/) | Nets rebuilt from a sheet's or project's wires, labels, ports and power objects | `SchematicNetlist` |
 | [Inspecting a whole project](../examples/InspectProject/) | Documents, variants, configurations and the sheet hierarchy from a `.PrjPcb` | `InspectProject` |
 
 ### Extracting
@@ -55,12 +60,15 @@ For installation, the quick-start, and the coordinate system, see the top-level
 |-------|--------------|---------|
 | [Rendering components & boards](../examples/RenderFiles/) | PNG/SVG output, board view sides, layer filtering | `RenderFiles` |
 | [Component catalogs](../examples/LibraryCatalog/) | Render a whole library to a thumbnail gallery | `LibraryCatalog` |
+| [Photorealistic boards](../examples/RenderBoard/) | A whole board rendered as a fab-house photo, from the console | `RenderBoard` |
+| [3D board models](../examples/ExportBoardGltf/) | A board as a glTF/GLB model: layer stack, drills and component bodies | `ExportBoardGltf` |
 
 ### Integration
 
 | Guide | What you get | Example |
 |-------|--------------|---------|
-| [Serving previews from a web app](../examples/WebPreviewService/) | Render components to an HTTP response (minimal API) | `WebPreviewService` |
+| [Board viewer web app](../examples/BoardViewer/) | Drop a `.PcbDoc` into a browser page and explore its photorealistic render | `BoardViewer` |
+| [3D board viewer web app](../examples/Board3DViewer/) | A Blazor Server app streaming a board's glTF model to a WebGL scene | `Board3DViewer` |
 
 ### Navigating & tooling
 

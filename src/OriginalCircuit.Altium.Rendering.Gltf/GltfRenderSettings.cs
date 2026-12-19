@@ -104,9 +104,10 @@ public sealed class GltfRenderSettings
     /// <summary>
     /// Resolves an embedded-board reference (a panel's <c>EmbeddedBoards6</c> <c>DocumentPath</c>) to the
     /// referenced sub-board, so panels can be composited from their tiled sub-boards. Returns the loaded
-    /// document, or null to skip that reference. When rendering from a file path, a default resolver that
-    /// loads sibling <c>.PcbDoc</c> files from the panel's directory is used if this is left null; when
-    /// rendering from a stream there is no directory, so the caller must supply one to see the sub-boards.
+    /// document, or null to skip that reference. Left null, a board read from a file (one with a
+    /// <c>SourcePath</c>) has its sub-boards loaded from the <c>.PcbDoc</c> files beside it, wherever the
+    /// output goes; a board read from a stream or built in code has no folder, so supply a resolver to see
+    /// its sub-boards.
     /// </summary>
     public Func<string, OriginalCircuit.Altium.Models.Pcb.PcbDocument?>? EmbeddedBoardResolver { get; set; }
 

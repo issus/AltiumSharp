@@ -1,0 +1,28 @@
+# AltiumSharp (OriginalCircuit.Altium)
+
+> A .NET 10 library that reads and writes Altium Designer files (.PcbDoc, .PcbLib, .SchDoc, .SchLib, .PrjPcb, .DbLib) without Altium installed. It can render them to PNG, SVG, photorealistic images and glTF 3D, build schematic netlists, and place library and database parts on sheets.
+
+Agents should start with the agent guides: short task recipes whose C# is compiled and run by the test suite. Lengths are `Coord` values (use `Coord.FromMm`/`FromMils`). `Open*Async` returns interfaces; cast them to `PcbDocument`, `SchDocument`, `PcbLibrary` or `SchLibrary`.
+
+## Agent guides
+
+- [Index of tasks](guides/agents/README.md): every task mapped to the guide section that does it
+- [Start here](guides/agents/start-here.md): packages, namespaces, opening and saving, units, layer ids, pitfalls
+- [Reading files](guides/agents/reading-files.md): walk symbols, footprints, placed parts, parameters and wires
+- [Schematic review](guides/agents/schematic-review.md): footprints, values, designators, BOM, power and labels
+- [PCB review](guides/agents/pcb-review.md): outline, stack-up, components, nets, drills, rules and overlaps
+- [Projects and netlists](guides/agents/projects-and-netlists.md): hierarchy, physical designators, netlists, variants
+- [Footprints](guides/agents/footprints.md): create PCB footprints, pads, silkscreen, courtyards and 3D bodies
+- [Symbols](guides/agents/symbols.md): create schematic symbols, pins, parameters, footprint links and multi-part symbols
+- [Schematics](guides/agents/schematics.md): place symbols, wire them, add power ports and net labels, check connectivity
+- [Database libraries](guides/agents/database-libraries.md): DbLib files, database lookups and placing parts
+- [Boards](guides/agents/pcb-documents.md): create and edit .PcbDoc files
+- [Editing](guides/agents/editing.md): bulk parameter edits, footprint swaps, annotation, library-wide changes
+- [Library management](guides/agents/library-management.md): search, validate, diff, copy, split and merge libraries
+- [Visualisation](guides/agents/visualisation.md): PNG, SVG, photorealistic and glTF rendering
+
+## Reference
+
+- [API reference](API-REFERENCE.md): types and members, with examples
+- [Example projects](guides/README.md): runnable programs, one per task
+- [Changelog](CHANGELOG.md)

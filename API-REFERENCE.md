@@ -96,14 +96,15 @@ using OriginalCircuit.Altium.Models.Project;         // AltiumProject, ProjectHi
 using OriginalCircuit.Altium.Models.Database;        // DbLibFile, DbLibComponent
 using OriginalCircuit.Altium.Connectivity;           // ProjectNetlistBuilder, netlists
 using OriginalCircuit.Eda.Primitives;                // Coord, CoordPoint, CoordRect
-using OriginalCircuit.Eda.Enums;                     // PinOrientation, TextJustification, ...
+using OriginalCircuit.Eda.Enums;                     // PinOrientation, TextJustification, DiagnosticSeverity, ...
 using OriginalCircuit.Altium.Extensions;             // .Mils(), .Mm() extension methods
 using OriginalCircuit.Altium.Serialization.Writers;  // PcbLibWriter, SchLibWriter, etc.
 using OriginalCircuit.Altium.Serialization.Readers;  // PcbLibReader, SchLibReader, etc.
-using OriginalCircuit.Altium.Rendering;              // CoordTransform, RenderOptions, LayerColors
+using OriginalCircuit.Altium.Rendering;              // LayerColors, PcbRenderSettings, PcbRealisticStyle
+using OriginalCircuit.Eda.Rendering;                 // RenderOptions, CoordTransform
 using OriginalCircuit.Altium.Rendering.Raster;       // RasterRenderer
 using OriginalCircuit.Altium.Rendering.Svg;          // SvgRenderer
-using OriginalCircuit.Altium.Diagnostics;            // AltiumDiagnostic, DiagnosticSeverity
+using OriginalCircuit.Altium.Diagnostics;            // AltiumDiagnostic, AltiumDiagnosticCode
 using OriginalCircuit.Altium.Rendering.Gltf;         // GltfRenderer, GltfRenderSettings
 using OriginalCircuit.Altium.Database;               // DbLibDatabase, DbLibConnectionString
 
@@ -1120,6 +1121,7 @@ pcbDoc.AddTrack(new PcbTrack
 ```csharp
 using OriginalCircuit.Altium.Rendering;
 using OriginalCircuit.Altium.Rendering.Raster;
+using OriginalCircuit.Eda.Rendering;
 
 var renderer = new RasterRenderer();
 
@@ -1159,6 +1161,7 @@ await renderer.RenderAsync(schComponent, "sch_output.png", new RenderOptions { W
 ```csharp
 using OriginalCircuit.Altium.Rendering;
 using OriginalCircuit.Altium.Rendering.Svg;
+using OriginalCircuit.Eda.Rendering;
 
 var renderer = new SvgRenderer();
 
@@ -1208,7 +1211,7 @@ await new SvgRenderer().RenderRealisticAsync(board, "board-real-bottom.svg", nul
 ```
 
 Presets: `GreenEnig` (default), `GreenHasl`, `BlackEnig`, `BlueHasl`, `RedHasl`, `WhiteEnig`,
-`PurpleEnig`. Every colour, the finish (`SurfaceFinish`) and each layer's visibility
+`PurpleEnig`. Every colour, the finish (`Finish`, a `SurfaceFinish`) and each layer's visibility
 (`ShowSolderMask`, `ShowSilkscreen`, `ShowSurfaceFinish`, `ShowDrillHoles`) can be set.
 
 ### 3D Models (glTF)

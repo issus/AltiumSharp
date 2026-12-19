@@ -1,0 +1,155 @@
+# Creating schematics
+
+Draw a schematic sheet (`.SchDoc`) in code: place symbols from a `.SchLib`, wire their pins, add
+power ports, net labels and junctions, then check the connectivity before saving. To place parts
+from a database library, see [database libraries](database-libraries.md). To make the symbols
+themselves, see [symbols](symbols.md).
+
+## Place symbols from a library
+
+`SchDocument.PlaceComponent` copies a library symbol onto the sheet as Altium Designer places
+one. It turns and mirrors the graphics, gives everything new unique ids, merges the symbol's
+fonts into the sheet, and positions the designator and comment beside the body.
+
+```csharp
+var symbols = (SchLibrary)await AltiumLibrary.OpenSchLibAsync("Passives.SchLib");
+var resistor = symbols["RESISTOR"]!;
+
+var sheet = new SchDocument();
+var r1 = sheet.PlaceComponent(resistor, new CoordPoint(Coord.FromMils(1000), Coord.FromMils(3000)),
+    new SchPlacementOptions { Designator = "R1", Orientation = 3, SourceLibraryName = "Passives.SchLib" });
+var r2 = sheet.PlaceComponent(resistor, new CoordPoint(Coord.FromMils(1000), Coord.FromMils(2300)),
+    new SchPlacementOptions { Designator = "R2", Orientation = 3, SourceLibraryName = "Passives.SchLib" });
+```
+
+| `SchPlacementOptions` | Default | Meaning |
+|-----------------------|---------|---------|
+| `Designator` | `null` | `"R1"`; null keeps the symbol's unannotated `R?` |
+| `Orientation` | `0` | Quarter turns counter-clockwise, 0–3 (3 = 90° clockwise) |
+| `IsMirrored` | `false` | Mirror left to right, after turning |
+| `PartId` | `1` | The part of a multi-part symbol to show |
+| `SourceLibraryName` | `null` | The library file name recorded on the part |
+| `AutoPositionParameters` | `true` | Place Designator and Comment beside the body as Altium does |
+
+- **Location.** The symbol's origin (0,0) lands at `location`. Keep locations on the 100-mil
+  grid (or 50 mils) so pins land on grid and wires meet them exactly.
+- **Designators.** You choose them; there is no annotation tool. Keep them unique per sheet and
+  project.
+- **Lookups.** `symbols[name]` finds a symbol by its library name and returns null when there is
+  none.
+
+## Place the parts of a multi-part component
+
+Each placed part is its own component: a copy of the whole symbol that shows one part. Altium ties
+the parts of one package together only by their designator, so place each part with its `PartId`
+and the same `Designator`:
+
+```csharp
+var gate = symbols["74HC00"]!;
+sheet.PlaceComponent(gate, new CoordPoint(Coord.FromMils(1000), Coord.FromMils(1000)),
+    new SchPlacementOptions { PartId = 1, Designator = "U1" });
+sheet.PlaceComponent(gate, new CoordPoint(Coord.FromMils(2000), Coord.FromMils(1000)),
+    new SchPlacementOptions { PartId = 2, Designator = "U1" });
+```
+
+A placed part holds the pins of every part. Only those whose `OwnerPartId` is its
+`CurrentPartId` are drawn and connected, plus those with `OwnerPartId` 0, which are shared by
+all parts.
+
+## Find where a pin connects
+
+A pin's `Location` is where it meets the symbol's body. Its electrical end, where wires attach,
+is `Length` further out in the pin's `Orientation`. After placement, both are in sheet
+coordinates.
+
+```csharp
+static CoordPoint PinTip(SchPin pin) => pin.Orientation switch
+{
+    PinOrientation.Right => new CoordPoint(pin.Location.X + pin.Length, pin.Location.Y),
+    PinOrientation.Left => new CoordPoint(pin.Location.X - pin.Length, pin.Location.Y),
+    PinOrientation.Up => new CoordPoint(pin.Location.X, pin.Location.Y + pin.Length),
+    _ => new CoordPoint(pin.Location.X, pin.Location.Y - pin.Length),
+};
+
+static SchPin Pin(SchComponent part, string designator) => part.Pins.Cast<SchPin>()
+    .First(p => p.Designator == designator && (p.OwnerPartId <= 0 || p.OwnerPartId == part.CurrentPartId));
+```
+
+## Wire pins together
+
+A wire connects to a pin only where one of its vertices lies exactly on the pin's electrical
+end. `From` starts the wire and each `To` adds a vertex, so a wire with a corner is
+`From(a).To(corner).To(b)`.
+
+```csharp
+var mid = PinTip(Pin(r1, "2"));
+var lower = PinTip(Pin(r2, "1"));
+sheet.AddPrimitive(SchWire.Create()
+    .From(mid.X, mid.Y)
+    .To(lower.X, lower.Y)
+    .Build());
+```
+
+## Power ports, net labels and junctions
+
+A power port or net label names the net at the point it sits on. Power ports of the same name
+are one net everywhere in the project. Net labels of the same name are one net on the sheet;
+whether they reach other sheets depends on the project's net-identifier scope.
+
+```csharp
+var top = PinTip(Pin(r1, "1"));
+var bottom = PinTip(Pin(r2, "2"));
+sheet.AddPrimitive(SchPowerObject.Create("VCC").At(top.X, top.Y).Style(PowerPortStyle.Bar).Build());
+sheet.AddPrimitive(SchPowerObject.Create("GND").At(bottom.X, bottom.Y).Style(PowerPortStyle.PowerGround).Rotation(270).Build());
+sheet.AddPrimitive(SchNetLabel.Create("VOUT").At(mid.X, mid.Y).Build());
+```
+
+When a wire ends on the middle of another wire, add a junction there, as Altium does:
+
+```csharp
+var tap = new CoordPoint(mid.X, Coord.FromMils(2450));
+sheet.AddPrimitive(SchWire.Create().From(tap.X, tap.Y).To(tap.X + Coord.FromMils(500), tap.Y).Build());
+sheet.AddPrimitive(SchJunction.Create().At(tap.X, tap.Y).Build());
+```
+
+- **Styles.** `PowerPortStyle` (in `OriginalCircuit.Eda.Enums`): `Bar`, `Arrow`, `Circle`,
+  `Wave`, `PowerGround`, `SignalGround`, `Earth` and the GOST styles. Rotate a ground symbol
+  with `Rotation(270)` so it hangs down.
+- **More objects.** Ports (`SchPort`), sheet symbols (`SchSheetSymbol`), buses and no-ERC
+  markers (`SchNoErc`) are added the same way with `AddPrimitive`. See the
+  [API reference](../../API-REFERENCE.md#schematic-document-schdoc).
+
+## Check the connectivity, then save
+
+Build the sheet's netlist to check that every pin landed on the net you meant before saving.
+Pins left on no wire appear in `UnconnectedPins`.
+
+```csharp
+var netlist = SchematicNetlistBuilder.Build(sheet);
+Console.WriteLine(netlist.NetForPin("R1", "2")?.Name);   // VOUT
+foreach (var net in netlist.Nets)
+    Console.WriteLine($"{net.Name}: {string.Join(", ", net.Pins.Select(p => p.Key))}");
+foreach (var pin in netlist.UnconnectedPins)
+    Console.WriteLine($"Unconnected: {pin.Key}");
+
+await sheet.SaveAsync("Divider.SchDoc");
+```
+
+`SchematicNetlistBuilder` is in `OriginalCircuit.Altium.Connectivity`. For a whole project,
+with sheets joined by ports and sheet entries, see
+[projects and netlists](projects-and-netlists.md). To look at the sheet, render it (see
+[visualisation](visualisation.md)).
+
+## Limits
+
+- **No layout.** Nothing places or routes automatically: you choose every location and wire
+  vertex. A 100-mil grid keeps the arithmetic simple.
+- **Exact endpoints.** A wire that misses a pin's end by any amount is not connected.
+  `NetlistOptions.Tolerance` can loosen the check, but Altium will not.
+- **No annotation or ERC.** Designators are whatever you give, and there are no electrical
+  rule checks beyond what the netlist reports.
+- **No sheet templates.** A new `SchDocument` is saved with the sheet settings and the empty,
+  hidden sheet parameters (`Title`, `SheetNumber`, ...) Altium gives a new sheet. Nothing fills
+  in a title block for you.
+
+[Back to the index](README.md)

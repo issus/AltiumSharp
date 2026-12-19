@@ -8,6 +8,8 @@ A high-performance .NET library for reading and writing Altium Designer EDA file
 
 > **This is version 2.0** — a complete rewrite of the original AltiumSharp library with a new async API, source-generated serialization, and cross-platform rendering.
 
+> **Using the library from an AI agent?** Start with the [agent guides](guides/agents/README.md): task-by-task recipes for design review, footprint, symbol and schematic creation, database libraries and rendering, each compiled and run by the test suite. [`llms.txt`](llms.txt) points to them.
+
 ## Supported File Types
 
 | File Type | Extension | Read | Write | Render |
