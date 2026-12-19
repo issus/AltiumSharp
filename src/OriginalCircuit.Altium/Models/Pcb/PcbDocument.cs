@@ -8,7 +8,7 @@ namespace OriginalCircuit.Altium.Models.Pcb;
 /// Implementation of a PCB document (.PcbDoc file).
 /// Contains flat lists of primitives organized by type.
 /// </summary>
-public sealed class PcbDocument : IPcbDocument
+public sealed partial class PcbDocument : IPcbDocument
 {
     /// <summary>
     /// Diagnostics collected during file reading (warnings about skipped records, parse errors, etc.).
@@ -126,7 +126,7 @@ public sealed class PcbDocument : IPcbDocument
 
     /// <summary>Per-component user parameter groups (PrimitiveParameters), as typed param records.</summary>
     public List<PcbParameterRecord> PrimitiveParameters { get; } = new();
-    /// <summary>Captured PrimitiveParameters header value (= component count × 3); preserved for round-trip.</summary>
+    /// <summary>The PrimitiveParameters storage header: the number of parameter groups.</summary>
     internal int PrimitiveParametersHeader { get; set; }
 
     /// <summary>Per-primitive solder/paste-mask expansion overrides (ExtendedPrimitiveInformation).</summary>
@@ -510,6 +510,9 @@ public sealed class PcbDocument : IPcbDocument
         PrimitiveParameters.Clear();
         PrimitiveParameters.AddRange(kept);
         PrimitiveParametersHeader = Math.Max(0, PrimitiveParametersHeader - removedHeaders);
+        // Renumbering moves groups out of Altium's order (by ID as text: Component#10 becoming #9
+        // now sorts after #89); put them back in order.
+        WriteParameterGroups(ReadParameterGroups());
     }
 
     private const string ComponentGroupPrefix = "Component#";
@@ -857,11 +860,16 @@ public sealed class PcbDocument : IPcbDocument
         foreach (var fill in part.Fills.Cast<PcbFill>()) { fill.ComponentIndex = index; AddFill(fill); }
         foreach (var region in part.Regions.Cast<PcbRegion>()) { region.ComponentIndex = index; AddRegion(region); }
         foreach (var body in part.ComponentBodies.Cast<PcbComponentBody>()) { body.ComponentIndex = index; AddComponentBody(body); }
+        // Altium locks a placed part's primitives to it and marks it user-placed.
+        part.PrimitiveLock = true;
+        part.UserRouted = true;
 
         foreach (var model in models)
             if (!Models.Any(m => string.Equals(m.Id, model.Id, StringComparison.OrdinalIgnoreCase))
                 && part.ComponentBodies.Cast<PcbComponentBody>().Any(b => string.Equals(b.ModelId, model.Id, StringComparison.OrdinalIgnoreCase)))
                 Models.Add(model);
+        // The board now holds the primitives; the part keeps its pads, as a part read from a board does.
+        part.KeepOnlyPadsOwned();
 
         // Altium's default designator and comment text: 60 mil high, 10 mil stroke, on the top overlay,
         // the designator above the part and the comment below it.

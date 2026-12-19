@@ -752,6 +752,16 @@ public sealed class PcbComponent : IPcbComponent
     }
 
     /// <summary>
+    /// Once a footprint's primitives have joined a board (which then holds them, with this part's
+    /// <c>ComponentIndex</c>), keeps only the pads in the part's own lists, as a part read from a board has.
+    /// </summary>
+    internal void KeepOnlyPadsOwned()
+    {
+        _tracks.Clear(); _vias.Clear(); _arcs.Clear(); _texts.Clear();
+        _fills.Clear(); _regions.Clear(); _componentBodies.Clear();
+    }
+
+    /// <summary>
     /// Moves the whole footprint by the given offset: shifts the component reference point
     /// (<see cref="X"/>/<see cref="Y"/>) and every primitive in <see cref="Children"/> — pads, tracks,
     /// vias, arcs, text, fills, courtyard regions and 3D bodies — so the footprint stays internally
