@@ -17,6 +17,7 @@ Agents should start with the agent guides: short task recipes whose C# is compil
 - [Schematics](guides/agents/schematics.md): place symbols, wire them, add power ports and net labels, check connectivity
 - [Database libraries](guides/agents/database-libraries.md): DbLib files, database lookups and placing parts
 - [Boards](guides/agents/pcb-documents.md): create and edit .PcbDoc files
+- [Schematic to board](guides/agents/schematic-to-board.md): update a board from its schematics, as Altium's ECO does
 - [Editing](guides/agents/editing.md): bulk parameter edits, footprint swaps, annotation, library-wide changes
 - [Library management](guides/agents/library-management.md): search, validate, diff, copy, split and merge libraries
 - [Visualisation](guides/agents/visualisation.md): PNG, SVG, photorealistic and glTF rendering

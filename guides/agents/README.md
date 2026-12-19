@@ -26,6 +26,7 @@ units, layer ids, diagnostics and the mistakes agents make most.
 | [Symbols](symbols.md) | Create schematic symbols: body, pins, hidden power pins, parameters, footprint links, multi-part |
 | [Schematics](schematics.md) | Draw sheets: place symbols, wire pins, power ports, net labels, junctions, check connectivity |
 | [Database libraries](database-libraries.md) | Read a `.DbLib`, look parts up in its database, place them as Altium does |
+| [Schematic to board](schematic-to-board.md) | Update a board from its schematics: add parts, nets, footprints, parameters and classes, as Altium's ECO does |
 | [Boards](pcb-documents.md) | Create and edit `.PcbDoc` files: outline, nets, tracks, vias, pours, footprints, moving things |
 | [Editing](editing.md) | Change existing files: bulk parameters, footprint swaps, annotation, library-wide pad edits |
 | [Library management](library-management.md) | Search, validate, diff, copy, split and merge libraries; 3D models; stable output for git |
@@ -49,6 +50,7 @@ units, layer ids, diagnostics and the mistakes agents make most.
 | Components off the board or overlapping | [pcb-review](pcb-review.md#components-off-the-board-or-overlapping) |
 | Netlist, pins on a net, unconnected pins, single-pin nets | [projects-and-netlists](projects-and-netlists.md#build-the-netlist) |
 | Match board components to schematic components | [projects-and-netlists](projects-and-netlists.md#match-board-components-to-schematic-components) |
+| Compare a board with its schematics (ECO) | [schematic-to-board](schematic-to-board.md#read-the-changes) |
 | Validate a library; check a symbol against its footprint | [library-management](library-management.md#validate-a-footprint-library) |
 | Compare two versions of a library | [library-management](library-management.md#compare-two-versions-of-a-library) |
 
@@ -68,6 +70,8 @@ units, layer ids, diagnostics and the mistakes agents make most.
 | Place database parts from a DbLib | [database-libraries](database-libraries.md#place-parts-on-a-sheet) |
 | Start a board; outline, nets, tracks, vias, pours | [pcb-documents](pcb-documents.md#start-a-board) |
 | Put a footprint on a board, move and rotate things | [pcb-documents](pcb-documents.md#place-a-footprint-from-a-library) |
+| Add a part to a sheet and then to the board | [schematic-to-board](schematic-to-board.md#add-a-capacitor-to-a-sheet-and-to-the-board) |
+| Place a schematic part on the board yourself | [schematic-to-board](schematic-to-board.md#place-one-part-yourself) |
 | Create a project file | [projects-and-netlists](projects-and-netlists.md#create-a-project-file) |
 | Byte-identical output for version control | [library-management](library-management.md#stable-files-for-version-control) |
 

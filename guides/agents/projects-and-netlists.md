@@ -152,6 +152,9 @@ foreach (var placed in board.Components.Cast<PcbComponent>().Where(c => c.Source
 }
 ```
 
+To list every difference between the board and the schematics, and update the board, use
+[`PcbUpdate`](schematic-to-board.md#read-the-changes).
+
 ## Build the netlist
 
 `ProjectNetlistBuilder` joins pins into nets on each sheet instance and across the hierarchy
@@ -253,9 +256,9 @@ so an opened project can be edited and saved back.
 
 ## Limits
 
-- **No ERC and no board comparison.** The netlist is not checked against pin types (No ERC
-  markers are reported, not acted on), and there is no schematic-to-board comparison (ECO);
-  compare `PhysicalName` and `PhysicalKey` with the board's `Nets` and pad `NetIndex` yourself.
+- **No ERC.** The netlist is not checked against pin types (No ERC markers are reported, not
+  acted on). To compare the netlist with the board, and update the board, see
+  [Schematic to board](schematic-to-board.md).
 - **A variant changes the parts, not the connections.** A part it does not fit stays in the
   netlist, as in Altium; leave it out with `variant.IsFitted`. An alternate part is reported
   (`AlternatePart`), not loaded from its library.

@@ -26,6 +26,7 @@
   - [Low-Level Readers](#low-level-readers)
   - [Loading from Streams](#loading-from-streams)
 - [Projects, Hierarchy and BOM Data](#projects-hierarchy-and-bom-data)
+  - [Updating a Board from its Schematics](#updating-a-board-from-its-schematics)
 - [Modifying Files](#modifying-files)
 - [Rendering](#rendering)
   - [Raster (PNG and JPEG)](#raster-png-and-jpeg)
@@ -774,6 +775,8 @@ var r2 = pcbDoc.PlaceFootprint((PcbComponent)library["0402"]!, "R2",
 pcbDoc.FlipComponent(r2);                              // over to the other side, as Altium flips
 var myCopy = ((PcbComponent)library["0402"]!).Copy();  // a footprint copy of your own
 var mechanical = pcbDoc.MechanicalLayers;              // names, layer types and component layer pairs
+var parameters = pcbDoc.GetComponentParameters(r1);   // the parameters the schematic gave the part
+pcbDoc.SetComponentParameters(r1, parameters.Append(new PcbComponentParameter("Value", "10k")));
 
 // Add pads
 pcbDoc.AddPad(new PcbPad
@@ -1070,6 +1073,49 @@ var variant = hierarchy.ApplyVariant("No coax");
 var bom = variant.FittedComponents.Where(c => c.IsInBom).GroupBy(c => variant.GetComment(c));
 string? value = variant.GetParameterValue(hierarchy.FindComponent("R1")!, "Value");
 ```
+
+### Updating a Board from its Schematics
+
+`PcbUpdate` compares a board with its project's sheets, as Altium's Design » Update PCB Document
+does, and makes the changes. A board part belongs to the schematic part whose instance path is
+in its `SourceUniqueId`.
+
+```csharp
+var netlist = ProjectNetlistBuilder.Build(hierarchy);
+var board = (PcbDocument)await project.OpenPcbAsync(project.PcbDocuments.First());
+
+var update = PcbUpdate.Compare(hierarchy, netlist, board);
+foreach (var change in update.Changes)                 // PcbChange: Kind, Component, BoardComponent, Pad, From, To
+    Console.WriteLine(change);                         // "Add C21 (CAP 0603_1608)", "Change designator R9 to R10", ...
+
+update.Apply(new PcbUpdateOptions
+{
+    FindFootprint = new PcbFootprintFinder().AddFolder(@"C:\Libraries\Footprints").Find,
+    Place = part => null,                              // a PcbPlacement, or null for beside the board
+    RemoveComponentsNotInSchematic = false,            // the default: keep board-only parts
+});
+var missed = update.Changes.Where(c => !c.IsApplied);  // each with its Error, such as a footprint not found
+
+// One part by hand: the footprint with the fields Altium copies, its parameters, no nets or class
+var capacitors = (PcbLibrary)await AltiumLibrary.OpenPcbLibAsync("Capacitors.PcbLib");
+var placed = board.PlaceComponent(hierarchy.FindComponent("C21")!, (PcbComponent)capacitors["CAP 0603_1608"]!,
+    new CoordPoint(Coord.FromMm(40), Coord.FromMm(20)), rotation: 90, footprintLibrary: "Capacitors.PcbLib");
+```
+
+| `PcbChangeKind` | Applied by `Apply` |
+|-----------------|--------------------|
+| `AddComponent` | Places the footprint `FindFootprint` gives, pads on the nets of their pins |
+| `RemoveComponent` | Only with `RemoveComponentsNotInSchematic` |
+| `ChangeDesignator`, `ChangeComment` | Renames (class members too), sets the comment |
+| `ChangeFootprint` | Replaces it where the old one was, pads kept on their nets (`ReplaceFootprints`) |
+| `ChangeParameters` | Copies the schematic part's parameters (`UpdateParameters`) |
+| `AddNet`, `ChangePadNet` | Adds the net; moves the pad to its pin's net |
+| `AddComponentClass`, `AddClassMember` | A class per sheet, named after its room (`UpdateComponentClasses`) |
+
+`PcbFootprintFinder` looks a footprint up by name (`FootprintName(component)`: the current
+PCBLIB link's model name) in libraries added with `Add(library, path)`, `AddFile(path)` or
+`AddFolder(folder)`; files are opened when first needed. See the
+[schematic-to-board guide](guides/agents/schematic-to-board.md) for the fields a placed part gets.
 
 ### Component Data on a Single Sheet
 
@@ -1647,6 +1693,7 @@ catch (AltiumCorruptFileException ex)
 | `PcbPolygon` | `Layer`, `Net`, `Name`, `PolygonType`, `Vertices` (via `AddVertex()`) |
 | `PcbRule` | `Name`, `RuleKind`, `Enabled`, `Priority`, `Comment`, `UniqueId`, `Scope1Expression`, `Scope2Expression`, `Parameters` |
 | `PcbObjectClass` | `Name`, `Kind`, `Members`, `Parameters` |
+| `PcbComponentParameter` | `Name`, `Value`, `IsImported` (from `GetComponentParameters`) |
 | `PcbDifferentialPair` | `Name`, `PositiveNetName`, `NegativeNetName` |
 | `PcbRoom` | `Name`, `UniqueId`, `Parameters` |
 | `PcbEmbeddedBoard` | `DocumentPath`, `Layer`, `Rotation`, `ColCount`, `RowCount`, `ColSpacing`, `RowSpacing` |
