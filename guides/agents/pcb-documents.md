@@ -241,10 +241,10 @@ Console.WriteLine($"Removed {removed} tracks");
 
 - Single objects: `RemovePad`, `RemoveTrack`, `RemoveVia`, `RemoveArc`, `RemoveText`, `RemoveFill`,
   `RemoveRegion`, `RemovePolygon`.
-- Do not use `RemoveComponent` on a board you will save: it removes only the component record. Its
-  pads and other primitives stay on the board, and every later component's primitives keep their old
-  `ComponentIndex`, which now points one component too far. The library has no safe way to remove a
-  placed part yet.
+- `RemoveComponent` removes a placed part with everything it owns: pads, silkscreen, courtyard, 3D
+  bodies, designator text, its parameters and its place in component classes. Later parts' primitives
+  are renumbered to match. `RemoveAll<PcbComponent>` does the same for every match. Tracks routed to
+  the part stay.
 
 ## Save and check
 
@@ -276,8 +276,6 @@ await new RasterRenderer().RenderAsync(reread, "Board.png", new RenderOptions { 
   found. Design rules are stored, not evaluated.
 - No ECO from a schematic: nets, components and pad nets are yours to create.
 - No one-call footprint placement, no copy of a footprint, no flip to the bottom side.
-- `RemoveComponent` leaves the part's primitives behind and shifts later components' indexes (see
-  [Remove primitives](#remove-primitives)).
 - No board outline setter; outlines are edited as raw vertex parameters.
 - A new `PcbNet` has an empty `UniqueId` (Altium's own nets have an eight-letter id).
 

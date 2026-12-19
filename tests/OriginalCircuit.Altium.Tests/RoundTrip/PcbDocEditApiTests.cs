@@ -158,6 +158,69 @@ public sealed class PcbDocEditApiTests
         Assert.Contains(doc.Tracks.Cast<PcbTrack>(), t => t.IsFreePrimitive); // free copper exists
     }
 
+    [SkippableFact]
+    public void RemoveComponent_RemovesWhatItOwns_AndKeepsLaterComponentsWhole()
+    {
+        var path = Path.Combine(GetTestDataPath(), "MAX5719 Breakout.PcbDoc");
+        if (!File.Exists(path)) { Skip.If(true, "Test data not available"); return; }
+
+        var doc = new PcbDocReader().Read(File.OpenRead(path));
+        var components = doc.Components.Cast<PcbComponent>().ToList();
+        var victim = components[5];
+        var designator = victim.SourceDesignator!;
+        int victimChildren = victim.Children.Count();
+        Assert.True(victimChildren > 0);
+
+        // What every other component owns, keyed by designator, before the removal.
+        static string Signature(PcbComponent c) => string.Join(";", c.Children
+            .Select(p => p.GetType().Name + ":" + p.Bounds.Center.X.ToRaw() + "," + p.Bounds.Center.Y.ToRaw())
+            .Order(StringComparer.Ordinal));
+        var before = components.Where(c => c != victim).ToDictionary(c => c.UniqueId!, Signature);
+        int totalBefore = AllPrimitiveCount(doc);
+
+        Assert.True(doc.RemoveComponent(victim));
+        Assert.Equal(totalBefore - victimChildren, AllPrimitiveCount(doc));
+
+        using var ms = new MemoryStream();
+        new PcbDocWriter().Write(doc, ms);
+        ms.Position = 0;
+        var reread = new PcbDocReader().Read(ms);
+
+        var rereadComponents = reread.Components.Cast<PcbComponent>().ToList();
+        Assert.Equal(components.Count - 1, rereadComponents.Count);
+        Assert.DoesNotContain(rereadComponents, c => c.SourceDesignator == designator);
+        Assert.Equal(totalBefore - victimChildren, AllPrimitiveCount(reread));
+        foreach (var c in rereadComponents)
+            Assert.Equal(before[c.UniqueId!], Signature(c));
+
+        // Its parameter groups and component-class memberships went with it.
+        Assert.Equal(3 * rereadComponents.Count, reread.PrimitiveParameters.Count(r => r.Parameters.ContainsKey("PRIMITIVEID")));
+        Assert.DoesNotContain(reread.PrimitiveParameters, r => r.Parameters.TryGetValue("PRIMITIVEID", out var id) && id == victim.UniqueId);
+        Assert.DoesNotContain(reread.Classes.Where(k => k.Kind == "1"), k => k.Members.Contains(designator));
+    }
+
+    [SkippableFact]
+    public void RemoveAllComponents_LeavesOnlyFreePrimitives()
+    {
+        var path = Path.Combine(GetTestDataPath(), "MAX5719 Breakout.PcbDoc");
+        if (!File.Exists(path)) { Skip.If(true, "Test data not available"); return; }
+
+        var doc = new PcbDocReader().Read(File.OpenRead(path));
+        int count = doc.Components.Count;
+        Assert.Equal(count, doc.RemoveAll<PcbComponent>(_ => true));
+        Assert.Empty(doc.Components);
+        Assert.All(doc.Pads.Cast<PcbPad>(), p => Assert.True(p.IsFreePrimitive));
+        Assert.All(doc.Texts.Cast<PcbText>(), t => Assert.True(t.IsFreePrimitive));
+        Assert.All(doc.ComponentBodies.Cast<PcbComponentBody>(), b => Assert.True(b.IsFreePrimitive));
+        Assert.All(doc.ShapeBasedComponentBodies, b => Assert.Equal(0xFFFF, b.ComponentIndex));
+        Assert.DoesNotContain(doc.PrimitiveParameters, r => r.Parameters.ContainsKey("PRIMITIVEID"));
+    }
+
+    private static int AllPrimitiveCount(PcbDocument d) =>
+        d.Pads.Count + d.Vias.Count + d.Tracks.Count + d.Arcs.Count + d.Texts.Count + d.Fills.Count
+        + d.Regions.Count + d.ComponentBodies.Count + d.Polygons.Count + d.ShapeBasedRegions.Count
+        + d.ShapeBasedComponentBodies.Count;
+
     // --- 3. Component move ----------------------------------------------------------------------
 
     [Fact]

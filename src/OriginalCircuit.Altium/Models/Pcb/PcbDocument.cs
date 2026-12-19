@@ -344,16 +344,127 @@ public sealed class PcbDocument : IPcbDocument
         _components.Add(component);
     }
 
-    /// <summary>Removes a component from the document.</summary>
+    /// <summary>
+    /// Removes a placed component and everything it owns: its pads, silkscreen, courtyard, 3D bodies,
+    /// designator and comment text, its parameter groups and its membership of component classes.
+    /// The components after it move down one place, and their primitives' <c>ComponentIndex</c> values
+    /// are renumbered to match, so the board stays consistent when saved.
+    /// </summary>
     /// <returns><see langword="true"/> if the component was found and removed; otherwise <see langword="false"/>.</returns>
     public bool RemoveComponent(IPcbComponent component)
     {
-        if (component is PcbComponent c && _components.Remove(c))
+        if (component is not PcbComponent c) return false;
+        var index = _components.IndexOf(c);
+        if (index < 0) return false;
+
+        RemoveOwnedPrimitives(index);
+        _components.RemoveAt(index);
+        RenumberComponentIndexes(index);
+        RemoveComponentParameterGroups(index);
+        RemoveFromComponentClasses(c);
+        c.OwnerDocument = null;
+        return true;
+    }
+
+    // Removes every document-level primitive that names the component at index as its owner.
+    private void RemoveOwnedPrimitives(int index)
+    {
+        var pads = _pads.Where(p => p.ComponentIndex == index).ToList();
+        foreach (var pad in pads) RemovePad(pad);
+        _vias.RemoveAll(v => v.ComponentIndex == index);
+        _tracks.RemoveAll(t => t.ComponentIndex == index);
+        _arcs.RemoveAll(a => a.ComponentIndex == index);
+        _texts.RemoveAll(t => t.ComponentIndex == index);
+        _fills.RemoveAll(f => f.ComponentIndex == index);
+        _regions.RemoveAll(r => r.ComponentIndex == index);
+        _componentBodies.RemoveAll(b => b.ComponentIndex == index);
+        _polygons.RemoveAll(p => p.ComponentIndex == index);
+        ShapeBasedRegions.RemoveAll(r => r.ComponentIndex == index);
+        ShapeBasedComponentBodies.RemoveAll(r => r.ComponentIndex == index);
+    }
+
+    // Moves every owner index above the removed one down by one, so each primitive still names its component.
+    private void RenumberComponentIndexes(int removed)
+    {
+        static int Shift(int i, int removed) => i > removed ? i - 1 : i;
+        foreach (var p in _pads) p.ComponentIndex = Shift(p.ComponentIndex, removed);
+        foreach (var v in _vias) v.ComponentIndex = Shift(v.ComponentIndex, removed);
+        foreach (var t in _tracks) t.ComponentIndex = Shift(t.ComponentIndex, removed);
+        foreach (var a in _arcs) a.ComponentIndex = Shift(a.ComponentIndex, removed);
+        foreach (var t in _texts) t.ComponentIndex = Shift(t.ComponentIndex, removed);
+        foreach (var f in _fills) f.ComponentIndex = Shift(f.ComponentIndex, removed);
+        foreach (var r in _regions) r.ComponentIndex = Shift(r.ComponentIndex, removed);
+        foreach (var b in _componentBodies) b.ComponentIndex = Shift(b.ComponentIndex, removed);
+        foreach (var p in _polygons) p.ComponentIndex = Shift(p.ComponentIndex, removed);
+        foreach (var r in ShapeBasedRegions.Concat(ShapeBasedComponentBodies))
+            if (r.ComponentIndex != 0xFFFF && r.ComponentIndex > removed) r.ComponentIndex--;
+    }
+
+    // PrimitiveParameters holds, per component, group headers (ID=Component#n, with COUNT parameter
+    // records after each) in component order. Drop the removed component's groups and renumber the rest.
+    private void RemoveComponentParameterGroups(int removed)
+    {
+        if (PrimitiveParameters.Count == 0) return;
+        var kept = new List<PcbParameterRecord>(PrimitiveParameters.Count);
+        int removedHeaders = 0;
+        for (int i = 0; i < PrimitiveParameters.Count; i++)
         {
-            c.OwnerDocument = null;
-            return true;
+            var record = PrimitiveParameters[i];
+            if (!TryGetComponentGroupIndex(record, out var owner))
+            {
+                kept.Add(record);
+                continue;
+            }
+
+            int count = record.Parameters.TryGetValue("COUNT", out var c) && int.TryParse(c, out var n) ? n : 0;
+            if (owner == removed)
+            {
+                removedHeaders++;
+                i += count;
+                continue;
+            }
+
+            if (owner > removed) SetComponentGroupIndex(record, owner - 1);
+            kept.Add(record);
         }
-        return false;
+
+        if (removedHeaders == 0) return;
+        PrimitiveParameters.Clear();
+        PrimitiveParameters.AddRange(kept);
+        PrimitiveParametersHeader = Math.Max(0, PrimitiveParametersHeader - removedHeaders);
+    }
+
+    private const string ComponentGroupPrefix = "Component#";
+
+    private static bool TryGetComponentGroupIndex(PcbParameterRecord record, out int index)
+    {
+        index = -1;
+        return record.Parameters.TryGetValue("ID", out var id)
+            && record.Parameters.ContainsKey("COUNT")
+            && id.StartsWith(ComponentGroupPrefix, StringComparison.Ordinal)
+            && int.TryParse(id.AsSpan(ComponentGroupPrefix.Length), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out index);
+    }
+
+    private static void SetComponentGroupIndex(PcbParameterRecord record, int index)
+    {
+        var id = ComponentGroupPrefix + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        record.Parameters["ID"] = id;
+        if (record.OrderedParameters is { } ordered)
+            for (int i = 0; i < ordered.Count; i++)
+                if (string.Equals(ordered[i].Key, "ID", StringComparison.OrdinalIgnoreCase))
+                    ordered[i] = new KeyValuePair<string, string>(ordered[i].Key, id);
+    }
+
+    // Component classes (kind 1) list their members by designator: drop the removed one, unless
+    // another component still carries the same designator.
+    private void RemoveFromComponentClasses(PcbComponent component)
+    {
+        var designator = component.SourceDesignator;
+        if (string.IsNullOrEmpty(designator)) return;
+        if (_components.Any(c => string.Equals(c.SourceDesignator, designator, StringComparison.OrdinalIgnoreCase))) return;
+        foreach (var cls in _classes.Where(k => k.Kind == "1"))
+            cls.Members.RemoveAll(m => string.Equals(m, designator, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Removes a pad from the document.</summary>
@@ -418,6 +529,14 @@ public sealed class PcbDocument : IPcbDocument
     public int RemoveAll<T>(Func<T, bool> predicate) where T : class
     {
         ArgumentNullException.ThrowIfNull(predicate);
+        if (typeof(T) == typeof(PcbComponent))
+        {
+            // Components own primitives by position, so remove them one at a time to keep the rest consistent.
+            var doomed = _components.Where(c => predicate((T)(object)c)).ToList();
+            foreach (var component in doomed) RemoveComponent(component);
+            return doomed.Count;
+        }
+
         return GetPrimitiveBackingList<T>().RemoveAll(x => predicate(x));
     }
 
