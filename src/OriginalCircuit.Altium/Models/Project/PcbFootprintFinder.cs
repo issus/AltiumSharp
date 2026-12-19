@@ -12,7 +12,7 @@ public sealed record PcbFootprintSource(PcbComponent Footprint, string? LibraryP
 /// Finds the footprint a schematic part names (the model name of its current PCB footprint
 /// implementation) in a set of PCB libraries: libraries already open, library files, and folders of
 /// them. Files are opened only when needed, those whose file name contains the footprint name first.
-/// Pass <see cref="Find"/> as <see cref="PcbUpdateOptions.FindFootprint"/>.
+/// Pass <see cref="Find(PhysicalComponent)"/> as <see cref="PcbUpdateOptions.FindFootprint"/>.
 /// </summary>
 public sealed class PcbFootprintFinder
 {

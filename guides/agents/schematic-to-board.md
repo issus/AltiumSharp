@@ -115,6 +115,12 @@ the board part, set by `Apply` for a placed one. `IsApplied` and `Error` say wha
 A board part with no schematic part, such as a fiducial or mounting hole placed on the board
 only, is listed as `RemoveComponent` but kept unless you ask.
 
+Nets go to the board under their `PhysicalName`, the name Altium gives them. It follows the
+project's net-naming options: room names, sheet numbers, harness names and which objects may name
+a net ([projects and netlists](projects-and-netlists.md#use-physical-designators-for-pins-in-repeated-sheets)).
+So a board Altium updated shows no net changes, even on a 30-sheet design with harnesses and
+strict hierarchy.
+
 ## Choose where new parts go
 
 New parts go in columns to the right of the board outline, top down. To put them somewhere

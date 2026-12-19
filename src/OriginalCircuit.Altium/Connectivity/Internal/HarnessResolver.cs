@@ -63,6 +63,7 @@ internal static class HarnessResolver
                     if (string.IsNullOrEmpty(text))
                         continue;
                     var qualified = $"{scope}{name}.{text}";
+                    elem.HarnessName ??= $"{name}.{text}";
                     if (!byQualified.TryGetValue(qualified, out var list))
                         byQualified[qualified] = list = new List<Element>();
                     list.Add(elem);

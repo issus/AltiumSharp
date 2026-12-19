@@ -57,11 +57,21 @@ public sealed class SchematicNet
     public string Name { get; internal set; }
 
     /// <summary>
-    /// The net's name on the board, as Altium names it when it compiles the project. It is <see cref="Name"/>
-    /// except in a sheet used more than once (a multi-channel design): a net that stays inside one
-    /// channel gets the channel's room name after it (<c>MISO_3V3</c> in the <c>SPI_SHIFT</c> channel is
-    /// <c>MISO_3V3_SPI_SHIFT</c>), and an automatically named net is named after the physical designator
-    /// (<c>NetC14_SPI_SHIFT_2</c>). Filled by <see cref="ProjectNetlistBuilder"/>; a single-sheet netlist keeps the name.
+    /// The net's name on the board, as Altium names it when it compiles the project, following the project's
+    /// net-naming options (Project Options » Options):
+    /// <list type="bullet">
+    /// <item>The name comes from a net label or harness member (<c>Bundle.Member</c>), then a power port, then a
+    /// port or sheet entry when those may name nets; power ports come first when they take priority, and the
+    /// highest sheet's name wins when higher-level names take priority.</item>
+    /// <item>A name from a repeated sheet takes the channel's room name (<c>MISO_3V3</c> in the <c>SPI_SHIFT</c>
+    /// channel is <c>MISO_3V3_SPI_SHIFT</c>). With sheet numbers appended to local nets, a name from a sheet the
+    /// net does not leave takes the sheet's <c>SheetNumber</c> (<c>FB_11</c>). Either goes before a pair's
+    /// <c>_P</c> or <c>_N</c> (<c>ADC0_26_N</c>).</item>
+    /// <item>A net nothing names is named after the physical designator of its lowest pin
+    /// (<c>NetC14_SPI_SHIFT_2</c>), on the highest sheet when higher-level names take priority.</item>
+    /// </list>
+    /// So it can differ from <see cref="Name"/>, the name used to find nets in the schematic. Filled by
+    /// <see cref="ProjectNetlistBuilder"/>; a single-sheet netlist keeps the name.
     /// </summary>
     public string PhysicalName { get; internal set; }
 

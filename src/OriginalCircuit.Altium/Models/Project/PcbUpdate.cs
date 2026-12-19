@@ -287,8 +287,9 @@ public sealed class PcbUpdate
             var placed = Place(change.Component!, source, placement, options);
             foreach (var pad in placed.Pads.OfType<PcbPad>())
                 if (pad.Designator is { } d && nets.TryGetValue(d, out var net) && net is not null) pad.Net = net;
+            var designator = placed.Designator ?? change.Component!.Designator;
             foreach (var objectClass in classes)
-                if (!objectClass.Members.Contains(placed.Designator, StringComparer.OrdinalIgnoreCase)) objectClass.Members.Add(placed.Designator);
+                if (!objectClass.Members.Contains(designator, StringComparer.OrdinalIgnoreCase)) objectClass.Members.Add(designator);
             Redirect(old, placed);
             change.IsApplied = true;
         }
@@ -309,7 +310,7 @@ public sealed class PcbUpdate
             switch (change.Kind)
             {
                 case PcbChangeKind.ChangeDesignator when placed is not null:
-                    RenameClassMembers(placed.Designator, change.To!);
+                    RenameClassMembers(placed.Designator ?? change.From ?? string.Empty, change.To!);
                     placed.Designator = change.To!;
                     placed.SourceDesignator = change.Component!.LogicalDesignator;
                     change.IsApplied = true;

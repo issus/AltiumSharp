@@ -1060,8 +1060,10 @@ more than once they get the project's designator format, with Altium's keywords 
 Records with one designator merge into one component only as its parts (U1A, U1B): different
 part numbers from the same library symbol.
 `ProjectNetlistBuilder.Build(hierarchy)` builds a netlist from the same in-memory hierarchy.
-Its nets carry the names Altium gives them on the board (`SchematicNet.PhysicalName`: a net
-inside one channel of a repeated sheet takes the room name, as in `MISO_3V3_SPI_SHIFT`), and its
+Its nets carry the names Altium gives them on the board (`SchematicNet.PhysicalName`). They follow
+the project's net-naming options: room names on repeated sheets (`MISO_3V3_SPI_SHIFT`), sheet
+numbers on local nets (`FB_11`, `ADC0_26_N`), harness names (`ADC.ADC_CLK_1`), and whether ports
+and sheet entries name nets, power ports take priority, and higher-level names win. Its
 pins the physical designator and instance path (`NetPin.PhysicalDesignator`, `PhysicalKey`,
 `UniqueIdPath`). No ERC markers are reported on pins (`NetPin.NoErc`, `HasNoErc`) and nets
 (`SchematicNet.NoErcs`).

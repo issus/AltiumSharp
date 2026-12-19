@@ -477,4 +477,111 @@ public class ProjectNetlistTests : IDisposable
             Assert.Equal($"CS{k}", net!.PhysicalName);
         }
     }
+
+    // ---- names on the board ----
+
+    /// <summary>
+    /// A parent (sheet 1) and a child (sheet 7) under the given [Design] options. The child has a local label LOCAL,
+    /// a local pair member DATA_P, a label LINKED on a net that leaves through port LINK, and an unlabelled net that
+    /// leaves through port AUTO to P3 on the parent (its own pin is A1). The parent has a local label TOP.
+    /// </summary>
+    private async Task<ProjectNetlist> NamingDesign(string design)
+    {
+        await WriteDoc("nparent.SchDoc", doc =>
+        {
+            doc.AddPrimitive(new SchParameter { Name = "SheetNumber", Value = "1" });
+            var symbol = new SchSheetSymbol
+            {
+                Location = At(1000, 2000),
+                XSize = Coord.FromMils(500),
+                YSize = Coord.FromMils(400),
+                FileName = "nchild.SchDoc",
+                SheetName = "U_CHILD",
+            };
+            symbol.AddEntry(new SchSheetEntry { Side = 1, DistanceFromTop = Coord.FromMils(100), Name = "LINK" });
+            symbol.AddEntry(new SchSheetEntry { Side = 1, DistanceFromTop = Coord.FromMils(200), Name = "AUTO" });
+            doc.AddPrimitive(symbol);
+            doc.AddPrimitive(Wire(1500, 1900, 2000, 1900));
+            doc.AddComponent(Comp("P1", "1", 2000, 1900));
+            doc.AddPrimitive(Wire(1500, 1800, 2000, 1800));
+            doc.AddComponent(Comp("P3", "1", 2000, 1800));
+            doc.AddPrimitive(Wire(3000, 3000, 3200, 3000));
+            doc.AddComponent(Comp("P2", "1", 3000, 3000));
+            doc.AddPrimitive(new SchNetLabel { Text = "TOP", Location = At(3200, 3000) });
+        });
+        await WriteDoc("nchild.SchDoc", doc =>
+        {
+            doc.AddPrimitive(new SchParameter { Name = "SheetNumber", Value = "7" });
+            doc.AddPrimitive(Wire(0, 0, 200, 0));
+            doc.AddComponent(Comp("C1", "1", 0, 0));
+            doc.AddPrimitive(new SchNetLabel { Text = "LOCAL", Location = At(200, 0) });
+            doc.AddPrimitive(Wire(0, 400, 200, 400));
+            doc.AddComponent(Comp("C2", "1", 0, 400));
+            doc.AddPrimitive(new SchNetLabel { Text = "DATA_P", Location = At(200, 400) });
+            doc.AddPrimitive(new SchPort { Name = "LINK", Location = At(500, 800), Width = Coord.FromMils(200), ConnectedEnd = 1 });
+            doc.AddPrimitive(Wire(500, 800, 1000, 800));
+            doc.AddComponent(Comp("C3", "1", 1000, 800));
+            doc.AddPrimitive(new SchNetLabel { Text = "LINKED", Location = At(700, 800) });
+            doc.AddPrimitive(new SchPort { Name = "AUTO", Location = At(500, 1200), Width = Coord.FromMils(200), ConnectedEnd = 1 });
+            doc.AddPrimitive(Wire(500, 1200, 1000, 1200));
+            doc.AddComponent(Comp("A1", "1", 1000, 1200));
+        });
+
+        var path = Path.Combine(_dir, "naming.PrjPcb");
+        await File.WriteAllTextAsync(path, "[Design]\r\nVersion=1.0\r\nHierarchyMode=0\r\n" + design +
+            "\r\n[Document1]\r\nDocumentPath=nparent.SchDoc\r\n\r\n[Document2]\r\nDocumentPath=nchild.SchDoc\r\n");
+        return await ProjectNetlistBuilder.BuildAsync(await AltiumLibrary.OpenProjectAsync(path));
+    }
+
+    private static string[] BoardNames(ProjectNetlist pnl) =>
+        new[] { "P2", "C1", "C2", "C3", "A1" }.Select(d => pnl.NetForPin(d, "1")!.PhysicalName).ToArray();
+
+    [Fact]
+    public async Task By_Default_Nets_Keep_Their_Names_On_The_Board()
+    {
+        var pnl = await NamingDesign(string.Empty);
+
+        // Ports may name nets, so the unlabelled net is AUTO.
+        Assert.Equal(new[] { "TOP", "LOCAL", "DATA_P", "LINKED", "AUTO" }, BoardNames(pnl));
+    }
+
+    [Fact]
+    public async Task Local_Nets_Take_Their_Sheet_Number_When_The_Project_Asks()
+    {
+        var pnl = await NamingDesign(
+            "AllowPortNetNames=0\r\nAllowSheetEntryNetNames=0\r\nAppendSheetNumberToLocalNets=1\r\nNameNetsHierarchically=1\r\n");
+
+        // LOCAL and TOP stay on their sheets and take its number, before a pair's _P; LINKED leaves its sheet and
+        // keeps its name; nothing may name the last net, so it is named after the pin on the higher sheet (P3, not A1).
+        Assert.Equal(new[] { "TOP_1", "LOCAL_7", "DATA_7_P", "LINKED", "NetP3_1" }, BoardNames(pnl));
+        Assert.Equal("LOCAL", pnl.NetForPin("C1", "1")!.Name);
+    }
+
+    [SkippableFact]
+    public async Task Every_Net_Of_A_Harnessed_Strict_Hierarchical_Design_Is_Named_As_On_Its_Board()
+    {
+        // A private Altium design: 30 sheets, harnesses, differential pairs, repeated sheets inside repeated sheets,
+        // power ports local to each sheet, sheet numbers appended to local nets and ports not naming nets.
+        var dir = Path.Combine(AgentGuides.AgentGuideTest.RepoRoot, "PrivateTestData", "Coherent Digitiser");
+        Skip.IfNot(File.Exists(Path.Combine(dir, "Coherent-Digitiser-8CH.PrjPcb")), "Private test data not available");
+        var hierarchy = await ProjectHierarchy.LoadAsync(await AltiumLibrary.OpenProjectAsync(Path.Combine(dir, "Coherent-Digitiser-8CH.PrjPcb")));
+        var netlist = ProjectNetlistBuilder.Build(hierarchy);
+        var board = (Models.Pcb.PcbDocument)await AltiumLibrary.OpenPcbDocAsync(Path.Combine(dir, "Coherent Digitiser.PcbDoc"));
+
+        var padNets = new Dictionary<(string, string), string>();
+        foreach (var part in board.Components.Cast<Models.Pcb.PcbComponent>())
+            foreach (var pad in part.Pads.Cast<Models.Pcb.PcbPad>())
+                if (part.SourceUniqueId is { } path && pad.Designator is { } pin && board.GetNetName(pad.NetIndex) is { } name)
+                    padNets.TryAdd((path, pin), name);
+        var pins = netlist.Nets.SelectMany(n => n.Pins.Select(p => (Net: n, Path: hierarchy.FindComponentByUniqueIdPath(p.UniqueIdPath!)!.BoardUniqueIdPath, p.PinDesignator)))
+            .Where(x => padNets.ContainsKey((x.Path, x.PinDesignator))).ToList();
+        Assert.True(pins.Count > 1500);
+        Assert.All(pins, x => Assert.Equal(padNets[(x.Path, x.PinDesignator)], x.Net.PhysicalName));
+
+        var names = netlist.Nets.Select(n => n.PhysicalName).ToHashSet();
+        Assert.Superset(new HashSet<string> { "LED_0_23", "ADC0_26_N", "CAN_22_H", "ADC.ADC_CLK_1", "AIN1_U_Analogue1_N", "NetJ3_1" }, names);
+
+        // So the board needs no changes.
+        Assert.Empty(Models.Project.PcbUpdate.Compare(hierarchy, netlist, board).Changes);
+    }
 }

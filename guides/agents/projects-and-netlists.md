@@ -203,6 +203,8 @@ var dacOutput = netlist.NetForPin("IC1", "2");
 - A net label in a repeated sheet also gives one net per channel, under the same name.
   `net.PhysicalName` is the name on the board, with the room name added as Altium adds it
   (`MISO_3V3_SPI_SHIFT`); see the next section.
+- A `Repeat(CS)` sheet entry on a `Repeat(...)` sheet symbol joins each channel's port `CS` to one
+  member of the bus it is wired to on the parent (channel 1 to `CS1` of `CS[1..20]`).
 
 ## Use physical designators for pins in repeated sheets
 
@@ -217,10 +219,24 @@ foreach (var net in netlist.Nets.Where(n => n.PhysicalName != n.Name))
     Console.WriteLine($"{net.Name} is {net.PhysicalName} on the board");
 ```
 
-- A net that stays inside one channel takes the room name (`MISO_3V3_SPI_SHIFT`); a net named by
-  a power port or a global label keeps its name; an `Auto` net is named after the physical
-  designator (`NetIC5_SPI_SHIFT_3`). On the MAX5719 breakout every `PhysicalName` matches a net on
-  the board.
+- `PhysicalName` follows the project's net-naming options, read from the `.PrjPcb` as Altium
+  stores them (Project Options » Options):
+  - **Which object names the net.** A net label or harness member (`ADC.ADC_CLK`) names it first,
+    then a power port, then a port or sheet entry, if ports or sheet entries may name nets
+    (`AllowPortNetNames`, `AllowSheetEntryNetNames`).
+  - **Priority options.** `PowerPortNamesTakePriority` puts power ports first.
+    `NameNetsHierarchically` makes the name on the highest sheet win.
+  - **Repeated sheets.** A name from a repeated sheet takes the room name (`MISO_3V3_SPI_SHIFT`).
+  - **Sheet numbers.** With `AppendSheetNumberToLocalNets`, a name from a sheet the net doesn't
+    leave takes the sheet's `SheetNumber` parameter (`FB_11`; the top sheet's harness nets become
+    `ADC.ADC_CLK_1`).
+  - **Pairs.** Either suffix goes before a trailing `_P` or `_N`, or before the last part of a
+    differential pair's name (`ADC0_26_N`, `CAN_22_H`).
+  - **Unnamed nets.** A net nothing may name is named after the physical designator of its lowest
+    pin (`NetIC5_SPI_SHIFT_3`); with `NameNetsHierarchically`, the lowest pin on the highest sheet.
+  - **Checked against real boards.** Every `PhysicalName` matches the board on six designs
+    Altium updated, 636 nets in all. One has 30 sheets, harnesses, differential pairs, strict
+    hierarchy and sheet numbers; one uses `Repeat(CS)` entries.
 - `pin.UniqueIdPath` is the component's instance path, what a board component's `SourceUniqueId`
   holds. Use it to find the pin's part on the board: a board that shows logical designators has
   two `IC5`s.

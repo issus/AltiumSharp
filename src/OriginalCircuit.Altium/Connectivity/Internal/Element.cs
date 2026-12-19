@@ -54,6 +54,9 @@ internal sealed class Element
     /// <summary>The scope of <see cref="IntrinsicName"/>.</summary>
     public NetScope IntrinsicScope { get; set; }
 
+    /// <summary>For a harness connector's member entry, its qualified name <c>Bundle.Member</c>, which can name the net.</summary>
+    public string? HarnessName { get; set; }
+
     // ---- pin metadata (Kind == Pin) ----
     public string? ComponentDesignator { get; set; }
     public string? PinDesignator { get; set; }
