@@ -361,8 +361,9 @@ findings.ForEach(Console.WriteLine);
 
 ## Limits
 
-- **No library-to-library copy helper.** `Add` takes the object as it is: copy 3D models
-  (footprints) and renumber fonts (symbols) yourself, as above.
+- **`Add` shares the object.** It brings a footprint's 3D models and a symbol's fonts, but both
+  libraries then hold the same object, so an edit shows in each. Add `footprint.Copy()` to edit
+  one apart; symbols have no `Copy`, so open the source library again for a second object.
 - **No IntLib.** Integrated libraries (`.IntLib`) are not read or written; extract their sources
   in Altium first.
 - **No geometric checks.** Pad-to-pad clearance, silk over pads, paste ratios and IPC naming

@@ -324,8 +324,9 @@ Console.WriteLine($"{poured} poured copper regions");
   geometry you write yourself, and scope expressions are not evaluated.
 - **No connectivity.** Nets come from the `NetIndex` stored on each primitive. Whether a net's
   copper actually connects, or is shorted to another, is not computed.
-- **No board-level mechanical layer types.** `PcbLibrary.MechanicalLayers` exists for libraries;
-  a board does not say which mechanical layer is the courtyard or assembly layer.
+- **Mechanical layer kinds only where Altium saved them.** `board.MechanicalLayers` gives each
+  layer's kind (courtyard, assembly, 3D body) and its pair, as the board's settings hold them; a
+  board whose layers were never given a kind says nothing about which is the courtyard.
 - **Lengths.** `PcbNet.RoutedLength` and similar fields hold what Altium last saved, if anything;
   they are not recomputed. Sum track lengths yourself for a current figure.
 - **Panels.** In a panel (`board.EmbeddedBoards`) the tiled boards are references to other files;
