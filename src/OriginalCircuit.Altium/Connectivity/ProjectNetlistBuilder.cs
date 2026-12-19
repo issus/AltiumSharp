@@ -186,6 +186,21 @@ public static class ProjectNetlistBuilder
                 if (!ReferenceEquals(sym, b.Symbol))
                     continue;
 
+                // "Repeat(CS)" on a Repeat(...) symbol hands each channel one member of the bus it is wired to on
+                // the parent: channel k's port CS joins the k-th member of CS[1..20], net CS<k>.
+                if (RepeatedEntryName(entry.Name) is { } repeated)
+                {
+                    var repeat = b.Symbol.Repeat;
+                    var position = (b.Child.ChannelIndex ?? repeat.FirstInstance) - repeat.FirstInstance;
+                    var member = BusMember(b.Parent.Doc, repeated, position)
+                        ?? repeated + (b.Child.ChannelIndex ?? repeat.FirstInstance).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    if (repByNameSheet.TryGetValue((b.Parent.Id, member), out var memberRep))
+                        foreach (var (port, portElem) in b.Child.Graph!.Ports)
+                            if (NameEq(port.Name, repeated))
+                                uf.Union(memberRep, portElem.Id);
+                    continue;
+                }
+
                 // A ranged entry (e.g. "D[0..7]") carries a bus bundle: bridge each member net (D0..D7)
                 // between the parent and child sheets by name.
                 if (BusRange.TryExpand(entry.Name, out var members))
@@ -205,6 +220,26 @@ public static class ProjectNetlistBuilder
                 }
             }
         }
+    }
+
+    // The port name in a "Repeat(name)" sheet entry, or null.
+    private static string? RepeatedEntryName(string? entryName)
+    {
+        var name = (entryName ?? string.Empty).Trim();
+        if (name.Length < 9 || !name.StartsWith("Repeat(", StringComparison.OrdinalIgnoreCase) || name[^1] != ')')
+            return null;
+        var inner = name[7..^1].Trim();
+        return inner.Length == 0 || inner.Contains(',') ? null : inner;
+    }
+
+    // The member at a position of the parent's bus named after a repeated entry (CS[1..20]), or null with no such bus.
+    private static string? BusMember(SchDocument parent, string busName, int position)
+    {
+        foreach (var label in parent.NetLabels.OfType<SchNetLabel>())
+            if (label.Text is { } text && text.StartsWith(busName + "[", StringComparison.OrdinalIgnoreCase)
+                && BusRange.TryExpand(text, out var members) && position >= 0 && position < members.Count)
+                return members[position];
+        return null;
     }
 
     private static bool NameEq(string? a, string? b) =>

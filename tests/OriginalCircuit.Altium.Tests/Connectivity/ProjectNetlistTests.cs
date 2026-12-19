@@ -425,4 +425,56 @@ public class ProjectNetlistTests : IDisposable
         Assert.Empty(variant.UnmatchedVariations);
         Assert.Throws<KeyNotFoundException>(() => hierarchy.ApplyVariant("Missing"));
     }
+
+    // ---- repeated entries ----
+
+    private static CoordPoint At(int x, int y) => new(Coord.FromMils(x), Coord.FromMils(y));
+
+    [Fact]
+    public async Task A_Repeat_Entry_Hands_Each_Channel_One_Member_Of_The_Bus()
+    {
+        // Each channel's port CS ...
+        await WriteDoc("tchild.SchDoc", doc =>
+        {
+            doc.AddPrimitive(new SchPort { Name = "CS", Location = At(500, 500), Width = Coord.FromMils(200), ConnectedEnd = 1 });
+            doc.AddPrimitive(Wire(500, 500, 1000, 500));
+            doc.AddComponent(Comp("X1", "1", 1000, 500));
+        });
+
+        // ... reaches the parent through a Repeat(CS) entry wired to the bus CS[1..3]: channel k takes CS<k>.
+        await WriteDoc("tparent.SchDoc", doc =>
+        {
+            var symbol = new SchSheetSymbol
+            {
+                Location = At(1000, 2000),
+                XSize = Coord.FromMils(500),
+                YSize = Coord.FromMils(400),
+                FileName = "tchild.SchDoc",
+                SheetName = "Repeat(CH,1,3)",
+                NameLabel = new SchLabel { Text = "Repeat(CH,1,3)" },
+            };
+            symbol.AddEntry(new SchSheetEntry { Side = 1, DistanceFromTop = Coord.FromMils(100), Name = "Repeat(CS)" });
+            doc.AddPrimitive(symbol);
+            doc.AddPrimitive(new SchNetLabel { Text = "CS[1..3]", Location = At(1700, 1900) });
+            for (var k = 1; k <= 3; k++)
+            {
+                var y = 3000 + k * 200;
+                doc.AddPrimitive(Wire(2800, y, 3000, y));
+                doc.AddComponent(Comp($"P{k}", "1", 3000, y));
+                doc.AddPrimitive(new SchNetLabel { Text = $"CS{k}", Location = At(2800, y) });
+            }
+        });
+
+        var pnl = await ProjectNetlistBuilder.BuildAsync(await Project("tparent.SchDoc", "tchild.SchDoc"));
+
+        var channels = pnl.Sheets.Where(s => s.FileName == "tchild.SchDoc").OrderBy(s => s.ChannelIndex).ToList();
+        Assert.Equal(3, channels.Count);
+        for (var k = 1; k <= 3; k++)
+        {
+            var net = pnl.NetForPin(channels[k - 1].Id, "X1", "1");
+            Assert.NotNull(net);
+            Assert.Equal(pnl.NetForPin($"P{k}", "1"), net);
+            Assert.Equal($"CS{k}", net!.PhysicalName);
+        }
+    }
 }

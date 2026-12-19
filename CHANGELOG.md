@@ -54,6 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- A `Repeat(CS)` sheet entry on a `Repeat(...)` sheet symbol did not connect: each channel's port `CS` was left off the parent's bus, so a 20-channel design had 60 nets split in two. Channel k's port now joins the k-th member of the bus the entry is wired to (`CS[1..20]`), or `CS<k>`.
 - Removing a component from a board left the remaining parts' parameter groups out of Altium's order: groups are kept in the order of their `Component#n` id as text, which renumbering upsets (`Component#10` becoming `#9` belongs after `#89`). They are now put back in order.
 - `SchDocument.PlaceComponent` lost the designator of a symbol built in code: such a symbol has only `DesignatorPrefix` and `Comment`, which the writers turn into its Designator and Comment parameters, so the placed part had no Designator parameter to take `SchPlacementOptions.Designator` and was saved as `C?`. A placed part now gets both parameters at placement, as every part Altium places has them, positioned beside the body.
 - The glTF export drew a bottom-side part as the mirror image of the part: it flipped the model's height only. Parts are now turned over, so pegs, pin 1 and polarity marks land where they are on the board (on the Coherent Digitiser, a connector's locating pegs moved from 1 mm off their holes to within 0.03 mm).
