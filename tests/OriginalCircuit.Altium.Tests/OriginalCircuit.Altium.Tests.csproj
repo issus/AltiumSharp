@@ -31,6 +31,8 @@
     <ProjectReference Include="..\..\src\OriginalCircuit.Altium.Rendering.Raster\OriginalCircuit.Altium.Rendering.Raster.csproj" />
     <ProjectReference Include="..\..\src\OriginalCircuit.Altium.Rendering.Svg\OriginalCircuit.Altium.Rendering.Svg.csproj" />
     <ProjectReference Include="..\..\src\OriginalCircuit.Altium.Rendering.Gltf\OriginalCircuit.Altium.Rendering.Gltf.csproj" />
+    <!-- The glTF scene builder's tests construct it directly, and its constructor names the mesh builder type. -->
+    <ProjectReference Include="..\..\shared\OriginalCircuit.Mech.GLTF\src\OriginalCircuit.Mech.GLTF\OriginalCircuit.Mech.GLTF.csproj" />
     <!-- The Altium packages reference these shared Eda projects with PrivateAssets=all (they are
          bundled into the published packages, not exposed as transitive references). In-repo
          consumers that use Eda types directly must therefore reference them explicitly. -->

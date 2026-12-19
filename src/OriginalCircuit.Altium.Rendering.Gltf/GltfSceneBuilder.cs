@@ -388,7 +388,7 @@ internal sealed class GltfSceneBuilder
             double w = size.X.ToMm(), h = size.Y.ToMm();
             if (w <= 0 || h <= 0) continue;
             double exp = EffectiveMaskExpansion(pad.SolderMaskExpansionMode, pad.SolderMaskExpansion.ToMm(), padRuleExp);
-            openings.Add(PadContour(P(pad.Location), w + (2 * exp), h + (2 * exp), pad.Rotation, shape, pad.CornerRadiusPercentage));
+            openings.Add(PadContour(P(pad.CopperCenter(top ? 1 : 32)), w + (2 * exp), h + (2 * exp), pad.Rotation, shape, pad.CornerRadiusPercentage));
         }
 
         foreach (var via in Vias)
@@ -1193,7 +1193,7 @@ internal sealed class GltfSceneBuilder
     }
 
     // Returns the copper contour a pad contributes to the given layer, or null.
-    private List<Vec2>? PadContourForLayer(PcbPad pad, int layerId)
+    internal List<Vec2>? PadContourForLayer(PcbPad pad, int layerId)
     {
         bool throughHole = pad.HoleSize.ToMm() > 0;
         CoordPoint size;
@@ -1213,7 +1213,8 @@ internal sealed class GltfSceneBuilder
 
         double w = size.X.ToMm(), h = size.Y.ToMm();
         if (w <= 0 || h <= 0) return null;
-        return PadContour(P(pad.Location), w, h, pad.Rotation, shape, pad.CornerRadiusPercentage);
+        // Copper offset from its hole (a pin-in-paste pad) sits at its offset; the hole stays at Location.
+        return PadContour(P(pad.CopperCenter(layerId)), w, h, pad.Rotation, shape, pad.CornerRadiusPercentage);
     }
 
     private List<Vec2> PadContour(Vec2 center, double w, double h, double rotationDeg, PadShape shape, int cornerPercent)
@@ -1247,7 +1248,7 @@ internal sealed class GltfSceneBuilder
 
     // The pad's drill as a hole ring to subtract from its copper (so a through-hole reads as an
     // annulus with the plated barrel / open hole showing through), or null for a holeless SMD pad.
-    private List<IReadOnlyList<Vec2>>? PadHole(PcbPad pad)
+    internal List<IReadOnlyList<Vec2>>? PadHole(PcbPad pad)
     {
         double r = pad.HoleSize.ToMm() / 2.0;
         if (r <= 0) return null;
@@ -1255,7 +1256,8 @@ internal sealed class GltfSceneBuilder
         if (pad.HoleType == PadHoleType.Slot && pad.HoleSlotLength > 0)
         {
             double len = Coord.FromRaw(pad.HoleSlotLength).ToMm();
-            double rad = pad.HoleRotation * Math.PI / 180.0;
+            // The slot runs along the pad's X in the pad's turned frame, then any hole rotation of its own.
+            double rad = (pad.Rotation + pad.HoleRotation) * Math.PI / 180.0;
             var ax = new Vec2(Math.Cos(rad), Math.Sin(rad));
             double half = Math.Max(0, (len / 2.0) - r);
             return [Shapes.Capsule(c - (ax * half), c + (ax * half), pad.HoleSize.ToMm(), Caps(r))];

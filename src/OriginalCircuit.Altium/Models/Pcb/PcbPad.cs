@@ -729,30 +729,41 @@ public sealed class PcbPad : IPcbPad
     /// </summary>
     internal (byte Top, byte Middle, byte Bottom)? MainBlockBaseShapes { get; set; }
 
+    /// <summary>
+    /// The centre of the pad's copper on a copper layer: <see cref="Location"/> (the centre of the hole) moved by
+    /// that layer's offset from the hole (<see cref="OffsetXFromHoleCenter"/>, <see cref="OffsetYFromHoleCenter"/>),
+    /// turned with the pad. A pad whose copper is not offset, the usual case, has its copper centred on its location.
+    /// </summary>
+    /// <param name="layerId">The copper layer: 1 for the top, 32 for the bottom, 2 to 31 for the mid layers. Any
+    /// other layer has no offset.</param>
+    public CoordPoint CopperCenter(int layerId)
+    {
+        if (layerId is < 1 or > 32)
+            return Location;
+        double offsetX = OffsetXFromHoleCenter[layerId - 1], offsetY = OffsetYFromHoleCenter[layerId - 1];
+        if (offsetX == 0 && offsetY == 0)
+            return Location;
+        if (Rotation == 0)
+            return Location.Offset(Coord.FromRaw((int)offsetX), Coord.FromRaw((int)offsetY));
+        var rad = Rotation * System.Math.PI / 180.0;
+        return Location.Offset(
+            Coord.FromRaw((int)System.Math.Round(offsetX * System.Math.Cos(rad) - offsetY * System.Math.Sin(rad))),
+            Coord.FromRaw((int)System.Math.Round(offsetX * System.Math.Sin(rad) + offsetY * System.Math.Cos(rad))));
+    }
+
     /// <inheritdoc />
     public CoordRect Bounds
     {
         get
         {
-            // The top copper is centred at its offset from the hole (Location), turned with the pad.
-            var center = Location;
-            double offsetX = OffsetXFromHoleCenter[0], offsetY = OffsetYFromHoleCenter[0];
+            // Around the copper of the pad's own layer (the top for a through-hole pad), at its offset from the hole.
+            var center = CopperCenter(Layer is >= 1 and <= 32 ? Layer : 1);
             if (Rotation == 0)
-            {
-                if (offsetX != 0 || offsetY != 0)
-                    center = Location.Offset(Coord.FromRaw((int)offsetX), Coord.FromRaw((int)offsetY));
                 return CoordRect.FromCenter(center, SizeTop.X, SizeTop.Y);
-            }
             // Axis-aligned bounding box of the rotated pad rectangle: a rotated W x H rectangle
             // spans (W*|cos| + H*|sin|) x (W*|sin| + H*|cos|). Without this, a rotated pad reports
             // a too-small extent and gets clipped by AutoZoom framing.
             var rad = Rotation * System.Math.PI / 180.0;
-            if (offsetX != 0 || offsetY != 0)
-            {
-                center = Location.Offset(
-                    Coord.FromRaw((int)System.Math.Round(offsetX * System.Math.Cos(rad) - offsetY * System.Math.Sin(rad))),
-                    Coord.FromRaw((int)System.Math.Round(offsetX * System.Math.Sin(rad) + offsetY * System.Math.Cos(rad))));
-            }
             var cos = System.Math.Abs(System.Math.Cos(rad));
             var sin = System.Math.Abs(System.Math.Sin(rad));
             var width = SizeTop.X * cos + SizeTop.Y * sin;

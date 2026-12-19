@@ -478,7 +478,9 @@ public sealed class PcbRealisticRenderer
             var shape = bottom ? pad.ShapeBottom : pad.ShapeTop;
             if (size.X <= Coord.Zero || size.Y <= Coord.Zero) continue;
 
-            var copper = PadContour(pad.Location, size.X, size.Y, shape, pad.CornerRadiusPercentage,
+            // Copper offset from its hole (a pin-in-paste pad) is drawn at its offset; the hole stays at Location.
+            var center = pad.CopperCenter(bottom ? 32 : 1);
+            var copper = PadContour(center, size.X, size.Y, shape, pad.CornerRadiusPercentage,
                 Coord.Zero, pad.Rotation);
 
             bool tented = bottom ? pad.IsTentingBottom : pad.IsTentingTop;
@@ -488,7 +490,7 @@ public sealed class PcbRealisticRenderer
                 // From-Rule pads use the resolved design-rule expansion; manual pads use their own value.
                 var expansion = EffectiveSolderMaskExpansion(
                     pad.SolderMaskExpansionMode, pad.SolderMaskExpansion, padRuleExp);
-                (ox, oy) = PadContour(pad.Location, size.X, size.Y, shape, pad.CornerRadiusPercentage,
+                (ox, oy) = PadContour(center, size.X, size.Y, shape, pad.CornerRadiusPercentage,
                     expansion, pad.Rotation);
             }
             features.Add(new MetalFeature(copper.X, copper.Y, ox, oy, !tented));
