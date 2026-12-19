@@ -1,6 +1,10 @@
 # OriginalCircuit.Altium V2 - API Reference
 
 > Comprehensive API documentation for the OriginalCircuit.Altium library.
+>
+> **AI agents and LLMs:** start with the task-oriented [agent guides](guides/agents/README.md): short
+> recipes, each compiled and run by the test suite, for design review, creating footprints, symbols and
+> schematics, placing parts from libraries and databases, and rendering boards.
 
 ## Table of Contents
 
@@ -14,6 +18,8 @@
   - [Schematic Symbol Library (SchLib)](#schematic-symbol-library-schlib)
   - [Deterministic Output](#deterministic-output)
   - [Schematic Document (SchDoc)](#schematic-document-schdoc)
+  - [Placing Components on a Sheet](#placing-components-on-a-sheet)
+  - [Database Libraries (DbLib)](#database-libraries-dblib)
   - [PCB Document (PcbDoc)](#pcb-document-pcbdoc)
 - [Loading Files](#loading-files)
   - [High-Level API (AltiumLibrary)](#high-level-api-altiumlibrary)
@@ -24,6 +30,9 @@
 - [Rendering](#rendering)
   - [Raster (PNG and JPEG)](#raster-png-and-jpeg)
   - [SVG](#svg)
+  - [Boards (PcbDocument)](#boards-pcbdocument)
+  - [Photorealistic Board View](#photorealistic-board-view)
+  - [3D Models (glTF)](#3d-models-gltf)
   - [CoordTransform](#coordtransform)
   - [Layer Colors](#layer-colors)
 - [PCB Fluent Builders](#pcb-fluent-builders)
@@ -55,6 +64,8 @@ OriginalCircuit.Altium reads and writes Altium Designer files:
 | `OriginalCircuit.Altium.Rendering.Core` | Rendering abstractions |
 | `OriginalCircuit.Altium.Rendering.Raster` | PNG output via SkiaSharp |
 | `OriginalCircuit.Altium.Rendering.Svg` | SVG output (no external deps) |
+| `OriginalCircuit.Altium.Rendering.Gltf` | 3D board models (glTF 2.0 / GLB) with placed component bodies |
+| `OriginalCircuit.Altium.Database` | Reads a DbLib's database (SQL Server, or any ADO.NET connection) and places its parts |
 
 ---
 
@@ -69,6 +80,9 @@ OriginalCircuit.Altium reads and writes Altium Designer files:
   <ProjectReference Include="path/to/src/OriginalCircuit.Altium.Rendering.Core/OriginalCircuit.Altium.Rendering.Core.csproj" />
   <ProjectReference Include="path/to/src/OriginalCircuit.Altium.Rendering.Raster/OriginalCircuit.Altium.Rendering.Raster.csproj" />
   <ProjectReference Include="path/to/src/OriginalCircuit.Altium.Rendering.Svg/OriginalCircuit.Altium.Rendering.Svg.csproj" />
+  <ProjectReference Include="path/to/src/OriginalCircuit.Altium.Rendering.Gltf/OriginalCircuit.Altium.Rendering.Gltf.csproj" />
+  <!-- Optional: for DbLib databases -->
+  <ProjectReference Include="path/to/src/OriginalCircuit.Altium.Database/OriginalCircuit.Altium.Database.csproj" />
 </ItemGroup>
 ```
 
@@ -78,7 +92,11 @@ OriginalCircuit.Altium reads and writes Altium Designer files:
 using OriginalCircuit.Altium;                       // AltiumLibrary facade
 using OriginalCircuit.Altium.Models.Pcb;             // PcbLibrary, PcbDocument, PcbComponent, etc.
 using OriginalCircuit.Altium.Models.Sch;             // SchLibrary, SchDocument, SchComponent, etc.
-using OriginalCircuit.Altium.Primitives;             // Coord, CoordPoint, CoordRect, enums
+using OriginalCircuit.Altium.Models.Project;         // AltiumProject, ProjectHierarchy
+using OriginalCircuit.Altium.Models.Database;        // DbLibFile, DbLibComponent
+using OriginalCircuit.Altium.Connectivity;           // ProjectNetlistBuilder, netlists
+using OriginalCircuit.Eda.Primitives;                // Coord, CoordPoint, CoordRect
+using OriginalCircuit.Eda.Enums;                     // PinOrientation, TextJustification, ...
 using OriginalCircuit.Altium.Extensions;             // .Mils(), .Mm() extension methods
 using OriginalCircuit.Altium.Serialization.Writers;  // PcbLibWriter, SchLibWriter, etc.
 using OriginalCircuit.Altium.Serialization.Readers;  // PcbLibReader, SchLibReader, etc.
@@ -86,6 +104,14 @@ using OriginalCircuit.Altium.Rendering;              // CoordTransform, RenderOp
 using OriginalCircuit.Altium.Rendering.Raster;       // RasterRenderer
 using OriginalCircuit.Altium.Rendering.Svg;          // SvgRenderer
 using OriginalCircuit.Altium.Diagnostics;            // AltiumDiagnostic, DiagnosticSeverity
+using OriginalCircuit.Altium.Rendering.Gltf;         // GltfRenderer, GltfRenderSettings
+using OriginalCircuit.Altium.Database;               // DbLibDatabase, DbLibConnectionString
+
+// A few enums exist both in OriginalCircuit.Eda.Enums and in the Altium models, with the Altium
+// values; with both namespaces imported, alias the Altium ones:
+using PinElectricalType = OriginalCircuit.Altium.Models.Sch.PinElectricalType;
+using PadShape = OriginalCircuit.Altium.Models.Pcb.PadShape;
+using PadHoleType = OriginalCircuit.Altium.Models.Pcb.PadHoleType;
 ```
 
 ---
@@ -95,7 +121,7 @@ using OriginalCircuit.Altium.Diagnostics;            // AltiumDiagnostic, Diagno
 ```csharp
 using OriginalCircuit.Altium;
 using OriginalCircuit.Altium.Models.Pcb;
-using OriginalCircuit.Altium.Primitives;
+using OriginalCircuit.Eda.Primitives;
 
 // Create a library with one footprint
 var lib = AltiumLibrary.CreatePcbLib();
@@ -122,7 +148,7 @@ The library uses a fixed-point integer coordinate system. The `Coord` struct han
 
 ### Coord (readonly struct)
 
-**Namespace:** `OriginalCircuit.Altium.Primitives`
+**Namespace:** `OriginalCircuit.Eda.Primitives`
 
 **Internal unit:** 10,000 units = 1 mil (thousandth of an inch), ~393,701 units = 1 mm
 
@@ -171,7 +197,8 @@ Coord.Abs(c1);
 double ratio = c1 / c2;
 
 // Formatting (supports "mil", "mm", "in", "raw" format specifiers)
-string s = c1.ToString("mm");    // e.g. "2.54mm"
+string s = c1.ToString("mm", CultureInfo.InvariantCulture);    // e.g. "2.54mm"
+string t = c1.ToString();                                       // mils, e.g. "100mil"
 ```
 
 ### Extension Methods
@@ -247,7 +274,7 @@ CoordRect.Empty                        // Empty rectangle
 
 ```csharp
 using OriginalCircuit.Altium.Models.Pcb;
-using OriginalCircuit.Altium.Primitives;
+using OriginalCircuit.Eda.Primitives;
 using OriginalCircuit.Altium.Serialization.Writers;
 
 var pcbLib = new PcbLibrary();
@@ -379,11 +406,35 @@ footprint.AddCustomPad(pad, land);   // pad becomes 1 x 1 mil round; land is lin
 - The 2D renderers and the glTF export draw a custom pad's copper from its regions and its solder-mask opening as the regions grown
   by the pad's mask expansion.
 
+### Slotted and Offset Holes
+
+A slotted hole is `HoleType = PadHoleType.Slot` with `HoleSlotLength` (raw `Coord` units) along
+the pad's X axis. It turns with the pad's `Rotation`, plus its own `HoleRotation`.
+
+A pin-in-paste pad has its copper offset from its hole. `Location` is the hole's centre, and
+`OffsetXFromHoleCenter`/`OffsetYFromHoleCenter` (32 entries, raw units, index 0 top, 31 bottom)
+place the copper in the pad's frame. `CopperCenter(layerId)` gives where each layer's copper
+lands. All the renderers draw both.
+
+```csharp
+var slot = PcbPad.Create("1").At(Coord.FromMm(0), Coord.FromMm(0))
+    .Size(Coord.FromMm(2.9), Coord.FromMm(1.4)).ThroughHole(Coord.FromMm(0.7)).Build();
+slot.HoleType = PadHoleType.Slot;
+slot.HoleSlotLength = Coord.FromMm(2.2).ToRaw();
+slot.Rotation = 90;                                    // a tall slot: the slot turns with the pad
+
+var pinInPaste = PcbPad.Create("3").At(Coord.FromMm(3), Coord.FromMm(0))
+    .Size(Coord.FromMm(1.6), Coord.FromMm(0.8)).ThroughHole(Coord.FromMm(0.4)).Build();
+Array.Fill(pinInPaste.OffsetXFromHoleCenter, Coord.FromMm(0.4).ToRaw());   // copper 0.4 mm right of the hole, every layer
+pinInPaste.PadHasOffsetOnAny = true;
+var topCopperAt = pinInPaste.CopperCenter(1);          // (3.4, 0) mm
+```
+
 ### Schematic Symbol Library (SchLib)
 
 ```csharp
 using OriginalCircuit.Altium.Models.Sch;
-using OriginalCircuit.Altium.Primitives;
+using OriginalCircuit.Eda.Primitives;
 using OriginalCircuit.Altium.Serialization.Writers;
 
 var schLib = new SchLibrary();
@@ -489,7 +540,7 @@ var schLib = new SchLibrary { DeterministicSeed = "LDO rev 3" };
 
 ```csharp
 using OriginalCircuit.Altium.Models.Sch;
-using OriginalCircuit.Altium.Primitives;
+using OriginalCircuit.Eda.Primitives;
 using OriginalCircuit.Altium.Serialization.Writers;
 
 var schDoc = new SchDocument();
@@ -577,11 +628,121 @@ using var fs = File.Create("MySchematic.SchDoc");
 new SchDocWriter().Write(schDoc, fs);
 ```
 
+### Placing Components on a Sheet
+
+`SchDocument.PlaceComponent` places a library symbol on a sheet as Altium Designer does. Every
+child of the symbol is copied, turned and mirrored, and given new unique ids. The symbol's fonts
+are merged into the sheet's font table. The visible parameters Altium positions itself
+(Designator, Comment, ...) are placed beside the body. The placed part links back to its library
+with `LibraryPath = "*"` and `SourceLibraryName`. When the sheet is saved, each pin gets the hidden
+`PinUniqueId` parameter Altium gives placed pins.
+
+```csharp
+var symbols = (SchLibrary)await AltiumLibrary.OpenSchLibAsync("Passives.SchLib");
+var resistor = symbols["RESISTOR"]!;          // look a symbol up by name
+
+var sheet = new SchDocument();
+var r1 = sheet.PlaceComponent(resistor, new CoordPoint(Coord.FromMils(1000), Coord.FromMils(2000)),
+    new SchPlacementOptions
+    {
+        Designator = "R1",                     // replaces the symbol's "R?"
+        Orientation = 1,                       // quarter turns counter-clockwise: 0-3
+        IsMirrored = false,                    // mirrored across the vertical, after turning
+        PartId = 1,                            // which part of a multi-part symbol
+        SourceLibraryName = "Passives.SchLib", // recorded on the part; "*" when not given
+        AutoPositionParameters = true,         // place Designator/Comment as Altium does (default)
+    });
+await sheet.SaveAsync("Sheet1.SchDoc");
+```
+
+| `SchPlacementOptions` | Default | Meaning |
+|-----------------------|---------|---------|
+| `Orientation` | `0` | Quarter turns counter-clockwise (0-3); throws `ArgumentOutOfRangeException` otherwise |
+| `IsMirrored` | `false` | Mirror across the vertical axis, applied after turning |
+| `PartId` | `1` | The part shown (1 to `PartCount`); throws `ArgumentOutOfRangeException` otherwise |
+| `Designator` | `null` | Designator text; null keeps the symbol's (e.g. `R?`) |
+| `SourceLibraryName` | `null` | The library file name recorded on the part (`*` when null) |
+| `AutoPositionParameters` | `true` | Position visible auto-positioned parameters beside the body |
+
+**Multi-part components.** Each placed part is its own component: a copy of the whole symbol
+showing one part (its `CurrentPartId`). Altium ties the parts of one package together only by
+their designator, so place each part with its `PartId` and the same `Designator`:
+
+```csharp
+var gate = symbols["74HC00"]!;
+sheet.PlaceComponent(gate, new CoordPoint(Coord.FromMils(1000), Coord.FromMils(1000)),
+    new SchPlacementOptions { PartId = 1, Designator = "U1" });
+sheet.PlaceComponent(gate, new CoordPoint(Coord.FromMils(2000), Coord.FromMils(1000)),
+    new SchPlacementOptions { PartId = 2, Designator = "U1" });
+```
+
+`SchDocument.AddFont(name, size, bold, italic, underline)` returns the id of a font in the sheet's
+font table, adding it when the sheet does not have it; placement uses it for the symbol's fonts.
+
+### Database Libraries (DbLib)
+
+A `.DbLib` links Altium Designer to a database of parts. The core package reads the DbLib file
+and maps a row onto a part; the `OriginalCircuit.Altium.Database` package reads the database.
+
+```csharp
+using OriginalCircuit.Altium.Database;
+using OriginalCircuit.Altium.Models.Database;
+
+var library = DbLibFile.Read("Parts.DbLib");
+Console.WriteLine(library.ConnectionString);       // OLE DB connection string, as stored (may hold a password)
+foreach (var table in library.Tables.Where(t => t.Enabled))
+    Console.WriteLine($"{table.TableName}: key column {library.KeyField(table.TableName)}");
+
+// SQL Server: opened from the DbLib's own OLE DB connection string, translated for SqlClient
+await using var database = DbLibDatabase.OpenSqlServer(library);
+
+var part = await database.FindAsync("RC0402FR-0710KL");   // searches the enabled tables by key
+var sheet = new SchDocument();
+var r1 = await database.PlaceAsync(sheet, part!, new CoordPoint(Coord.FromMils(1000), Coord.FromMils(1000)),
+    new SchPlacementOptions { Designator = "R1" });
+```
+
+A part placed from a DbLib gets what Altium gives it:
+
+- **Source library and database link.** The DbLib file name as `SourceLibraryName`, the table as
+  `DatabaseTableName`, and the key as `DesignItemId`.
+- **Properties.** The database's `[Description]`.
+- **Parameters.** Each non-blank column becomes a parameter, hidden unless its field map has
+  `VisibleOnAdd`. A parameter the symbol already has (its Comment, say) takes the database's
+  value and visibility.
+- **Footprints.** `[Footprint Ref]`, `[Footprint Ref 2]`, ... become PCB footprint links. The first
+  is current, and they replace any footprint the symbol links to.
+
+| Type | Members |
+|------|---------|
+| `DbLibFile` | `Read(path)`, `Parse(text, filePath)`, `FilePath`, `FileName`, `ConnectionString`, `Tables`, `FieldMaps`, `FindTable`, `FieldMapsFor`, `KeyField`, `QuotedTableName`, `Quote`, `ResolveLibraryPath`, `LibrarySearchPath`, `SearchSubDirectories`, `AddMode`/`RemoveMode`/`UpdateMode` |
+| `DbLibTable` | `TableName`, `SchemaName`, `Enabled`, `UserWhere`, `UserWhereText` |
+| `DbLibFieldMap` | `TableName`, `FieldName`, `IsKey`, `ParameterName`, `PropertyName` (bracketed targets such as `Library Ref`), `VisibleOnAdd` |
+| `DbLibComponent` | `FromRow(library, table, row)`, `FormatValue(value)`, `Key`, `LibraryRef`, `LibraryPath`, `Description`, `Footprints`, `Parameters`, `ResolveSymbolLibrary()`, `ReadSymbolAsync()` |
+| `DbLibDatabase` | `OpenSqlServer(library, connectionString?)`, `new DbLibDatabase(library, DbConnection, ownsConnection)`, `FindAsync(key)`, `FindAsync(table, key)`, `GetKeysAsync(table)`, `ReadTableAsync(table)`, `ReadSymbolAsync(part)`, `PlaceAsync(sheet, key or part, location, options)` |
+| `DbLibConnectionString` | `ToSqlClient(oleDb)`, `IsSqlServer(oleDb)`, `Provider(oleDb)` |
+
+Notes:
+
+- **Providers.** `OpenSqlServer` handles the SQL Server OLE DB providers (`SQLOLEDB`, `SQLNCLI*`,
+  `MSOLEDBSQL*`), keeping each provider's encryption default as Altium connects. For Access, Excel
+  or anything else, pass your own `DbConnection` (an `OleDbConnection` on Windows, say) to the
+  constructor.
+- **Lookups.** Parts are looked up by the table's key column; a table's custom `UserWhere`
+  condition is not applied.
+- **Value formatting.** Values are formatted in the current culture, as Altium uses Windows'
+  regional settings: dates and times to the nearest second, numbers as `IFormattable`.
+- **Libraries.** Symbol and footprint libraries are found relative to the DbLib's folder, then on
+  its `LibrarySearchPath`.
+- **No database package.** Without it, build the row yourself and call
+  `DbLibComponent.FromRow(library, table, row)`, then
+  `sheet.PlaceComponent(part, symbol, location, options)`.
+
 ### PCB Document (PcbDoc)
 
 ```csharp
 using OriginalCircuit.Altium.Models.Pcb;
-using OriginalCircuit.Altium.Primitives;
+using OriginalCircuit.Eda.Primitives;
 using OriginalCircuit.Altium.Serialization.Writers;
 
 var pcbDoc = new PcbDocument();
@@ -642,7 +803,7 @@ pcbDoc.AddArc(new PcbArc
 // Add a copper pour polygon
 var polygon = new PcbPolygon
 {
-    Layer = 1, Net = "GND", Name = "GND_Pour", PolygonType = 1
+    Layer = 1, Net = "GND", Name = "GND_Pour", PolygonType = "Polygon"
 };
 polygon.AddVertex(new CoordPoint(Coord.FromMm(22.86), Coord.FromMm(22.86)));
 polygon.AddVertex(new CoordPoint(Coord.FromMm(33.02), Coord.FromMm(22.86)));
@@ -1007,6 +1168,66 @@ await renderer.RenderAsync(component, ms, new RenderOptions { Width = 512, Heigh
 // Read the SVG string
 ms.Position = 0;
 var svgContent = new StreamReader(ms).ReadToEnd();
+```
+
+### Boards (PcbDocument)
+
+Both renderers take a whole board. `PcbRenderSettings` chooses the side and the layers; the
+board is framed to its outline.
+
+```csharp
+var board = (PcbDocument)await AltiumLibrary.OpenPcbDocAsync("Board.PcbDoc");
+
+await new SvgRenderer().RenderAsync(board, "board-top.svg", new RenderOptions { Width = 2000, Height = 1500 });
+await new RasterRenderer().RenderAsync(board, "board-bottom.png", new RenderOptions { Width = 2000, Height = 1500 },
+    PcbRenderSettings.Bottom);                         // the bottom, seen from below
+
+var copperOnly = new PcbRenderSettings
+{
+    ViewSide = PcbViewSide.Top,
+    LayerFilter = layer => layer is 1 or 74,           // top copper and multi-layer pads only
+    ShowMechanical = false,
+    ClipToBoardOutline = true,
+};
+await new RasterRenderer().RenderAsync(board, "top-copper.png", new RenderOptions { Width = 2000, Height = 1500 }, copperOnly);
+```
+
+### Photorealistic Board View
+
+`RenderRealisticAsync` draws the board as fabricated: laminate, copper, solder mask, surface
+finish, silkscreen and drills. It doesn't use the Altium editor's layer colours.
+
+```csharp
+await new RasterRenderer().RenderRealisticAsync(board, "board-real.png",
+    new RenderOptions { Width = 2400, Height = 1800 }, PcbRealisticStyle.BlackEnig);
+
+var style = PcbRealisticStyle.GreenHasl;
+style.ViewSide = PcbViewSide.Bottom;
+style.Supersample = 2;                                 // anti-aliasing for raster output
+await new SvgRenderer().RenderRealisticAsync(board, "board-real-bottom.svg", null, style);
+```
+
+Presets: `GreenEnig` (default), `GreenHasl`, `BlackEnig`, `BlueHasl`, `RedHasl`, `WhiteEnig`,
+`PurpleEnig`. Every colour, the finish (`SurfaceFinish`) and each layer's visibility
+(`ShowSolderMask`, `ShowSilkscreen`, `ShowSurfaceFinish`, `ShowDrillHoles`) can be set.
+
+### 3D Models (glTF)
+
+`OriginalCircuit.Altium.Rendering.Gltf` exports the board as a glTF 2.0 scene. The scene holds the
+layer stack (copper, laminate at its stack-up thickness, solder mask, silkscreen and drills) and
+each placed component's 3D body (embedded STEP models are tessellated). Every feature is a named
+node that a viewer can toggle.
+
+```csharp
+using OriginalCircuit.Altium.Rendering.Gltf;
+
+await new GltfRenderer().RenderAsync(board, "board.glb");            // binary glTF; ".gltf" writes JSON
+await new GltfRenderer().RenderAsync(board, "bare-board.glb", new GltfRenderSettings
+{
+    IncludeComponents = false,
+    CopperFinish = GltfCopperFinish.Hasl,
+    ClipToBoardOutline = true,
+});
 ```
 
 ### RenderOptions
@@ -1468,22 +1689,6 @@ Altium layer IDs used in the `Layer` property:
 | 74 | Multi-Layer | Through-hole pads and vias |
 | 0x01020011-0x01020020 | Mechanical 17-32 | Mechanical layers with no one-byte id (`PcbMechanicalLayer.LayerIdOf(n)`) |
 
-----|------|-------------|
-| 1 | Top Layer | Top copper |
-| 2-31 | Mid Layer 1-30 | Internal copper layers |
-| 32 | Bottom Layer | Bottom copper |
-| 21 | Top Overlay | Top silkscreen |
-| 22 | Bottom Overlay | Bottom silkscreen |
-| 25 | Top Paste | Top solder paste |
-| 26 | Bottom Paste | Bottom solder paste |
-| 29 | Top Solder | Top solder mask |
-| 30 | Bottom Solder | Bottom solder mask |
-| 33 | Drill Guide | Drill guide |
-| 34 | Keep-Out Layer | Board outline |
-| 39 | Mechanical 1 | Mechanical layer 1 |
-| 57 | Multi Layer | Multi-layer (all copper) |
-| 74 | Multi Layer | Multi-layer (pads) |
-
 ---
 
 ## Saving Files
@@ -1500,10 +1705,8 @@ await library.SaveAsync("output.PcbLib");
 using var ms = new MemoryStream();
 await library.SaveAsync(ms);
 
-// With options and cancellation
-await library.SaveAsync("output.PcbLib",
-    options: new SaveOptions { Overwrite = true },  // default is true
-    cancellationToken: token);
+// With cancellation (an existing file is overwritten)
+await library.SaveAsync("output.PcbLib", cancellationToken: token);
 ```
 
 ### Low-Level Writers
@@ -1566,19 +1769,16 @@ library.Models.Add(new PcbModel
 
 ## Complete Working Examples
 
-The `examples/` directory contains 4 fully tested console applications:
+The [`examples/`](examples/) directory holds runnable projects, all built by CI; the
+[guides index](guides/README.md) lists them by topic. They include `CreateFiles`, `LoadFiles`,
+`ModifyFiles`, `RenderFiles`, `BuildFootprintGenerator`, `BuildMultiPartComponent` (building a
+multi-part symbol and placing its parts), `ExtractBom`, `GeneratePickAndPlace`, `InspectBoard`,
+`InspectProject`, `NetReport`, `SchematicNetlist`, `WalkHierarchy`, `DiffLibraries`,
+`ValidateLibrary`, `LibraryCatalog`, `RenderBoard`, `ExportBoardGltf`, and the `BoardViewer` and
+`Board3DViewer` web apps.
 
-| Example | Description |
-|---------|-------------|
-| `examples/CreateFiles/` | Creates PcbLib, SchLib, SchDoc, PcbDoc from scratch |
-| `examples/LoadFiles/` | Loads and inspects all 4 file types |
-| `examples/ModifyFiles/` | Loads files, makes changes, saves and verifies |
-| `examples/RenderFiles/` | Renders PCB and schematic components to PNG and SVG |
-
-Build and run any example:
 ```bash
-dotnet run --project examples/CreateFiles/CreateFiles.csproj
-dotnet run --project examples/LoadFiles/LoadFiles.csproj
-dotnet run --project examples/ModifyFiles/ModifyFiles.csproj
-dotnet run --project examples/RenderFiles/RenderFiles.csproj
+dotnet run --project examples/CreateFiles
 ```
+
+For task-by-task recipes aimed at AI agents, see the [agent guides](guides/agents/README.md).
