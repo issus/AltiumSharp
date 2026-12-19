@@ -52,26 +52,23 @@ public sealed class PcbDocumentRecipes : AgentGuideTest
     {
         var board = AltiumLibrary.CreateBlankPcbDoc();
 
-        double width = 2000, height = 1200;                // mils; the board's bottom-left corner at (0, 0)
-        var corners = new[] { (0.0, 0.0), (width, 0.0), (width, height), (0.0, height), (0.0, 0.0) };   // closed: last = first
-        var parameters = board.BoardParametersOrdered!;
-        for (var i = 0; i < corners.Length; i++)
-        {
-            foreach (var (key, mils) in new[] { ($"VX{i}", corners[i].Item1), ($"VY{i}", corners[i].Item2) })
-            {
-                var value = mils.ToString(CultureInfo.InvariantCulture) + "mil";
-                parameters[parameters.FindIndex(p => p.Key == key)] = new(key, value);
-                board.BoardParameters![key] = value;
-            }
-        }
-        board.BoardRegions[0].SetOutline(corners.Take(4).Select(c => new CoordPoint(Coord.FromMils(c.Item1), Coord.FromMils(c.Item2))));
+        board.SetBoardOutline(new CoordRect(Coord.Zero, Coord.Zero, Coord.FromMils(2000), Coord.FromMils(1200)),
+            cornerRadius: Coord.FromMils(100));
 
+        var notch = new[] { (0, 0), (2000, 0), (2000, 1200), (1200, 1200), (1200, 900), (0, 900) };   // mils
+        board.SetBoardOutline(notch.Select(c => new CoordPoint(Coord.FromMils(c.Item1), Coord.FromMils(c.Item2))));
+
+        bool onBoard = board.IsOnBoard(new CoordPoint(Coord.FromMils(500), Coord.FromMils(500)));
+
+        Assert.True(onBoard);
+        Assert.False(board.IsOnBoard(new CoordPoint(Coord.FromMils(500), Coord.FromMils(1000))));   // in the notch
         var read = await SaveAndRead(board);
         var outline = read.GetBoardOutline();
-        Assert.Equal(4, outline.Count);
+        Assert.Equal(6, outline.Count);
         Assert.Equal(2000, outline.Max(p => p.X.ToMils()), 3);
         Assert.Equal(1200, outline.Max(p => p.Y.ToMils()), 3);
         Assert.Equal(0, outline.Min(p => p.X.ToMils()), 3);
+        Assert.Equal(6, read.BoardRegions[0].Outline.Count);
         Assert.Equal(1200, read.BoardRegions[0].Outline.Max(p => p.Y.ToMils()), 3);
     }
 

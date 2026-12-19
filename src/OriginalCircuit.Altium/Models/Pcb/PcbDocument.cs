@@ -171,14 +171,92 @@ public sealed class PcbDocument : IPcbDocument
     /// </summary>
     public Dictionary<string, string>? BoardParameters { get; set; }
 
-    private IReadOnlyList<CoordPoint>? _boardOutline;
-
     /// <summary>
     /// The physical board outline as a closed polygon of world-space points, parsed from the
-    /// Board6 parameter block (arc edges are tessellated). Empty when no outline is defined.
+    /// Board6 parameter block (arc edges are tessellated). Empty when no outline is defined. It is read
+    /// afresh on each call, so it follows <see cref="SetBoardOutline(IEnumerable{CoordPoint})"/> and edits
+    /// to <see cref="BoardParameters"/>.
     /// </summary>
     public IReadOnlyList<CoordPoint> GetBoardOutline()
-        => _boardOutline ??= PcbBoardOutline.Parse(BoardParameters);
+        => PcbBoardOutline.Parse(BoardParameters);
+
+    /// <summary>
+    /// Sets the board outline to the polygon through <paramref name="corners"/>, with straight edges.
+    /// The outline is written to both <see cref="BoardParameters"/> and <see cref="BoardParametersOrdered"/>,
+    /// and the board's layer-stack region (its only <see cref="BoardRegions"/> entry, when it has one)
+    /// takes the same shape.
+    /// </summary>
+    /// <exception cref="ArgumentException">Fewer than three corners.</exception>
+    public void SetBoardOutline(IEnumerable<CoordPoint> corners)
+    {
+        ArgumentNullException.ThrowIfNull(corners);
+        var points = corners.ToList();
+        if (points.Count >= 2 && points[0] == points[^1])
+            points.RemoveAt(points.Count - 1);
+        if (points.Count < 3)
+            throw new ArgumentException("A board outline needs at least three corners.", nameof(corners));
+        WriteBoardOutline(points.Select(p => PcbBoardOutline.Edge.Line(p)).ToList());
+    }
+
+    /// <summary>
+    /// Sets the board outline to <paramref name="rectangle"/>, its corners rounded to
+    /// <paramref name="cornerRadius"/> (arc edges, as Altium draws a rounded board). See
+    /// <see cref="SetBoardOutline(IEnumerable{CoordPoint})"/> for what is updated.
+    /// </summary>
+    /// <exception cref="ArgumentException">An empty rectangle, or a radius over half its shorter side.</exception>
+    public void SetBoardOutline(CoordRect rectangle, Coord cornerRadius = default)
+    {
+        if (rectangle.Width <= Coord.Zero || rectangle.Height <= Coord.Zero)
+            throw new ArgumentException("The board rectangle is empty.", nameof(rectangle));
+        if (cornerRadius < Coord.Zero || cornerRadius.ToRaw() * 2L > Math.Min(rectangle.Width.ToRaw(), rectangle.Height.ToRaw()))
+            throw new ArgumentException("The corner radius must be between zero and half the shorter side.", nameof(cornerRadius));
+        WriteBoardOutline(PcbBoardOutline.RoundedRectangle(rectangle, cornerRadius));
+    }
+
+    private void WriteBoardOutline(IReadOnlyList<PcbBoardOutline.Edge> edges)
+    {
+        var entries = PcbBoardOutline.ToParameters(edges);
+
+        BoardParameters ??= new Dictionary<string, string>();
+        foreach (var key in BoardParameters.Keys.Where(PcbBoardOutline.IsOutlineKey).ToList())
+            BoardParameters.Remove(key);
+        foreach (var (key, value) in entries)
+            BoardParameters[key] = value;
+
+        if (BoardParametersOrdered is { } ordered)
+        {
+            int at = ordered.FindIndex(kv => PcbBoardOutline.IsOutlineKey(kv.Key));
+            if (at < 0)
+            {
+                int after = ordered.FindIndex(kv => kv.Key.Equals("MINPRIMLENGTH", StringComparison.OrdinalIgnoreCase));
+                int record = ordered.FindIndex(kv => kv.Key.Equals("RECORD", StringComparison.OrdinalIgnoreCase));
+                at = after >= 0 ? after + 1 : record >= 0 ? record : ordered.Count;
+            }
+            ordered.RemoveAll(kv => PcbBoardOutline.IsOutlineKey(kv.Key));
+            ordered.InsertRange(Math.Min(at, ordered.Count), entries);
+        }
+
+        if (_boardRegions.Count == 1)
+            _boardRegions[0].SetOutline(GetBoardOutline());
+    }
+
+    /// <summary>
+    /// Whether <paramref name="point"/> is on the board: inside the outline (its edge included) and not
+    /// inside a board cut-out region. False when the board has no outline.
+    /// </summary>
+    public bool IsOnBoard(CoordPoint point)
+    {
+        var outline = GetBoardOutline();
+        if (!PcbGeometry.IsInside(outline, point))
+            return false;
+        foreach (var region in _regions)
+        {
+            if (region.IsBoardCutout == true && PcbGeometry.IsInside(region.Outline, point)
+                && !PcbGeometry.IsOnEdge(region.Outline, point))
+                return false;
+        }
+        return true;
+    }
 
     /// <summary>
     /// Board-level parameters as an ordered key/value list — the canonical, authorable representation

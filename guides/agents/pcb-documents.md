@@ -23,34 +23,25 @@ var board = AltiumLibrary.CreateBlankPcbDoc(copperLayers: 4);
 
 ## Board outline
 
-The outline is stored as numbered vertices (`VX0`, `VY0`, ...) in the board's parameters. There is no
-outline setter; this rewrites the blank's rectangle (five vertices, the last repeating the first).
+`SetBoardOutline` takes a rectangle, with rounded corners if you give a radius, or any polygon's corners.
 
 ```csharp
-using System.Globalization;
+board.SetBoardOutline(new CoordRect(Coord.Zero, Coord.Zero, Coord.FromMils(2000), Coord.FromMils(1200)),
+    cornerRadius: Coord.FromMils(100));
 
-double width = 2000, height = 1200;                // mils; the board's bottom-left corner at (0, 0)
-var corners = new[] { (0.0, 0.0), (width, 0.0), (width, height), (0.0, height), (0.0, 0.0) };   // closed: last = first
-var parameters = board.BoardParametersOrdered!;
-for (var i = 0; i < corners.Length; i++)
-{
-    foreach (var (key, mils) in new[] { ($"VX{i}", corners[i].Item1), ($"VY{i}", corners[i].Item2) })
-    {
-        var value = mils.ToString(CultureInfo.InvariantCulture) + "mil";
-        parameters[parameters.FindIndex(p => p.Key == key)] = new(key, value);
-        board.BoardParameters![key] = value;
-    }
-}
-board.BoardRegions[0].SetOutline(corners.Take(4).Select(c => new CoordPoint(Coord.FromMils(c.Item1), Coord.FromMils(c.Item2))));
+var notch = new[] { (0, 0), (2000, 0), (2000, 1200), (1200, 1200), (1200, 900), (0, 900) };   // mils
+board.SetBoardOutline(notch.Select(c => new CoordPoint(Coord.FromMils(c.Item1), Coord.FromMils(c.Item2))));
+
+bool onBoard = board.IsOnBoard(new CoordPoint(Coord.FromMils(500), Coord.FromMils(500)));
 ```
 
-- Both parameter views must change: `BoardParametersOrdered` is what is saved, `BoardParameters` is
-  what `GetBoardOutline()` reads. `BoardRegions[0]` is the board's layer-stack region, which follows
-  the outline.
-- `GetBoardOutline()` remembers the outline the first time it is called (rendering calls it). Set
-  the outline before rendering, or reopen the file to see the new one.
-- Changing the number of vertices, or adding arcs (`KIND{i}` = 1 with `CX`, `CY`, `R`, `SA`, `EA`),
-  means inserting keys in the same pattern; the library has no helper for it.
+- It writes both parameter views (`BoardParameters`, `BoardParametersOrdered`) as Altium does: a
+  rounded corner is an arc vertex. The board's layer-stack region (`BoardRegions[0]`) follows.
+- `GetBoardOutline()` reads the current outline on each call; arcs come back as points.
+- `IsOnBoard(point)` is true inside the outline or on its edge, and false inside a board cut-out
+  (a region with `IsBoardCutout`). `PcbGeometry.IsInside(polygon, point)` tests any polygon.
+- A polygon outline has straight edges. For other arcs, edit the vertex keys (`KIND{i}` = 1 with
+  `CX`, `CY`, `R`, `SA`, `EA`) in both parameter views.
 
 ## Nets
 
@@ -278,6 +269,6 @@ await new RasterRenderer().RenderAsync(reread, "Board.png", new RenderOptions { 
   found. Design rules are stored, not evaluated.
 - No ECO from a schematic: nets, components and pad nets are yours to create.
 - No one-call footprint placement, no copy of a footprint, no flip to the bottom side.
-- No board outline setter; outlines are edited as raw vertex parameters.
+- Board outlines with arcs other than rounded rectangle corners are edited as raw vertex parameters.
 
 Back to [the index](README.md).

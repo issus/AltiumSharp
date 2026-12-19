@@ -757,6 +757,10 @@ pcbDoc.BoardParameters = new Dictionary<string, string>
     ["BOARDTHICKNESS"] = "1600000"
 };
 
+// Board outline: a 50 x 30 mm rectangle with 2 mm corners (or SetBoardOutline(corners) for any polygon)
+pcbDoc.SetBoardOutline(new CoordRect(Coord.Zero, Coord.Zero, Coord.FromMm(50), Coord.FromMm(30)), Coord.FromMm(2));
+bool inside = pcbDoc.IsOnBoard(new CoordPoint(Coord.FromMm(25), Coord.FromMm(15)));   // outline minus cut-outs
+
 // Define nets
 pcbDoc.AddNet(new PcbNet { Name = "VCC" });
 pcbDoc.AddNet(new PcbNet { Name = "GND" });

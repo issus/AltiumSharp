@@ -235,18 +235,7 @@ Test each part's origin and extent against the outline, then compare extents pai
 extent below is the part's pads and 3D bodies.
 
 ```csharp
-var edge = board.GetBoardOutline();
-bool OnBoard(CoordPoint p)                           // ray casting: is p inside the outline?
-{
-    var inside = false;
-    for (int i = 0, j = edge.Count - 1; i < edge.Count; j = i++)
-    {
-        double xi = edge[i].X.ToMm(), yi = edge[i].Y.ToMm(), xj = edge[j].X.ToMm(), yj = edge[j].Y.ToMm();
-        if ((yi > p.Y.ToMm()) != (yj > p.Y.ToMm()) && p.X.ToMm() < (xj - xi) * (p.Y.ToMm() - yi) / (yj - yi) + xi)
-            inside = !inside;
-    }
-    return inside;
-}
+bool OnBoard(CoordPoint p) => board.IsOnBoard(p);   // inside the outline, not in a cut-out
 
 // A part's extent: its pads and 3D bodies (silkscreen and text left out).
 CoordRect Extent(PcbComponent part) => CoordRect.Union(part.Children
