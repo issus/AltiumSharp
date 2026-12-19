@@ -13,7 +13,7 @@ public sealed class SchematicToBoardRecipes : AgentGuideTest
     private const string CapacitorLibrary = "PCB - CAPACITOR - MLCC - CAP 0603_1608.PcbLib";
 
     /// <summary>
-    /// The MAX5719 breakout project (its channels named <c>$Component</c>, as its board has them) and a schematic
+    /// The MAX5719 breakout project (its channels named <c>$Component</c>, as the parts on its board are) and a schematic
     /// library with a capacitor symbol linked to the CAP 0603_1608 footprint: pin 1 ends 100 mil above the origin,
     /// pin 2 100 mil below.
     /// </summary>
@@ -130,7 +130,7 @@ public sealed class SchematicToBoardRecipes : AgentGuideTest
         var placed = board.PlaceComponent(part, (PcbComponent)capacitors["CAP 0603_1608"]!,
             new CoordPoint(Coord.FromMm(40), Coord.FromMm(20)), rotation: 90);
         foreach (var net in netlist.Nets)
-            foreach (var pin in net.Pins.Where(p => p.UniqueIdPath == part.Parts[0].UniqueIdPath))
+            foreach (var pin in net.Pins.Where(p => part.UniqueIdPaths.Contains(p.UniqueIdPath)))
                 placed.Pads.Cast<PcbPad>().Single(p => p.Designator == pin.PinDesignator).Net = net.PhysicalName;
 
         board.ResolveNetNames();

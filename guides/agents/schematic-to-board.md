@@ -14,18 +14,20 @@ Namespaces: `OriginalCircuit.Altium.Models.Project`, `.Models.Pcb`, `.Models.Sch
 A board part belongs to the schematic part whose instance path is in its `SourceUniqueId`
 (`\SheetSymbolId\ComponentId`). Designators can change and the link holds. Each channel of a
 repeated sheet has its own path, so each channel is a part of its own. A placed part gets
-these fields, as Altium sets them (checked on every part of a board Altium updated):
+these fields, as Altium sets them (checked on every part of three boards Altium updated, 788
+parts):
 
 | Board field | From the schematic |
 |-------------|--------------------|
 | `Designator`, `Comment` | The physical designator, the resolved comment |
 | `Name` (the footprint) | The model name of the current PCBLIB footprint link |
 | `SourceDesignator` | The logical designator (the one on the sheet) |
-| `SourceUniqueId` | The instance path of the part's first part |
+| `SourceUniqueId` | `BoardUniqueIdPath`: the first part's sheet path with the last part's unique id |
 | `SourceHierarchicalPath` | The sheet's path, `Overview\DAC` |
 | `SourceLibReference` | The design item id, else the library reference |
 | `SourceComponentLibrary`, `SourceCompLibraryIdentifier` | The source library; with `/Table` for a DbLib part |
-| `ChannelOffset` | The part's place among its sheet's designators, in natural order |
+| `SourceCompLibIdentifierKind` | 2 for a DbLib part, else 1 |
+| `ChannelOffset` | The part's place among its sheet's designators, in natural order, when placed |
 | `SourceFootprintLibrary` | The PcbLib the footprint came from |
 | Parameters (`GetComponentParameters`) | Every parameter but Designator and Comment |
 | Pad nets | The net of the pin with the pad's designator |
@@ -87,9 +89,12 @@ foreach (var pad in c21.Pads.Cast<PcbPad>())
   needed (libraries whose file name holds the footprint's name first); `Add(library, path)`
   adds one already open. `FindFootprint` can be any function, such as a lookup in your own table.
 - **Channel designators.** A repeated sheet's parts are named by the project's
-  `ChannelDesignatorFormatString` (default `$Component_$RoomName`: `IC5_SPI_SHIFT`). If the
-  board was made with another format, every channel part shows up as `ChangeDesignator`.
-  Check `hierarchy.DesignatorFormat` first.
+  `ChannelDesignatorFormatString` (default `$Component_$RoomName`: `IC5_SPI_SHIFT`). A board
+  whose channel parts carry other names, such as `IC5` for both channels, gets a
+  `ChangeDesignator` for each, as Altium would rename them. Check `hierarchy.DesignatorFormat`.
+- **Multi-part parts.** A part drawn as several parts (gates, or a microcontroller over four
+  sheets) is one board part. Its `SourceUniqueId` is `BoardUniqueIdPath`, which can be no
+  single part's path; `hierarchy.FindComponentByUniqueIdPath` finds the part by it.
 
 ## Read the changes
 
@@ -139,7 +144,7 @@ var part = hierarchy.Components.Single(c => c.Designator == "C21");
 var placed = board.PlaceComponent(part, (PcbComponent)capacitors["CAP 0603_1608"]!,
     new CoordPoint(Coord.FromMm(40), Coord.FromMm(20)), rotation: 90);
 foreach (var net in netlist.Nets)
-    foreach (var pin in net.Pins.Where(p => p.UniqueIdPath == part.Parts[0].UniqueIdPath))
+    foreach (var pin in net.Pins.Where(p => part.UniqueIdPaths.Contains(p.UniqueIdPath)))
         placed.Pads.Cast<PcbPad>().Single(p => p.Designator == pin.PinDesignator).Net = net.PhysicalName;
 ```
 
@@ -178,6 +183,8 @@ board.SetComponentParameters(c1, board.GetComponentParameters(c1)
 - **Pin and part swapping isn't read back.** A pad matches the pin with its designator.
 - **Placement is plain.** New parts go beside the board, not near the parts they connect to;
   nothing is routed.
+- **Library identifier kind.** Altium writes 4 for some vault parts and keeps the kind a part
+  was first placed with; the schematic doesn't record either, so a placed part gets 1 or 2.
 - **Pads with no pin keep their net.** A pad whose designator matches no pin, such as a
   mechanical tab, isn't changed.
 

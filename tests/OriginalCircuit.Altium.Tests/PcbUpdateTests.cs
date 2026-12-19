@@ -17,8 +17,9 @@ public sealed class PcbUpdateTests : AgentGuideTest
     private const string CapacitorLibrary = "PCB - CAPACITOR - MLCC - CAP 0603_1608.PcbLib";
 
     /// <summary>
-    /// The breakout project, with the designator format its board was made with: the channels of the repeated Level
-    /// Shifter sheet keep their logical designators (IC5 twice), as on the board.
+    /// The breakout project, naming the channels of the repeated Level Shifter sheet by their logical designators (IC5
+    /// twice), as the parts on its board are named. (The real project's format is <c>$Component_$RoomName</c>, with
+    /// which the update renames those ten parts, as Altium's own ECO log names them.)
     /// </summary>
     private async Task<(ProjectHierarchy Hierarchy, ProjectNetlist Netlist)> Project()
     {
@@ -147,6 +148,34 @@ public sealed class PcbUpdateTests : AgentGuideTest
     }
 
     [SkippableFact]
+    public async Task A_multi_part_component_is_known_by_its_first_sheet_and_last_part()
+    {
+        // The Coherent digitiser's microcontroller (IC6) has ten parts on four sheets. Its board part names the sheet
+        // of part 1 (MCU - Power) with the unique id of part 10 (on MCU - GPIO3): no part's own path.
+        var dir = Path.Combine(RepoRoot, "PrivateTestData");
+        Skip.IfNot(File.Exists(Path.Combine(dir, "Coherent Digitiser.PcbDoc")) && File.Exists(Path.Combine(dir, "Microcontroller.SchDoc")), "Private test data not available");
+        foreach (var file in new[] { "Microcontroller.SchDoc", "MCU - Flash.SchDoc", "MCU - GPIO1.SchDoc", "MCU - GPIO2.SchDoc", "MCU - GPIO3.SchDoc", "MCU - Power.SchDoc" })
+            File.Copy(Path.Combine(dir, file), Output(file));
+        File.WriteAllText(Output("MCU.PrjPcb"), "[Design]\r\nHierarchyMode=4\r\n\r\n[Document1]\r\nDocumentPath=Microcontroller.SchDoc\r\n\r\n" +
+            string.Concat(new[] { "MCU - Flash", "MCU - GPIO1", "MCU - GPIO2", "MCU - GPIO3", "MCU - Power" }.Select((f, i) => $"[Document{i + 2}]\r\nDocumentPath={f}.SchDoc\r\n\r\n")));
+        var hierarchy = await ProjectHierarchy.LoadAsync(await AltiumLibrary.OpenProjectAsync(Output("MCU.PrjPcb")));
+        var board = (PcbDocument)await AltiumLibrary.OpenPcbDocAsync(Path.Combine(dir, "Coherent Digitiser.PcbDoc"));
+
+        var ic6 = hierarchy.Components.Single(c => c.Designator == "IC6");
+        var onBoard = board.Components.Cast<PcbComponent>().Single(c => c.Designator == "IC6").SourceUniqueId!;
+
+        Assert.Equal(10, ic6.Parts.Count);
+        Assert.DoesNotContain(ic6.BoardUniqueIdPath, ic6.UniqueIdPaths);
+        // Here Microcontroller.SchDoc is the top sheet; on the board it sits under the digitiser's top sheet.
+        Assert.EndsWith(ic6.BoardUniqueIdPath, onBoard, StringComparison.Ordinal);
+        Assert.Equal(onBoard.Length, ic6.BoardUniqueIdPath.Length + 9);
+        Assert.Same(ic6, hierarchy.FindComponentByUniqueIdPath(ic6.BoardUniqueIdPath));
+
+        var placed = AltiumLibrary.CreateBlankPcbDoc().PlaceComponent(ic6, new PcbComponent { Name = "QFP" }, CoordPoint.Zero);
+        Assert.Equal(ic6.BoardUniqueIdPath, placed.SourceUniqueId);
+    }
+
+    [SkippableFact]
     public async Task Each_channel_of_a_repeated_sheet_is_its_own_part()
     {
         var (hierarchy, netlist) = await Project();
@@ -160,7 +189,7 @@ public sealed class PcbUpdateTests : AgentGuideTest
         var add = Assert.Single(update.Changes, c => c.Kind == PcbChangeKind.AddComponent);
         Assert.Equal(channels[1].SourceUniqueId, add.Component!.Parts[0].UniqueIdPath);
         Assert.Equal(channels[1].SourceHierarchicalPath, add.Component.Sheet.HierarchicalPath);
-        Assert.Equal("IC5", add.Component.Designator);   // the project names channels $Component, as the board does
+        Assert.Equal("IC5", add.Component.Designator);   // the project names channels $Component, as the board's parts are
     }
 
     [SkippableFact]

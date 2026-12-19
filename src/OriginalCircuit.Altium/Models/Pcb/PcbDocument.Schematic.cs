@@ -31,7 +31,7 @@ public sealed partial class PcbDocument
         var part = PlaceFootprint(footprint, component.Designator, location, rotation, bottomSide, component.Comment);
 
         part.SourceDesignator = component.LogicalDesignator;
-        part.SourceUniqueId = component.Parts[0].UniqueIdPath;
+        part.SourceUniqueId = component.BoardUniqueIdPath;
         part.SourceHierarchicalPath = component.Sheet.HierarchicalPath;
         part.SourceLibReference = string.IsNullOrEmpty(schematic.DesignItemId) ? schematic.LibReference : schematic.DesignItemId;
         part.SourceComponentLibrary = schematic.SourceLibraryName;
@@ -60,7 +60,8 @@ public sealed partial class PcbDocument
         return part;
     }
 
-    // Altium's ChannelOffset: the part's place among its sheet's designators, in natural order (C2 before C10).
+    // Altium's ChannelOffset: the part's place among its sheet's designators, in natural order (C2 before C10), when it
+    // is placed. Altium does not renumber the parts already on a board, so a part added later can share its offset.
     private static int ChannelOffset(PhysicalComponent component)
     {
         var designators = component.Sheet.Parts.Select(p => p.LogicalDesignator)

@@ -99,6 +99,16 @@ public sealed class PhysicalComponent
     public IEnumerable<string> UniqueIdPaths => Parts.Select(p => p.UniqueIdPath);
 
     /// <summary>
+    /// The instance path Altium records on the component's board part (<c>SourceUniqueId</c>): the sheet path of
+    /// the first part with the unique id of the last part, by part number. For a one-part component this is its
+    /// <see cref="PhysicalComponentPart.UniqueIdPath"/>; for a component whose parts are on several sheets it is no
+    /// part's own path. <see cref="ProjectHierarchy.FindComponentByUniqueIdPath"/> finds the component by it.
+    /// </summary>
+    public string BoardUniqueIdPath => Parts.Count == 1
+        ? Parts[0].UniqueIdPath
+        : Parts[0].Sheet.UniqueIdPath + "\\" + Parts[^1].Component.UniqueId;
+
+    /// <summary>
     /// Returns a parameter of the component with its <c>=Name</c> reference resolved against the
     /// component, its sheet and the project; <c>null</c> when the component has no such parameter.
     /// </summary>

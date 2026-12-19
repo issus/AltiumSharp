@@ -385,7 +385,7 @@ public sealed class PcbUpdate
             }
             if (change.Kind == PcbChangeKind.AddClassMember)
             {
-                if (change.Component is { } component && (change.BoardComponent is not null || _board.Components.OfType<PcbComponent>().Any(c => c.SourceUniqueId == component.Parts[0].UniqueIdPath)))
+                if (change.Component is { } component && (change.BoardComponent is not null || _board.Components.OfType<PcbComponent>().Any(c => string.Equals(c.SourceUniqueId, component.BoardUniqueIdPath, StringComparison.OrdinalIgnoreCase))))
                 {
                     if (!objectClass.Members.Contains(component.Designator, StringComparer.Ordinal)) objectClass.Members.Add(component.Designator);
                     change.IsApplied = true;

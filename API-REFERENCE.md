@@ -1112,6 +1112,8 @@ var placed = board.PlaceComponent(hierarchy.FindComponent("C21")!, (PcbComponent
 | `AddNet`, `ChangePadNet` | Adds the net; moves the pad to its pin's net |
 | `AddComponentClass`, `AddClassMember` | A class per sheet, named after its room (`UpdateComponentClasses`) |
 
+A board part's `SourceUniqueId` is the schematic part's `BoardUniqueIdPath` (for a multi-part
+component, the first part's sheet path with the last part's unique id).
 `PcbFootprintFinder` looks a footprint up by name (`FootprintName(component)`: the current
 PCBLIB link's model name) in libraries added with `Add(library, path)`, `AddFile(path)` or
 `AddFolder(folder)`; files are opened when first needed. See the
