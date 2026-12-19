@@ -70,6 +70,26 @@ public sealed class ComponentPlacementTests
     }
 
     [Fact]
+    public void A_symbol_built_in_code_takes_its_designator_and_comment()
+    {
+        // No Designator or Comment parameter: only the prefix and comment a writer would turn into them.
+        var symbol = new SchComponent { Name = "Capacitor", DesignatorPrefix = "C", Comment = "100nF" };
+        symbol.AddPin(SchPin.Create("1").At(Coord.Zero, Coord.FromMils(20)).Length(Coord.FromMils(80)).Orient(PinOrientation.Up).Build());
+        var document = new SchDocument();
+
+        var c21 = document.PlaceComponent(symbol, Mils(1000, 1000), new SchPlacementOptions { Designator = "C21" });
+        var c22 = document.PlaceComponent(symbol, Mils(2000, 1000));
+        var read = RoundTrip(document);
+
+        Assert.Equal(("C21", "100nF"), (c21.Designator, c21.FindParameter("Comment")!.Value));
+        Assert.Equal("C?", c22.Designator);
+        Assert.Null(symbol.FindParameter("Designator"));
+        Assert.Equal(new[] { "C21", "C?" }, read.Components.Cast<SchComponent>().Select(c => c.Designator));
+        Assert.All(read.Components.Cast<SchComponent>(), c =>
+            Assert.Single(c.Parameters.OfType<SchParameter>(), p => p.Name == "Designator"));
+    }
+
+    [Fact]
     public void Turning_and_mirroring_rotate_first_then_mirror_across_the_vertical()
     {
         var placed = new SchDocument().PlaceComponent(Symbol(), Mils(1000, 1000),

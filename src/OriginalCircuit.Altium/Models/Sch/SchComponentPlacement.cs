@@ -137,6 +137,11 @@ internal static class SchComponentPlacement
             component.AddCopied(copy);
         }
 
+        // A placed part always has Altium's Designator and Comment parameters; a symbol built in code may have
+        // only DesignatorPrefix and Comment, which a writer would turn into them, too late for the designator.
+        AddStandardParameter(component, "Designator");
+        AddStandardParameter(component, "Comment");
+
         if (options.Designator != null && component.FindParameter("Designator") is { } designator)
             designator.Value = options.Designator;
 
@@ -145,6 +150,27 @@ internal static class SchComponentPlacement
 
         document.AddComponent(component);
         return component;
+    }
+
+    // Adds the Designator ("C?" from the prefix) or Comment parameter a symbol built in code lacks, visible, as the
+    // writers would; AutoPosition then puts it beside the body.
+    private static void AddStandardParameter(SchComponent component, string name)
+    {
+        if (component.FindParameter(name) != null) return;
+        var isDesignator = name == "Designator";
+        var text = isDesignator ? component.DesignatorPrefix : component.Comment;
+        if (isDesignator && !string.IsNullOrEmpty(text) && text.All(char.IsLetter))
+            text += "?";
+        component.AddCopied(new SchParameter
+        {
+            Name = name,
+            Value = string.IsNullOrEmpty(text) ? "*" : text,
+            Location = new CoordPoint(component.Location.X + Coord.FromMils(-50),
+                component.Location.Y + Coord.FromMils(isDesignator ? 50 : -150)),
+            IsVisible = true,
+            IsReadOnly = isDesignator,
+            UniqueId = AltiumUniqueId.New(),
+        });
     }
 
     /// <summary>

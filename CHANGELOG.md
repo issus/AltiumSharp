@@ -48,6 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- `SchDocument.PlaceComponent` lost the designator of a symbol built in code: such a symbol has only `DesignatorPrefix` and `Comment`, which the writers turn into its Designator and Comment parameters, so the placed part had no Designator parameter to take `SchPlacementOptions.Designator` and was saved as `C?`. A placed part now gets both parameters at placement, as every part Altium places has them, positioned beside the body.
 - The glTF export drew a bottom-side part as the mirror image of the part: it flipped the model's height only. Parts are now turned over, so pegs, pin 1 and polarity marks land where they are on the board (on the Coherent Digitiser, a connector's locating pegs moved from 1 mm off their holes to within 0.03 mm).
 - `Coord.FromMils`, `FromMm` and `FromInches` truncated, so a value whose product came out just under a whole unit lost one: 1279.5276 mil became 1279.5275. They now round to the nearest unit, as the file readers do.
 - The glTF export left out extruded 3D bodies (an outline and two heights, with no STEP model). They are now drawn as prisms in the body's colour and opacity, on either side of the board. Component nodes are named by designator; they were named by footprint, so every part with the same footprint had the same name.
