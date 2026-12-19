@@ -34,6 +34,6 @@ public sealed class PcbDifferentialPair
     /// <summary>Gather-control flag.</summary>
     public bool GatherControl { get; set; }
 
-    /// <summary>Unique identifier.</summary>
-    public string UniqueId { get; set; } = string.Empty;
+    /// <summary>Unique 8-character identity token; minted fresh for new pairs, round-tripped otherwise.</summary>
+    public string UniqueId { get; set; } = AltiumUniqueId.New();
 }

@@ -103,14 +103,13 @@ public sealed class PcbReviewRecipes : AgentGuideTest
     {
         var board = await OpenBoard("SPI Isolator.PcbDoc");
 
-        string NetName(int index) => index < board.Nets.Count ? board.Nets[index].Name : "(no net)";
         string PadName(PcbPad pad) => pad.ComponentIndex >= 0
             ? $"{((PcbComponent)board.Components[pad.ComponentIndex]).SourceDesignator}-{pad.Designator}"
             : $"free pad {pad.Designator}";
 
-        var pads = board.Pads.Cast<PcbPad>().Where(p => p.NetIndex != 0xFFFF).ToLookup(p => NetName(p.NetIndex));
-        var tracks = board.Tracks.Cast<PcbTrack>().Where(t => t.NetIndex != 0xFFFF).ToLookup(t => NetName(t.NetIndex));
-        var vias = board.Vias.Cast<PcbVia>().Where(v => v.NetIndex != 0xFFFF).ToLookup(v => NetName(v.NetIndex));
+        var pads = board.Pads.Cast<PcbPad>().Where(p => p.Net != null).ToLookup(p => p.Net!);
+        var tracks = board.Tracks.Cast<PcbTrack>().Where(t => t.Net != null).ToLookup(t => t.Net!);
+        var vias = board.Vias.Cast<PcbVia>().Where(v => v.Net != null).ToLookup(v => v.Net!);
         foreach (var net in board.Nets.OrderBy(n => n.Name))
         {
             Console.WriteLine($"{net.Name,-10} {tracks[net.Name].Count(),4} tracks {vias[net.Name].Count(),4} vias  " +
@@ -317,8 +316,7 @@ public sealed class PcbReviewRecipes : AgentGuideTest
 
         foreach (var pour in board.Polygons)
         {
-            var net = int.TryParse(pour.Net, out var index) && index < board.Nets.Count ? board.Nets[index].Name : pour.Net;
-            Console.WriteLine($"{pour.Name,-16} layer {pour.Layer,-3} net {net,-6} {pour.Vertices.Count,3} vertices  " +
+            Console.WriteLine($"{pour.Name,-16} layer {pour.Layer,-3} net {pour.Net,-6} {pour.Vertices.Count,3} vertices  " +
                 $"{(pour.RemoveDead ? "removes dead copper" : "keeps dead copper")}");
         }
         var poured = board.Regions.Cast<PcbRegion>().Count(r => r.PolygonIndex != 0xFFFF);
@@ -326,9 +324,9 @@ public sealed class PcbReviewRecipes : AgentGuideTest
 
         Assert.Equal(9, poured);
         var ugnd = board.Polygons.Single(p => p.Name == "UGND_L01_P008");
-        Assert.Equal("UGND", board.Nets[int.Parse(ugnd.Net!)].Name);
+        Assert.Equal("UGND", ugnd.Net);
         Assert.Equal(1, ugnd.Layer);
         Assert.Equal(8, ugnd.Vertices.Count);
-        Assert.Contains(board.Polygons, p => p.Layer == 32 && board.Nets[int.Parse(p.Net!)].Name == "DGND");
+        Assert.Contains(board.Polygons, p => p.Layer == 32 && p.Net == "DGND");
     }
 }

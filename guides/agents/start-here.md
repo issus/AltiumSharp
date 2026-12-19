@@ -139,5 +139,5 @@ catch (AltiumFileException ex)
   footprint's name, not the designator.
 - **Multi-part components.** Each placed part is its own `SchComponent`, sharing a designator
   (see [schematics](schematics.md)).
-- **Nets.** On a board, pads and tracks carry a `NetIndex` into `board.Nets`. On a schematic,
-  connectivity is computed (see [projects and netlists](projects-and-netlists.md)).
+- **Nets.** On a board, pads and tracks carry a `NetIndex` into `board.Nets` and the net's name
+  as `Net`. On a schematic, connectivity is computed (see [projects and netlists](projects-and-netlists.md)).

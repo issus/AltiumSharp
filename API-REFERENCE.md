@@ -805,7 +805,7 @@ pcbDoc.AddArc(new PcbArc
 // Add a copper pour polygon
 var polygon = new PcbPolygon
 {
-    Layer = 1, Net = "1", Name = "GND_Pour", PolygonType = "Polygon"   // Net: GND's index in Nets, as text
+    Layer = 1, Net = "GND", Name = "GND_Pour", PolygonType = "Polygon"
 };
 polygon.AddVertex(new CoordPoint(Coord.FromMm(22.86), Coord.FromMm(22.86)));
 polygon.AddVertex(new CoordPoint(Coord.FromMm(33.02), Coord.FromMm(22.86)));
@@ -1315,11 +1315,14 @@ var track = PcbTrack.Create()
     .Width(0.254.Mm())
     .OnLayer(1)
     .Build();
-track.NetIndex = 0;                 // the net's index in the board's Nets (VCC here)
+track.Net = "VCC";                  // or NetIndex = board.GetOrAddNet("VCC")
 ```
 
-On a board, a primitive's net is its `NetIndex` into `PcbDocument.Nets`; that is what is saved.
-The `Net` name property and the builders' `.Net(name)` are not written to the file.
+On a board, a primitive's net is its `NetIndex` into `PcbDocument.Nets`; that is what the file
+stores. `Net` is the net's name: a board read from a file fills it in, and saving puts a primitive
+whose `Net` was set or changed on the net of that name, adding the net if the board has none
+(`PcbDocument.ResolveNetNames()` does this on demand). The builders' `.Net(name)` sets it.
+`GetOrAddNet(name)` and `GetNetName(index)` convert between the two. Footprint libraries have no nets.
 
 ### PcbVia
 

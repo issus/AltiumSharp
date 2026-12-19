@@ -10,6 +10,6 @@ public sealed class PcbRoom
     /// <summary>Room name.</summary>
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>Unique identifier.</summary>
-    public string UniqueId { get; set; } = string.Empty;
+    /// <summary>Unique 8-character identity token; minted fresh for new rooms, round-tripped otherwise.</summary>
+    public string UniqueId { get; set; } = AltiumUniqueId.New();
 }

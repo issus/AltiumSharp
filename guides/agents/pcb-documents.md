@@ -55,17 +55,18 @@ board.BoardRegions[0].SetOutline(corners.Take(4).Select(c => new CoordPoint(Coor
 ## Nets
 
 A net is a name in `board.Nets`. Pads, tracks, arcs, vias, fills and regions join a net through
-`NetIndex`, their net's position in that list.
+`NetIndex`, their net's position in that list, which is what the file stores.
 
 ```csharp
 board.AddNet(new PcbNet { Name = "GND" });
 board.AddNet(new PcbNet { Name = "VCC" });
-ushort NetIndex(string name) => (ushort)board.Nets.Select(n => n.Name).ToList().IndexOf(name);
+ushort NetIndex(string name) => board.GetOrAddNet(name);   // the net's index, adding the net if the board lacks it
 ```
 
 - `NetIndex` 65535 (`0xFFFF`) means no net, the default.
-- The builders' `.Net("VCC")` and the primitives' `Net` string are not saved in a PcbDoc. Set
-  `NetIndex`.
+- Setting `Net` (or the builders' `.Net("VCC")`) works too: saving puts the primitive on the net of
+  that name, adding the net if needed. On a board read from a file, `Net` is already the net's name.
+- A name changed since reading wins over `NetIndex`; otherwise `NetIndex` is saved as it stands.
 - Nets are not taken from a schematic: the library has no ECO / "update PCB". Make the nets and
   assign pads yourself (a netlist can come from the [project](projects-and-netlists.md)).
 
@@ -142,10 +143,10 @@ board.AddRegion(copper);
 
 ## Polygon pours
 
-A `PcbPolygon` is a pour outline. Its `Net` is the net's index written as text, not the net's name.
+A `PcbPolygon` is a pour outline. Its `Net` is the net's name (the file stores the net's index).
 
 ```csharp
-var pour = new PcbPolygon { Layer = 32, Name = "GND_Bottom", Net = NetIndex("GND").ToString(CultureInfo.InvariantCulture) };
+var pour = new PcbPolygon { Layer = 32, Name = "GND_Bottom", Net = "GND" };
 foreach (var (x, y) in new[] { (1.0, 1.0), (49.0, 1.0), (49.0, 29.0), (1.0, 29.0), (1.0, 1.0) })   // closed: last = first
     pour.AddVertex(new CoordPoint(Coord.FromMm(x), Coord.FromMm(y)));
 board.AddPolygon(pour);
@@ -277,6 +278,5 @@ await new RasterRenderer().RenderAsync(reread, "Board.png", new RenderOptions { 
 - No ECO from a schematic: nets, components and pad nets are yours to create.
 - No one-call footprint placement, no copy of a footprint, no flip to the bottom side.
 - No board outline setter; outlines are edited as raw vertex parameters.
-- A new `PcbNet` has an empty `UniqueId` (Altium's own nets have an eight-letter id).
 
 Back to [the index](README.md).

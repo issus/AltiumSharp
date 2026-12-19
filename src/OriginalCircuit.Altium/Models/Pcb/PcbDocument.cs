@@ -718,6 +718,81 @@ public sealed class PcbDocument : IPcbDocument
         component.RotateBy(degrees, center);
     }
 
+    /// <summary>
+    /// The index of the net called <paramref name="name"/> in <see cref="Nets"/>, adding a net of that
+    /// name (with a new unique id) when the board has none. Net names are matched exactly, as Altium does.
+    /// </summary>
+    /// <param name="name">The net's name.</param>
+    /// <returns>The net's index, which is what a primitive's <c>NetIndex</c> holds.</returns>
+    public ushort GetOrAddNet(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        var index = _nets.FindIndex(n => string.Equals(n.Name, name, StringComparison.Ordinal));
+        if (index < 0)
+        {
+            if (_nets.Count >= 0xFFFF) throw new InvalidOperationException("A board holds at most 65535 nets.");
+            _nets.Add(new PcbNet { Name = name });
+            index = _nets.Count - 1;
+        }
+        return (ushort)index;
+    }
+
+    /// <summary>The name of the net at <paramref name="netIndex"/>, or null for no net (0xFFFF) or an index past the net list.</summary>
+    public string? GetNetName(int netIndex) => netIndex >= 0 && netIndex < _nets.Count ? _nets[netIndex].Name : null;
+
+    /// <summary>
+    /// Puts every primitive whose <c>Net</c> name was set or changed since the board was read on the net
+    /// of that name (adding the net when the board has none), so its <c>NetIndex</c> matches. Saving a
+    /// board does this first; call it to read the indexes back before saving.
+    /// </summary>
+    public void ResolveNetNames()
+    {
+        // A changed name moves the primitive to that net; otherwise its index stands. Either way the
+        // name is then the index's net's name, so the two agree until the next change.
+        ushort Resolve(string? net, string? asRead, ushort index) =>
+            string.IsNullOrEmpty(net) || net == asRead ? index : GetOrAddNet(net);
+        string? NameOf(ushort index, string? net) => index == 0xFFFF ? (string.IsNullOrEmpty(net) ? net : null) : GetNetName(index) ?? net;
+        foreach (var p in _pads) { p.NetIndex = Resolve(p.Net, p.NetAsRead, p.NetIndex); p.Net = p.NetAsRead = NameOf(p.NetIndex, p.Net); }
+        foreach (var v in _vias) { v.NetIndex = Resolve(v.Net, v.NetAsRead, v.NetIndex); v.Net = v.NetAsRead = NameOf(v.NetIndex, v.Net); }
+        foreach (var t in _tracks) { t.NetIndex = Resolve(t.Net, t.NetAsRead, t.NetIndex); t.Net = t.NetAsRead = NameOf(t.NetIndex, t.Net); }
+        foreach (var a in _arcs) { a.NetIndex = Resolve(a.Net, a.NetAsRead, a.NetIndex); a.Net = a.NetAsRead = NameOf(a.NetIndex, a.Net); }
+        foreach (var f in _fills) { f.NetIndex = Resolve(f.Net, f.NetAsRead, f.NetIndex); f.Net = f.NetAsRead = NameOf(f.NetIndex, f.Net); }
+        foreach (var r in _regions) { r.NetIndex = Resolve(r.Net, r.NetAsRead, r.NetIndex); r.Net = r.NetAsRead = NameOf(r.NetIndex, r.Net); }
+        foreach (var p in _polygons)
+        {
+            // A pour's NET is the index as text: a name the board lacks that is not a number becomes a new net.
+            if (!string.IsNullOrEmpty(p.Net) && p.Net != p.NetAsRead
+                && !_nets.Exists(n => n.Name == p.Net) && !int.TryParse(p.Net, out _))
+                GetOrAddNet(p.Net);
+            p.NetAsRead = p.Net;
+        }
+    }
+
+    /// <summary>The text saved as a pour's <c>NET</c>: the index of the net its <see cref="PcbPolygon.Net"/> names.</summary>
+    internal string PolygonNetText(PcbPolygon polygon)
+    {
+        if (string.IsNullOrEmpty(polygon.Net)) return string.Empty;
+        var index = _nets.FindIndex(n => string.Equals(n.Name, polygon.Net, StringComparison.Ordinal));
+        return index >= 0 ? index.ToString(System.Globalization.CultureInfo.InvariantCulture) : polygon.Net;
+    }
+
+    /// <summary>Gives every primitive read from a board the name of the net its index names.</summary>
+    internal void NameNetsFromIndexes()
+    {
+        string? Name(ushort index, string? current) => GetNetName(index == 0xFFFF ? -1 : index) ?? current;
+        foreach (var p in _pads) p.Net = p.NetAsRead = Name(p.NetIndex, p.Net);
+        foreach (var v in _vias) v.Net = v.NetAsRead = Name(v.NetIndex, v.Net);
+        foreach (var t in _tracks) t.Net = t.NetAsRead = Name(t.NetIndex, t.Net);
+        foreach (var a in _arcs) a.Net = a.NetAsRead = Name(a.NetIndex, a.Net);
+        foreach (var f in _fills) f.Net = f.NetAsRead = Name(f.NetIndex, f.Net);
+        foreach (var r in _regions) r.Net = r.NetAsRead = Name(r.NetIndex, r.Net);
+        foreach (var p in _polygons)
+            if (int.TryParse(p.Net, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var i) && GetNetName(i) is { } name)
+                p.Net = p.NetAsRead = name;
+            else
+                p.NetAsRead = p.Net;
+    }
+
     /// <summary>The zero-based index of a component, matching the <c>ComponentIndex</c> stored on its
     /// owned primitives; -1 when the component is not in this document.</summary>
     internal int IndexOfComponent(PcbComponent component) => _components.IndexOf(component);

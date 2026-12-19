@@ -54,9 +54,15 @@ public sealed class PcbPolygon
     public string? Name { get; set; }
 
     /// <summary>
-    /// Net name this polygon belongs to.
+    /// The name of the net this pour is on. Altium stores a pour's net as the net's index in the
+    /// board's net list; reading a board turns that into the net's name, and saving turns the name back
+    /// into the index, adding the net to the board if it has none of that name. A number that names no
+    /// net is saved as it stands, as an index.
     /// </summary>
     public string? Net { get; set; }
+
+    /// <summary>The net name as the board was read or last saved, to tell a changed <see cref="Net"/>.</summary>
+    internal string? NetAsRead { get; set; }
 
     /// <summary>
     /// Unique identifier.

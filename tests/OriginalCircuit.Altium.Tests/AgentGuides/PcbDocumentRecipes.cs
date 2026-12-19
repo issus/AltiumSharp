@@ -82,7 +82,7 @@ public sealed class PcbDocumentRecipes : AgentGuideTest
 
         board.AddNet(new PcbNet { Name = "GND" });
         board.AddNet(new PcbNet { Name = "VCC" });
-        ushort NetIndex(string name) => (ushort)board.Nets.Select(n => n.Name).ToList().IndexOf(name);
+        ushort NetIndex(string name) => board.GetOrAddNet(name);   // the net's index, adding the net if the board lacks it
 
         Assert.Equal(1, NetIndex("VCC"));
         var read = await SaveAndRead(board);
@@ -95,7 +95,7 @@ public sealed class PcbDocumentRecipes : AgentGuideTest
         var board = AltiumLibrary.CreateBlankPcbDoc();
         board.AddNet(new PcbNet { Name = "GND" });
         board.AddNet(new PcbNet { Name = "VCC" });
-        ushort NetIndex(string name) => (ushort)board.Nets.Select(n => n.Name).ToList().IndexOf(name);
+        ushort NetIndex(string name) => board.GetOrAddNet(name);   // the net's index, adding the net if the board lacks it
 
         var vcc = NetIndex("VCC");
         board.AddTrack(new PcbTrack
@@ -145,7 +145,7 @@ public sealed class PcbDocumentRecipes : AgentGuideTest
         var board = AltiumLibrary.CreateBlankPcbDoc();
         board.AddNet(new PcbNet { Name = "GND" });
         board.AddNet(new PcbNet { Name = "VCC" });
-        ushort NetIndex(string name) => (ushort)board.Nets.Select(n => n.Name).ToList().IndexOf(name);
+        ushort NetIndex(string name) => board.GetOrAddNet(name);   // the net's index, adding the net if the board lacks it
 
         board.AddText(new PcbText
         {
@@ -186,9 +186,9 @@ public sealed class PcbDocumentRecipes : AgentGuideTest
     {
         var board = AltiumLibrary.CreateBlankPcbDoc();
         board.AddNet(new PcbNet { Name = "GND" });
-        ushort NetIndex(string name) => (ushort)board.Nets.Select(n => n.Name).ToList().IndexOf(name);
+        ushort NetIndex(string name) => board.GetOrAddNet(name);   // the net's index, adding the net if the board lacks it
 
-        var pour = new PcbPolygon { Layer = 32, Name = "GND_Bottom", Net = NetIndex("GND").ToString(CultureInfo.InvariantCulture) };
+        var pour = new PcbPolygon { Layer = 32, Name = "GND_Bottom", Net = "GND" };
         foreach (var (x, y) in new[] { (1.0, 1.0), (49.0, 1.0), (49.0, 29.0), (1.0, 29.0), (1.0, 1.0) })   // closed: last = first
             pour.AddVertex(new CoordPoint(Coord.FromMm(x), Coord.FromMm(y)));
         board.AddPolygon(pour);
@@ -196,7 +196,7 @@ public sealed class PcbDocumentRecipes : AgentGuideTest
         var read = await SaveAndRead(board);
         var readPour = Assert.Single(read.Polygons);
         Assert.Equal("GND_Bottom", readPour.Name);
-        Assert.Equal("0", readPour.Net);
+        Assert.Equal("GND", readPour.Net);
         Assert.Equal(32, readPour.Layer);
         Assert.Equal(5, readPour.OutlineVertices.Count);
         Assert.Equal(49, readPour.OutlineVertices.Max(v => v.X.ToMm()), 3);
@@ -208,7 +208,7 @@ public sealed class PcbDocumentRecipes : AgentGuideTest
         await WriteFootprintLibrary();
         var board = AltiumLibrary.CreateBlankPcbDoc();
         board.AddNet(new PcbNet { Name = "GND" });
-        ushort NetIndex(string name) => (ushort)board.Nets.Select(n => n.Name).ToList().IndexOf(name);
+        ushort NetIndex(string name) => board.GetOrAddNet(name);   // the net's index, adding the net if the board lacks it
 
         var footprints = (PcbLibrary)await AltiumLibrary.OpenPcbLibAsync(Output("Footprints.PcbLib"));
         var part = (PcbComponent)footprints["QFN-24"]!;    // this object, and its primitives, become the board's

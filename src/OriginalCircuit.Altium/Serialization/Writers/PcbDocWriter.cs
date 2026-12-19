@@ -70,6 +70,9 @@ public sealed class PcbDocWriter
     {
         using var cf = CompoundFileAccessor.Create();
 
+        // Net names set or changed in code become net indexes (and new nets) before anything is written.
+        document.ResolveNetNames();
+
         WriteFileHeader(cf, document);
         WriteFileHeaderSix(cf, document);
         WriteBoard(cf, document);
@@ -854,14 +857,14 @@ public sealed class PcbDocWriter
 
         foreach (var polygon in document.Polygons)
         {
-            WritePolygonParameters(writer, polygon);
+            WritePolygonParameters(writer, polygon, document.PolygonNetText(polygon));
         }
 
         writer.Flush();
         dataStream.SetData(ms.ToArray());
     }
 
-    private static void WritePolygonParameters(BinaryFormatWriter writer, PcbPolygon polygon)
+    private static void WritePolygonParameters(BinaryFormatWriter writer, PcbPolygon polygon, string netText)
     {
         var pairs = new List<KeyValuePair<string, string>>();
         void Add(string k, string v) => pairs.Add(new KeyValuePair<string, string>(k, v));
@@ -922,7 +925,7 @@ public sealed class PcbDocWriter
         if (polygon.AutoGenerateName is { } autoName) Add("AUTONAME", B(autoName));
         if (polygon.OptimalVoidRotation is { } ovr) Add("OPTIMALVOIDROTATION", B(ovr));
         if (polygon.ObeyPolygonCutout is { } opc) Add("OBEYPOLYGONCUTOUT", B(opc));
-        Add("NET", polygon.Net ?? string.Empty);
+        Add("NET", netText);
         if (polygon.AdditionalParameters != null)
             foreach (var kvp in polygon.AdditionalParameters) Add(kvp.Key, kvp.Value);
 

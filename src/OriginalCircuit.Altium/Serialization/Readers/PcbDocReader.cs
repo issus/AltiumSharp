@@ -170,6 +170,9 @@ public sealed class PcbDocReader
         // Assign document-level pads to their parent components using the binary component index
         AssignPadsToComponents(document);
 
+        // Name each primitive's net from its stored net index.
+        document.NameNetsFromIndexes();
+
         // Read parameter-block storages
         cancellationToken.ThrowIfCancellationRequested();
         ReadRules(accessor, document);
@@ -391,7 +394,7 @@ public sealed class PcbDocReader
     // can regenerate the exact bytes without replaying the captured parameter block.
     private static PcbNet ParseNet(List<KeyValuePair<string, string>> ordered)
     {
-        var net = new PcbNet();
+        var net = new PcbNet { UniqueId = string.Empty };   // only what the file holds
         foreach (var (key, value) in ordered)
         {
             switch (key.ToUpperInvariant())
@@ -611,7 +614,7 @@ public sealed class PcbDocReader
     // Parses a Classes6 record from its ordered parameter list into a fully typed PcbObjectClass.
     private static PcbObjectClass ParseObjectClass(List<KeyValuePair<string, string>> ordered)
     {
-        var oc = new PcbObjectClass();
+        var oc = new PcbObjectClass { UniqueId = string.Empty };
         foreach (var (key, value) in ordered)
         {
             switch (key.ToUpperInvariant())
@@ -759,7 +762,7 @@ public sealed class PcbDocReader
     {
         ReadParameterBlockStorage(accessor, "DifferentialPairs6", (_, ordered) =>
         {
-            var pair = new PcbDifferentialPair();
+            var pair = new PcbDifferentialPair { UniqueId = string.Empty };
             foreach (var (key, value) in ordered)
             {
                 switch (key.ToUpperInvariant())
@@ -786,7 +789,7 @@ public sealed class PcbDocReader
     {
         ReadParameterBlockStorage(accessor, "Rooms6", (parameters, _) =>
         {
-            var room = new PcbRoom();
+            var room = new PcbRoom { UniqueId = string.Empty };
             if (parameters.TryGetValue("NAME", out var name))
                 room.Name = name;
             if (parameters.TryGetValue("UNIQUEID", out var uniqueId))

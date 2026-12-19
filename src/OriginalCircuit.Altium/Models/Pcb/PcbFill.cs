@@ -29,9 +29,15 @@ public sealed class PcbFill : IPcbFill
     public bool IsLocked { get; set; }
 
     /// <summary>
-    /// Net name this fill belongs to.
+    /// The name of the net this fill is on. On a board read from a file it is the name of the net
+    /// <c>NetIndex</c> names. When the board is saved, a name changed since it was read (or set on a new fill)
+    /// moves the fill to that net, adding the net to the board if it has none of that name; otherwise
+    /// <c>NetIndex</c> is saved as it stands. Not saved in a footprint library, which has no nets.
     /// </summary>
     public string? Net { get; set; }
+
+    /// <summary>The net name as the board was read or last saved, to tell a changed <see cref="Net"/>.</summary>
+    internal string? NetAsRead { get; set; }
 
     /// <summary>
     /// Unique identifier for this fill.

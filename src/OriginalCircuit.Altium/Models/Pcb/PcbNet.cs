@@ -63,7 +63,7 @@ public sealed class PcbNet
     public int? MinRoutedViaHoleUnits { get; set; }
 
     /// <summary>Unique 8-character identity token; minted fresh for new nets, round-tripped otherwise.</summary>
-    public string UniqueId { get; set; } = string.Empty;
+    public string UniqueId { get; set; } = AltiumUniqueId.New();
 
     /// <summary>Whether net jumpers are visible.</summary>
     public bool JumpersVisible { get; set; } = true;

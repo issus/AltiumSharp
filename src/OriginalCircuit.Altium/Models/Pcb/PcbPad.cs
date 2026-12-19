@@ -149,9 +149,15 @@ public sealed class PcbPad : IPcbPad
     public ushort NetIndex { get; set; } = 0xFFFF;
 
     /// <summary>
-    /// Net name this pad is connected to.
+    /// The name of the net this pad is on. On a board read from a file it is the name of the net
+    /// <c>NetIndex</c> names. When the board is saved, a name changed since it was read (or set on a new pad)
+    /// moves the pad to that net, adding the net to the board if it has none of that name; otherwise
+    /// <c>NetIndex</c> is saved as it stands. Not saved in a footprint library, which has no nets.
     /// </summary>
     public string? Net { get; set; }
+
+    /// <summary>The net name as the board was read or last saved, to tell a changed <see cref="Net"/>.</summary>
+    internal string? NetAsRead { get; set; }
 
     /// <summary>
     /// Corner radius for rounded rectangle shape (0-100%).

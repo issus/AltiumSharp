@@ -98,18 +98,17 @@ foreach (var p in placements)
 
 ## Nets: pads, tracks and vias
 
-Primitives carry a `NetIndex` into `board.Nets`; `0xFFFF` means no net. Their `Net` string is
-usually empty. A pad's `ComponentIndex` is its component's position in `board.Components`.
+Primitives carry a `NetIndex` into `board.Nets` (`0xFFFF` means no net), and `Net`, that net's
+name (null for no net). A pad's `ComponentIndex` is its component's position in `board.Components`.
 
 ```csharp
-string NetName(int index) => index < board.Nets.Count ? board.Nets[index].Name : "(no net)";
 string PadName(PcbPad pad) => pad.ComponentIndex >= 0
     ? $"{((PcbComponent)board.Components[pad.ComponentIndex]).SourceDesignator}-{pad.Designator}"
     : $"free pad {pad.Designator}";
 
-var pads = board.Pads.Cast<PcbPad>().Where(p => p.NetIndex != 0xFFFF).ToLookup(p => NetName(p.NetIndex));
-var tracks = board.Tracks.Cast<PcbTrack>().Where(t => t.NetIndex != 0xFFFF).ToLookup(t => NetName(t.NetIndex));
-var vias = board.Vias.Cast<PcbVia>().Where(v => v.NetIndex != 0xFFFF).ToLookup(v => NetName(v.NetIndex));
+var pads = board.Pads.Cast<PcbPad>().Where(p => p.Net != null).ToLookup(p => p.Net!);
+var tracks = board.Tracks.Cast<PcbTrack>().Where(t => t.Net != null).ToLookup(t => t.Net!);
+var vias = board.Vias.Cast<PcbVia>().Where(v => v.Net != null).ToLookup(v => v.Net!);
 foreach (var net in board.Nets.OrderBy(n => n.Name))
 {
     Console.WriteLine($"{net.Name,-10} {tracks[net.Name].Count(),4} tracks {vias[net.Name].Count(),4} vias  " +
@@ -119,7 +118,7 @@ foreach (var net in board.Nets.OrderBy(n => n.Name))
 }
 ```
 
-- Arcs, fills and regions have `NetIndex` too. A net joined only by a polygon pour has no
+- Arcs, fills and regions have `Net` and `NetIndex` too. A net joined only by a polygon pour has no
   tracks; check `board.Polygons` before calling it unrouted.
 - The library does not trace connectivity. "Has tracks" does not mean "fully routed".
 - Classes (net, component and other classes) are in `board.Classes`, differential pairs in
@@ -309,13 +308,12 @@ findings.ForEach(Console.WriteLine);
 
 ## Polygons (copper pours)
 
-`board.Polygons` holds each pour's outline and settings. Its `Net` is the net's index as text.
+`board.Polygons` holds each pour's outline and settings. Its `Net` is the net's name.
 
 ```csharp
 foreach (var pour in board.Polygons)
 {
-    var net = int.TryParse(pour.Net, out var index) && index < board.Nets.Count ? board.Nets[index].Name : pour.Net;
-    Console.WriteLine($"{pour.Name,-16} layer {pour.Layer,-3} net {net,-6} {pour.Vertices.Count,3} vertices  " +
+    Console.WriteLine($"{pour.Name,-16} layer {pour.Layer,-3} net {pour.Net,-6} {pour.Vertices.Count,3} vertices  " +
         $"{(pour.RemoveDead ? "removes dead copper" : "keeps dead copper")}");
 }
 var poured = board.Regions.Cast<PcbRegion>().Count(r => r.PolygonIndex != 0xFFFF);
