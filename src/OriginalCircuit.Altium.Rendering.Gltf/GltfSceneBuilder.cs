@@ -558,8 +558,7 @@ internal sealed class GltfSceneBuilder
         int n = lines.Length;
         double lineH = em * 1.2, cap = 0.715 * em;
 
-        // Non-framed free strings are positioned by their legacy Location anchor (Altium does NOT apply the
-        // inverted-rect justification to them — that only drives FRAMED text). The glyphs are mirrored about
+        // Plain strings start at Location (bottom-left); the justification only drives FRAMED text. The glyphs are mirrored about
         // the anchor below, which by itself flips the reading direction, so the alignment is NOT swapped.
         var (ha, va) = LegacyJustification(text);
         double radTt = text.Rotation * Math.PI / 180.0;
@@ -674,17 +673,10 @@ internal sealed class GltfSceneBuilder
         return ((v - 1) / 3, (v - 1) % 3);
     }
 
-    // The legacy Location justification of a PCB text (the anchor point's meaning). For non-framed free
-    // strings this — NOT the inverted-rect justification — is what Altium positions by; the inverted-rect
-    // justification only aligns text WITHIN a frame. Returns (h: 0=Left,1=Center,2=Right; v: 0=Top,1=Middle,
-    // 2=Bottom).
-    private static (int H, int V) LegacyJustification(PcbText text)
-    {
-        string s = text.Justification.ToString();
-        int h = s.Contains("Right") ? 2 : s.Contains("Left") ? 0 : 1;
-        int v = s.Contains("Top") ? 0 : s.Contains("Bottom") ? 2 : 1;
-        return (h, v);
-    }
+    // Where plain (unframed) PCB text sits against its Location: Altium starts it there, at its bottom-left
+    // corner; the justification only aligns text within a frame. Returns (h: 0=Left,1=Center,2=Right;
+    // v: 0=Top,1=Middle,2=Bottom).
+    private static (int H, int V) LegacyJustification(PcbText text) => (0, 2);
 
     // Builds the stroke geometry for a PCB text using Altium's stroke font: normalized glyph segments
     // (height 1, baseline-left) scaled to the text height, rotated, mirrored, and anchored at the text
@@ -699,8 +691,7 @@ internal sealed class GltfSceneBuilder
         var segments = AltiumStrokeFont.Layout(text.Text, AltiumStrokeFont.FromStrokeFont(text.StrokeFont), out float advance);
         if (segments.Count == 0) return;
 
-        // Anchor per the legacy Location justification (the inverted-rect justification drives only FRAMED
-        // text). Glyph space is normalized (height 1, baseline y=0, +x right, +y up); mirrored text is
+        // Anchored at Location, bottom-left (the justification drives only FRAMED text). Glyph space is normalized (height 1, baseline y=0, +x right, +y up); mirrored text is
         // reflected about the anchor below, so the alignment is not swapped.
         var (ha, va) = LegacyJustification(text);
         double offX = ha == 2 ? -advance : ha == 0 ? 0.0 : -advance / 2.0;

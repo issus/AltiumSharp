@@ -104,9 +104,38 @@ public sealed class PcbText : IPcbText
     public bool IsMirrored { get; set; }
 
     /// <summary>
-    /// Text justification.
+    /// Where the text sits inside its frame: the same setting as <see cref="InvertedRectJustification"/>,
+    /// which is what the file stores, given as a <see cref="TextJustification"/>. Altium applies it only
+    /// to framed or inverted text (<see cref="IsFrame"/>, <see cref="UseInvertedRectangle"/>); plain text
+    /// always starts at <see cref="Location"/>, its bottom-left corner before rotation.
     /// </summary>
-    public TextJustification Justification { get; set; } = TextJustification.BottomLeft;
+    public TextJustification Justification
+    {
+        get => InvertedRectJustification switch
+        {
+            PcbTextJustification.LeftTop => TextJustification.TopLeft,
+            PcbTextJustification.LeftCenter => TextJustification.MiddleLeft,
+            PcbTextJustification.CenterTop => TextJustification.TopCenter,
+            PcbTextJustification.CenterCenter => TextJustification.MiddleCenter,
+            PcbTextJustification.CenterBottom => TextJustification.BottomCenter,
+            PcbTextJustification.RightTop => TextJustification.TopRight,
+            PcbTextJustification.RightCenter => TextJustification.MiddleRight,
+            PcbTextJustification.RightBottom => TextJustification.BottomRight,
+            _ => TextJustification.BottomLeft,
+        };
+        set => InvertedRectJustification = value switch
+        {
+            TextJustification.TopLeft => PcbTextJustification.LeftTop,
+            TextJustification.MiddleLeft => PcbTextJustification.LeftCenter,
+            TextJustification.TopCenter => PcbTextJustification.CenterTop,
+            TextJustification.MiddleCenter => PcbTextJustification.CenterCenter,
+            TextJustification.BottomCenter => PcbTextJustification.CenterBottom,
+            TextJustification.TopRight => PcbTextJustification.RightTop,
+            TextJustification.MiddleRight => PcbTextJustification.RightCenter,
+            TextJustification.BottomRight => PcbTextJustification.RightBottom,
+            _ => PcbTextJustification.LeftBottom,
+        };
+    }
 
     /// <summary>
     /// Whether this is a TrueType font (vs stroke font).
@@ -809,7 +838,8 @@ public sealed class TextBuilder
     }
 
     /// <summary>
-    /// Sets the justification.
+    /// Sets where the text sits inside its frame (<see cref="PcbText.Justification"/>); plain text
+    /// without a frame always starts at its location.
     /// </summary>
     public TextBuilder Justify(TextJustification justification)
     {

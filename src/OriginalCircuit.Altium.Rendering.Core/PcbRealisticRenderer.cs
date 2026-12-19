@@ -682,10 +682,10 @@ public sealed class PcbRealisticRenderer
         }
         else
         {
-            // Non-framed free strings are positioned by their legacy Location anchor — Altium does not apply
-            // the inverted-rect justification to them (that drives only framed text). The mirror Scale(-1,1)
-            // above already reflects the glyphs about the anchor.
-            var (ha, va) = MapJustification(text.Justification.ToString());
+            // Plain (unframed) text starts at Location, its bottom-left corner: Altium applies the
+            // justification only within a frame. The mirror Scale(-1,1) above already reflects the
+            // glyphs about the anchor.
+            var (ha, va) = (TextHAlign.Left, TextVAlign.Bottom);
             double lineH = glyphEm * 1.2;
             int n = lines.Length;
             for (int i = 0; i < n; i++)
@@ -730,18 +730,6 @@ public sealed class PcbRealisticRenderer
             };
             context.DrawText(line, ax, baseline, glyphHeight, color, options);
         }
-    }
-
-    // Maps a schematic-style justification name (e.g. "BottomLeft", "CenterCenter") to alignment.
-    private static (TextHAlign H, TextVAlign V) MapJustification(string name)
-    {
-        var h = name.Contains("Right", StringComparison.OrdinalIgnoreCase) ? TextHAlign.Right
-              : name.Contains("Left", StringComparison.OrdinalIgnoreCase) ? TextHAlign.Left
-              : TextHAlign.Center;
-        var v = name.Contains("Top", StringComparison.OrdinalIgnoreCase) ? TextVAlign.Top
-              : name.Contains("Bottom", StringComparison.OrdinalIgnoreCase) ? TextVAlign.Bottom
-              : TextVAlign.Middle;
-        return (h, v);
     }
 
     // Maps the Altium PCB inverted-rect justification (column-major 1..9, Manual=0) to alignment.

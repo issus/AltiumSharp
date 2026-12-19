@@ -226,8 +226,8 @@ footprint.AddText(PcbText.Create(".Designator").At(Coord.FromMm(-1.95), Coord.Fr
   from +X; `FullCircle()` is 0 to 360.
 - `.Designator` and `.Comment` are special strings Altium replaces with the part's designator and
   comment on a board.
-- PCB text is placed by its bottom-left corner. The text builder's `Justify` is not saved to the
-  file, so do not rely on it.
+- PCB text is placed by its bottom-left corner. `Justify` (`Justification`) only aligns text
+  inside a frame (`IsFrame`, with `InvertedRectWidth`/`Height`), as in Altium.
 
 ## Courtyard and assembly on mechanical layers
 
@@ -376,7 +376,6 @@ await new RasterRenderer().RenderAsync(check, "SOIC-8.png", new RenderOptions { 
   missing pin 1. Read back and render to check.
 - No copy method for a footprint or a primitive. To reuse a footprint from another library, open
   that library and `Add` its footprint object to yours.
-- PCB text justification is not stored (text is placed by its bottom-left corner).
 - The library stores STEP models but does not make them; supply STEP text.
 - Extruded bodies are saved, but the glTF export draws only bodies with an embedded STEP model.
 

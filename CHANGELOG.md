@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- `PcbText.Justification` (and the text builder's `Justify`) was neither read nor saved. It is now the text-box justification Altium stores (`InvertedRectJustification`), as a `TextJustification`. The photorealistic view and the glTF export anchored plain text by it; they now start plain text at its location, as Altium does, and justify only framed text.
 - Net names on board primitives were never saved: the builders' `.Net(name)` and the `Net` property of pads, tracks, vias, arcs, fills and regions were dropped, and only `NetIndex` was written. Saving a board now puts a primitive whose `Net` was set or changed on the net of that name, adding the net when the board has none, and reading a board fills `Net` in with the name of the net `NetIndex` names. A name left as read leaves `NetIndex` in charge, so code that sets `NetIndex` keeps working. `PcbDocument.ResolveNetNames()` does the resolution on demand.
 - `PcbPolygon.Net` is the net's name, as on the other primitives. It was the net's index as text, which is how Altium stores it; reading turns the index into the name and saving turns it back. A number that names no net is still saved as an index.
 - New `PcbNet`, `PcbObjectClass`, `PcbDifferentialPair` and `PcbRoom` objects were saved with an empty unique id. They now get a fresh eight-letter one; read ones keep theirs.
