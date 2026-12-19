@@ -23,13 +23,16 @@ for (var part = 1; part <= 2; part++)
     gate.AddRectangle(new SchRectangle { /* corners, color */ OwnerPartId = part });
 
     var pin = SchPin.Create("1").WithName("A")
-        .At(Coord.FromMm(-7.62), Coord.FromMm(2.54))
-        .Length(Coord.FromMm(2.54)).Orient(PinOrientation.Right)
+        .At(Coord.FromMm(-5.08), Coord.FromMm(2.54))      // on the body's left edge
+        .Length(Coord.FromMm(2.54)).Orient(PinOrientation.Left)
         .Electrical(PinElectricalType.Input).Build();
     pin.OwnerPartId = part;            // the pin builder doesn't set this — set it after Build()
     gate.AddPin(pin);
 }
 ```
+
+A pin's location is where it meets the body. It runs its length in its orientation, away from
+the body, and wires connect at that far end.
 
 `OwnerPartId` lives on every schematic primitive (`SchPin`, `SchRectangle`, …) but not on
 the builders, so set it on the built object.

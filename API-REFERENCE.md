@@ -427,7 +427,6 @@ slot.Rotation = 90;                                    // a tall slot: the slot 
 var pinInPaste = PcbPad.Create("3").At(Coord.FromMm(3), Coord.FromMm(0))
     .Size(Coord.FromMm(1.6), Coord.FromMm(0.8)).ThroughHole(Coord.FromMm(0.4)).Build();
 Array.Fill(pinInPaste.OffsetXFromHoleCenter, Coord.FromMm(0.4).ToRaw());   // copper 0.4 mm right of the hole, every layer
-pinInPaste.PadHasOffsetOnAny = true;
 var topCopperAt = pinInPaste.CopperCenter(1);          // (3.4, 0) mm
 ```
 
@@ -459,19 +458,21 @@ resistor.AddRectangle(new SchRectangle
 });
 
 // Pins using fluent builder
+// A pin's Location is where it meets the body; it runs Length in its Orientation, away from the
+// body, and wires connect at that far end.
 resistor.AddPin(SchPin.Create("1")
     .WithName("A")
-    .At(Coord.FromMm(0), Coord.FromMm(5.08))
+    .At(Coord.FromMm(0), Coord.FromMm(2.54))
     .Length(Coord.FromMm(2.54))
-    .Orient(PinOrientation.Down)
+    .Orient(PinOrientation.Up)
     .Electrical(PinElectricalType.Passive)
     .Build());
 
 resistor.AddPin(SchPin.Create("2")
     .WithName("B")
-    .At(Coord.FromMm(0), Coord.FromMm(-5.08))
+    .At(Coord.FromMm(0), Coord.FromMm(-2.54))
     .Length(Coord.FromMm(2.54))
-    .Orient(PinOrientation.Up)
+    .Orient(PinOrientation.Down)
     .Electrical(PinElectricalType.Passive)
     .Build());
 
@@ -494,18 +495,18 @@ opamp.AddPolyline(SchPolyline.Create()
     .Build());
 
 opamp.AddPin(SchPin.Create("3").WithName("+")
-    .At(Coord.FromMm(-7.62), Coord.FromMm(1.27))
-    .Length(Coord.FromMm(5.08)).Orient(PinOrientation.Right)
+    .At(Coord.FromMm(-2.54), Coord.FromMm(1.27))
+    .Length(Coord.FromMm(5.08)).Orient(PinOrientation.Left)
     .Electrical(PinElectricalType.Input).Build());
 
 opamp.AddPin(SchPin.Create("2").WithName("-")
-    .At(Coord.FromMm(-7.62), Coord.FromMm(-1.27))
-    .Length(Coord.FromMm(5.08)).Orient(PinOrientation.Right)
+    .At(Coord.FromMm(-2.54), Coord.FromMm(-1.27))
+    .Length(Coord.FromMm(5.08)).Orient(PinOrientation.Left)
     .Electrical(PinElectricalType.Input).Build());
 
 opamp.AddPin(SchPin.Create("1").WithName("OUT")
-    .At(Coord.FromMm(10.16), Coord.FromMm(0))
-    .Length(Coord.FromMm(5.08)).Orient(PinOrientation.Left)
+    .At(Coord.FromMm(5.08), Coord.FromMm(0))
+    .Length(Coord.FromMm(5.08)).Orient(PinOrientation.Right)
     .Electrical(PinElectricalType.Output).Build());
 
 schLib.Add(opamp);
@@ -564,11 +565,11 @@ var r1 = new SchComponent
     Location = new CoordPoint(Coord.FromMm(50.8), Coord.FromMm(50.8))
 };
 r1.AddPin(SchPin.Create("1").WithName("A")
-    .At(Coord.FromMm(0), Coord.FromMm(5.08))
-    .Length(Coord.FromMm(2.54)).Orient(PinOrientation.Down).Build());
-r1.AddPin(SchPin.Create("2").WithName("B")
-    .At(Coord.FromMm(0), Coord.FromMm(-5.08))
+    .At(Coord.FromMm(0), Coord.FromMm(2.54))
     .Length(Coord.FromMm(2.54)).Orient(PinOrientation.Up).Build());
+r1.AddPin(SchPin.Create("2").WithName("B")
+    .At(Coord.FromMm(0), Coord.FromMm(-2.54))
+    .Length(Coord.FromMm(2.54)).Orient(PinOrientation.Down).Build());
 schDoc.AddComponent(r1);
 
 // Add wires (using fluent builder)
@@ -804,7 +805,7 @@ pcbDoc.AddArc(new PcbArc
 // Add a copper pour polygon
 var polygon = new PcbPolygon
 {
-    Layer = 1, Net = "GND", Name = "GND_Pour", PolygonType = "Polygon"
+    Layer = 1, Net = "1", Name = "GND_Pour", PolygonType = "Polygon"   // Net: GND's index in Nets, as text
 };
 polygon.AddVertex(new CoordPoint(Coord.FromMm(22.86), Coord.FromMm(22.86)));
 polygon.AddVertex(new CoordPoint(Coord.FromMm(33.02), Coord.FromMm(22.86)));
@@ -1292,7 +1293,6 @@ var smd = PcbPad.Create("A1")
     .Shape(PadShape.RoundedRectangle)
     .CornerRadius(50)               // 50% corner radius
     .Rotation(45)                   // Rotation in degrees
-    .Net("VCC")                     // Assign to net
     .Smd()                          // Sets Layer=1, HoleSize=0
     .Build();
 
@@ -1314,9 +1314,12 @@ var track = PcbTrack.Create()
     .To(2.54.Mm(), 2.54.Mm())
     .Width(0.254.Mm())
     .OnLayer(1)
-    .Net("VCC")
     .Build();
+track.NetIndex = 0;                 // the net's index in the board's Nets (VCC here)
 ```
+
+On a board, a primitive's net is its `NetIndex` into `PcbDocument.Nets`; that is what is saved.
+The `Net` name property and the builders' `.Net(name)` are not written to the file.
 
 ### PcbVia
 
@@ -1368,7 +1371,6 @@ var text = PcbText.Create(".Designator")
     .Height(1.Mm())
     .StrokeWidth(0.15.Mm())
     .Rotation(90)
-    .Justify(TextJustification.MiddleCenter)
     .Layer(33)
     .Build();
 
@@ -1450,12 +1452,16 @@ PcbComponent comp = PcbComponent.Create("TEST").WithDescription("Test");
 
 ### SchPin
 
+A pin's `Location` is the end that meets the symbol's body. The pin runs `Length` in its
+`Orientation`, away from the body, and wires connect at that far end. A pin on the left of a
+body points `Left`:
+
 ```csharp
 var pin = SchPin.Create("1")
     .WithName("INPUT")
-    .At(Coord.FromMm(-5.08), Coord.FromMm(0))
+    .At(Coord.FromMm(-2.54), Coord.FromMm(0))   // the body's left edge
     .Length(Coord.FromMm(5.08))
-    .Orient(PinOrientation.Right)
+    .Orient(PinOrientation.Left)                 // wires connect at x = -7.62 mm
     .Electrical(PinElectricalType.Input)
     .Build();
 ```
@@ -1522,18 +1528,18 @@ var comp = SchComponent.Create("RESISTOR")
         .LineWidth(SchLineWidth.Small))
     .AddPin(pin => pin
         .WithName("A")
-        .At(Coord.FromMm(-3.81), Coord.FromMm(0))
+        .At(Coord.FromMm(-1.27), Coord.FromMm(0))
         .Length(Coord.FromMm(2.54))
-        .Orient(PinOrientation.Right))
+        .Orient(PinOrientation.Left))
     .Build();
 
 // Note: the lambda-based AddPin does not support setting the designator.
 // To set pin designators, use the standalone builder and add directly:
 comp.AddPin(SchPin.Create("1")
     .WithName("A")
-    .At(Coord.FromMm(-3.81), Coord.FromMm(0))
+    .At(Coord.FromMm(-1.27), Coord.FromMm(0))
     .Length(Coord.FromMm(2.54))
-    .Orient(PinOrientation.Right)
+    .Orient(PinOrientation.Left)
     .Electrical(PinElectricalType.Passive)
     .Build());
 ```

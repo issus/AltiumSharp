@@ -166,9 +166,9 @@ schComponent.AddPolyline(SchPolyline.Create()
 // rendered as text next to the pin line.
 schComponent.AddPin(new SchPin
 {
-    Location = new CoordPoint(Coord.FromMm(-7.62), Coord.FromMm(1.27)),
+    Location = new CoordPoint(Coord.FromMm(-2.54), Coord.FromMm(1.27)),  // where the pin meets the body
     Length = Coord.FromMm(5.08),
-    Orientation = PinOrientation.Right,  // Pin line extends to the right
+    Orientation = PinOrientation.Left,   // Pin line extends left, away from the body; wires connect at its end
     Designator = "3",
     Name = "+",
     ShowName = true,
@@ -177,9 +177,9 @@ schComponent.AddPin(new SchPin
 
 schComponent.AddPin(new SchPin
 {
-    Location = new CoordPoint(Coord.FromMm(-7.62), Coord.FromMm(-1.27)),
+    Location = new CoordPoint(Coord.FromMm(-2.54), Coord.FromMm(-1.27)),
     Length = Coord.FromMm(5.08),
-    Orientation = PinOrientation.Right,
+    Orientation = PinOrientation.Left,
     Designator = "2",
     Name = "-",
     ShowName = true,
@@ -188,9 +188,9 @@ schComponent.AddPin(new SchPin
 
 schComponent.AddPin(new SchPin
 {
-    Location = new CoordPoint(Coord.FromMm(10.16), Coord.FromMm(0)),
+    Location = new CoordPoint(Coord.FromMm(5.08), Coord.FromMm(0)),     // the triangle's tip
     Length = Coord.FromMm(5.08),
-    Orientation = PinOrientation.Left,   // Pin line extends to the left
+    Orientation = PinOrientation.Right,  // Pin line extends to the right
     Designator = "1",
     Name = "OUT",
     ShowName = true,

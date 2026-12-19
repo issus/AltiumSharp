@@ -122,12 +122,12 @@ resistor.AddRectangle(new SchRectangle
     Color = 128
 });
 resistor.AddPin(SchPin.Create("1").WithName("A")
-    .At(Coord.FromMm(0), Coord.FromMm(4.57))
-    .Length(Coord.FromMm(2.54)).Orient(PinOrientation.Down)
+    .At(Coord.FromMm(0), Coord.FromMm(2.0))
+    .Length(Coord.FromMm(2.54)).Orient(PinOrientation.Up)
     .Electrical(PinElectricalType.Passive).Build());
 resistor.AddPin(SchPin.Create("2").WithName("B")
-    .At(Coord.FromMm(0), Coord.FromMm(-4.57))
-    .Length(Coord.FromMm(2.54)).Orient(PinOrientation.Up)
+    .At(Coord.FromMm(0), Coord.FromMm(-2.0))
+    .Length(Coord.FromMm(2.54)).Orient(PinOrientation.Down)
     .Electrical(PinElectricalType.Passive).Build());
 schLib.Add(resistor);
 

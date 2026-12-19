@@ -252,11 +252,11 @@ static void CreateTestFiles(string dir)
         Color = 128
     });
     schComp.AddPin(SchPin.Create("1").WithName("A")
-        .At(Coord.FromMm(0), Coord.FromMm(5.08)).Length(Coord.FromMm(2.54))
-        .Orient(PinOrientation.Down).Electrical(PinElectricalType.Passive).Build());
-    schComp.AddPin(SchPin.Create("2").WithName("B")
-        .At(Coord.FromMm(0), Coord.FromMm(-5.08)).Length(Coord.FromMm(2.54))
+        .At(Coord.FromMm(0), Coord.FromMm(2.54)).Length(Coord.FromMm(2.54))
         .Orient(PinOrientation.Up).Electrical(PinElectricalType.Passive).Build());
+    schComp.AddPin(SchPin.Create("2").WithName("B")
+        .At(Coord.FromMm(0), Coord.FromMm(-2.54)).Length(Coord.FromMm(2.54))
+        .Orient(PinOrientation.Down).Electrical(PinElectricalType.Passive).Build());
     schLib.Add(schComp);
     using (var fs = File.Create(Path.Combine(dir, "Test.SchLib")))
         new SchLibWriter().Write(schLib, fs);
@@ -264,8 +264,8 @@ static void CreateTestFiles(string dir)
     // SchDoc with a component, wire, net label, junction, and power object
     var schDoc = new SchDocument();
     var r1 = new SchComponent { Name = "R1", PartCount = 1, Location = new CoordPoint(Coord.FromMm(50.8), Coord.FromMm(50.8)) };
-    r1.AddPin(SchPin.Create("1").WithName("A").At(Coord.FromMm(0), Coord.FromMm(5.08))
-        .Length(Coord.FromMm(2.54)).Orient(PinOrientation.Down).Build());
+    r1.AddPin(SchPin.Create("1").WithName("A").At(Coord.FromMm(0), Coord.FromMm(2.54))
+        .Length(Coord.FromMm(2.54)).Orient(PinOrientation.Up).Build());
     schDoc.AddComponent(r1);
     schDoc.AddPrimitive(SchWire.Create()
         .From(Coord.FromMm(50.8), Coord.FromMm(55.88))

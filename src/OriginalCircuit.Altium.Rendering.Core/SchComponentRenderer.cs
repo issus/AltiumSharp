@@ -257,7 +257,7 @@ public sealed class SchComponentRenderer
         // Altium stores the pin colour as a Win32 BGR value; 0 is black, the colour it gives every new pin.
         var color = ColorHelper.BgrToArgb(pin.Color);
 
-        // Pin line goes from Location (connection point) toward the component body
+        // The pin line runs from Location (where it meets the body) out to its connection point
         double ex = sx, ey = sy;
         switch (pin.Orientation)
         {

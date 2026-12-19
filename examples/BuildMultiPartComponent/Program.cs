@@ -52,14 +52,14 @@ for (var part = 1; part <= 2; part++)
 
     // Part 1 uses pins 1/2/3, part 2 uses 4/5/6.
     var baseDes = (part - 1) * 3;
-    AddPin(gate, $"{baseDes + 1}", "A", -7.62, 2.54, PinOrientation.Right, PinElectricalType.Input, part);
-    AddPin(gate, $"{baseDes + 2}", "B", -7.62, -2.54, PinOrientation.Right, PinElectricalType.Input, part);
-    AddPin(gate, $"{baseDes + 3}", "Y", 7.62, 0.0, PinOrientation.Left, PinElectricalType.Output, part);
+    AddPin(gate, $"{baseDes + 1}", "A", -5.08, 2.54, PinOrientation.Left, PinElectricalType.Input, part);
+    AddPin(gate, $"{baseDes + 2}", "B", -5.08, -2.54, PinOrientation.Left, PinElectricalType.Input, part);
+    AddPin(gate, $"{baseDes + 3}", "Y", 5.08, 0.0, PinOrientation.Right, PinElectricalType.Output, part);
 }
 
 // Shared power pins — conventionally drawn on part 1.
-AddPin(gate, "14", "VCC", 0.0, 7.62, PinOrientation.Down, PinElectricalType.Power, 1);
-AddPin(gate, "7", "GND", 0.0, -7.62, PinOrientation.Up, PinElectricalType.Power, 1);
+AddPin(gate, "14", "VCC", 0.0, 5.08, PinOrientation.Up, PinElectricalType.Power, 1);
+AddPin(gate, "7", "GND", 0.0, -5.08, PinOrientation.Down, PinElectricalType.Power, 1);
 
 var lib = new SchLibrary();
 lib.Add(gate);
@@ -116,6 +116,8 @@ foreach (var placed in placedSheet.Components.Cast<SchComponent>())
 
 static CoordPoint Mils(double x, double y) => new(Coord.FromMils(x), Coord.FromMils(y));
 
+// A pin's location is where it meets the body; it runs its length in its orientation, away from the body,
+// and wires connect at that far end.
 static void AddPin(SchComponent comp, string designator, string name,
                    double xMm, double yMm, PinOrientation orient, PinElectricalType type, int part)
 {

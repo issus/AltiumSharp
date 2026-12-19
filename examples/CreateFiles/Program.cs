@@ -244,17 +244,17 @@ resistorSym.AddFootprint("RESC1608X55N", description: "0603 resistor");
 //   Power    = power pins (VCC, GND)
 resistorSym.AddPin(SchPin.Create("1")           // "1" = designator
     .WithName("1")                               // Display name on schematic
-    .At(Coord.FromMm(0), Coord.FromMm(5.08))    // Position (top)
+    .At(Coord.FromMm(0), Coord.FromMm(2.54))    // Where the pin meets the body (top edge)
     .Length(Coord.FromMm(2.54))                  // Pin line length
-    .Orient(PinOrientation.Down)                 // Pin extends downward
+    .Orient(PinOrientation.Up)                   // Pin extends upward, away from the body
     .Electrical(PinElectricalType.Passive)       // Passive (for ERC)
     .Build());
 
 resistorSym.AddPin(SchPin.Create("2")
     .WithName("2")
-    .At(Coord.FromMm(0), Coord.FromMm(-5.08))   // Position (bottom)
+    .At(Coord.FromMm(0), Coord.FromMm(-2.54))   // Bottom edge of the body
     .Length(Coord.FromMm(2.54))
-    .Orient(PinOrientation.Up)                   // Pin extends upward
+    .Orient(PinOrientation.Down)                 // Pin extends downward
     .Electrical(PinElectricalType.Passive)
     .Build());
 
@@ -284,32 +284,32 @@ opamp.AddPolyline(SchPolyline.Create()
     .To(Coord.FromMm(-2.54), Coord.FromMm(-3.81))       // Close triangle
     .Build());
 
-// Non-inverting input (+): pin extends rightward from the left side.
-// Pin location is where the wire connects; the pin line extends from there
-// toward the component body for the specified Length.
+// Non-inverting input (+): pin extends leftward from the left side.
+// A pin's location is where it meets the body; the pin line extends from there,
+// away from the body, for the specified Length, and wires connect at its far end.
 opamp.AddPin(SchPin.Create("3")
     .WithName("+")
-    .At(Coord.FromMm(-7.62), Coord.FromMm(1.27))       // Left, slightly above center
+    .At(Coord.FromMm(-2.54), Coord.FromMm(1.27))       // Left edge, slightly above center
     .Length(Coord.FromMm(5.08))                          // 5.08mm pin length
-    .Orient(PinOrientation.Right)                        // Pin extends rightward
+    .Orient(PinOrientation.Left)                         // Pin extends leftward
     .Electrical(PinElectricalType.Input)
     .Build());
 
 // Inverting input (-)
 opamp.AddPin(SchPin.Create("2")
     .WithName("-")
-    .At(Coord.FromMm(-7.62), Coord.FromMm(-1.27))      // Left, slightly below center
+    .At(Coord.FromMm(-2.54), Coord.FromMm(-1.27))      // Left edge, slightly below center
     .Length(Coord.FromMm(5.08))
-    .Orient(PinOrientation.Right)
+    .Orient(PinOrientation.Left)
     .Electrical(PinElectricalType.Input)
     .Build());
 
-// Output pin: extends leftward from the right side
+// Output pin: extends rightward from the triangle's tip
 opamp.AddPin(SchPin.Create("1")
     .WithName("OUT")
-    .At(Coord.FromMm(10.16), Coord.FromMm(0))           // Right side
+    .At(Coord.FromMm(5.08), Coord.FromMm(0))            // The tip
     .Length(Coord.FromMm(5.08))
-    .Orient(PinOrientation.Left)                         // Pin extends leftward
+    .Orient(PinOrientation.Right)                        // Pin extends rightward
     .Electrical(PinElectricalType.Output)
     .Build());
 
