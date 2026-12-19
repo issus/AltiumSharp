@@ -167,6 +167,58 @@ public class GltfRenderingTests
     }
 
     [SkippableFact]
+    public async Task RenderAsync_BottomSidePart_IsTurnedOver_NotMirrored()
+    {
+        var path = Path.Combine(GetTestDataPath(), "MAX5719 Breakout.PcbDoc");
+        Skip.IfNot(File.Exists(path), "Test data not available");
+
+        // Each vertex of a part's model, in the order the mesh holds them, and the board's faces.
+        async Task<(List<System.Numerics.Vector3> Part, float Bottom, float Top)> Render(PcbDocument doc, string designator)
+        {
+            using var ms = new MemoryStream();
+            await new GltfRenderer().RenderAsync(doc, ms);
+            var glb = ms.ToArray();
+            int jsonLength = BitConverter.ToInt32(glb, 12);
+            using var json = System.Text.Json.JsonDocument.Parse(Encoding.UTF8.GetString(glb, 20, jsonLength));
+            var root = json.RootElement;
+            int bin = 20 + jsonLength + 8;
+            List<System.Numerics.Vector3> Positions(System.Text.Json.JsonElement node)
+            {
+                var mesh = root.GetProperty("meshes")[node.GetProperty("mesh").GetInt32()];
+                var accessor = root.GetProperty("accessors")[mesh.GetProperty("primitives")[0].GetProperty("attributes").GetProperty("POSITION").GetInt32()];
+                var view = root.GetProperty("bufferViews")[accessor.GetProperty("bufferView").GetInt32()];
+                int offset = bin + (view.TryGetProperty("byteOffset", out var o) ? o.GetInt32() : 0) + (accessor.TryGetProperty("byteOffset", out var ao) ? ao.GetInt32() : 0);
+                return Enumerable.Range(0, accessor.GetProperty("count").GetInt32())
+                    .Select(i => new System.Numerics.Vector3(BitConverter.ToSingle(glb, offset + (12 * i)), BitConverter.ToSingle(glb, offset + (12 * i) + 4), BitConverter.ToSingle(glb, offset + (12 * i) + 8)))
+                    .ToList();
+            }
+            var nodes = root.GetProperty("nodes").EnumerateArray().ToList();
+            var substrate = Positions(nodes.First(n => n.TryGetProperty("name", out var name) && name.GetString() == "Substrate" && n.TryGetProperty("mesh", out _)));
+            var part = Positions(nodes.Single(n => n.TryGetProperty("name", out var name) && name.GetString() == designator));
+            return (part, substrate.Min(v => v.Z), substrate.Max(v => v.Z));
+        }
+
+        var board = (PcbDocument)await AltiumLibrary.OpenPcbDocAsync(path);
+        var ic2 = board.Components.Cast<PcbComponent>().Single(c => c.Designator == "IC2");   // SOT-23-5: two leads on one side, three on the other
+        var top = await Render(board, "IC2");
+        board.FlipComponent(ic2);
+        var bottom = await Render(board, "IC2");
+
+        // Turned over about the part's Y axis: x mirrored about the part, y kept, the height below the
+        // bottom face what it was above the top face. A mirror image would also mirror y.
+        // (x is compared about each mesh's own middle, so where the part is turned about does not matter)
+        float topMiddle = (top.Part.Min(v => v.X) + top.Part.Max(v => v.X)) / 2;
+        float bottomMiddle = (bottom.Part.Min(v => v.X) + bottom.Part.Max(v => v.X)) / 2;
+        Assert.Equal(top.Part.Count, bottom.Part.Count);
+        for (int i = 0; i < top.Part.Count; i++)
+        {
+            Assert.Equal(topMiddle - top.Part[i].X, bottom.Part[i].X - bottomMiddle, 0.01f);
+            Assert.Equal(top.Part[i].Y, bottom.Part[i].Y, 0.01f);
+            Assert.Equal(top.Part[i].Z - top.Top, bottom.Bottom - bottom.Part[i].Z, 0.01f);
+        }
+    }
+
+    [SkippableFact]
     public async Task RenderAsync_BareBoard_OmitsComponents()
     {
         var path = Path.Combine(GetTestDataPath(), "SPI Isolator.PcbDoc");

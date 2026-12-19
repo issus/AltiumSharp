@@ -17,7 +17,7 @@ namespace OriginalCircuit.Altium.Rendering.Gltf;
 /// is transformed into board space — the model's canonical orientation (PcbModel rotation/Dz), the
 /// body's 3D rotation, the footprint 2D rotation, the board XY location and the model's Dz — and
 /// emitted as its own toggleable node under a single "Components" node. Bottom-side bodies are
-/// mirrored under the board.
+/// turned over under the board.
 /// </summary>
 internal sealed class GltfComponentPlacer(
     PcbDocument doc,
@@ -91,7 +91,11 @@ internal sealed class GltfComponentPlacer(
         bool bottom = IsBottomSide(body);
 
         // Footprint + 3D placement rotations (degrees), applied after the model's canonical pose.
+        // A bottom-side body stores the angle of its footprint mirrored in X. The part itself is turned
+        // over, not mirrored: rotate by the negated angle, then turn it over about the X axis (y and z
+        // negated). Mirroring z alone gives the part's mirror image, with pegs and pin 1 on the wrong side.
         double rx = body.Model3DRotX, ry = body.Model3DRotY, rz = body.Model3DRotZ + body.Model2DRotation;
+        if (bottom) rz = -rz;
         double tx = body.Model2DLocation.X.ToMm() - centerXMm;
         double ty = body.Model2DLocation.Y.ToMm() - centerYMm;
         // Altium seats an embedded model by its Dz and rotations alone, with z=0 at the board face. The
@@ -104,14 +108,15 @@ internal sealed class GltfComponentPlacer(
         foreach (var p in canonical.Positions)
         {
             var (x, y, z) = Rotate(p.X, p.Y, p.Z, rx, ry, rz);
-            // A bottom-side part is flipped under the board: mirror Z and hang below the bottom face.
+            // A bottom-side part is turned over under the board and hangs below the bottom face.
+            if (bottom) y = -y;
             double wz = bottom ? boardBottomZ - standoff - z : boardTopZ + standoff + z;
             positions.Add(new Vector3((float)(x + tx), (float)(y + ty), (float)wz));
         }
         foreach (var n in canonical.Normals)
         {
             var (x, y, z) = Rotate(n.X, n.Y, n.Z, rx, ry, rz);
-            if (bottom) z = -z; // match the Z mirror so normals keep facing outward
+            if (bottom) { y = -y; z = -z; }   // turned over with the part
             var v = new Vector3((float)x, (float)y, (float)z);
             normals.Add(v.LengthSquared() > 1e-12f ? Vector3.Normalize(v) : new Vector3(0, 0, 1));
         }
@@ -122,11 +127,7 @@ internal sealed class GltfComponentPlacer(
         {
             if (g.Indices.Count == 0) continue;
             int offset = indices.Count;
-            // A Z mirror flips winding; reverse each triangle so front faces stay front.
-            if (bottom)
-                for (int i = 0; i < g.Indices.Count; i += 3) { indices.Add(g.Indices[i]); indices.Add(g.Indices[i + 2]); indices.Add(g.Indices[i + 1]); }
-            else
-                indices.AddRange(g.Indices);
+            indices.AddRange(g.Indices);   // turning over is a rotation, so the winding is kept
             parts.Add(new MeshPartSpec(offset, g.Indices.Count, MaterialFor(g.Color, g.Name)));
         }
         if (parts.Count == 0) return null;

@@ -58,7 +58,7 @@ Blender, …) can toggle it independently:
 - `Drills` — plated hole and via barrels
 - `Components` — one child node per placed 3D body, named by its component's designator: an embedded
   STEP model in its per-face colours, or an extruded body as a prism in its 3D colour; bottom-side bodies
-  are mirrored under the board
+  are turned over under the board
 - `EmbeddedBoard.<name>` — for a **panel**, the referenced sub-board composited and tiled across the
   array; each grid cell instances the sub-board's shared feature **and component** meshes — every STEP
   model is tessellated once — so a 3×3 panel costs roughly one populated board's worth of geometry. A
