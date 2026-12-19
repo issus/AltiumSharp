@@ -53,6 +53,7 @@ is checked by the test suite rather than by example projects.
 | [Modifying existing files](../examples/ModifyFiles/) | Load → change → save round-trips for all four types | `ModifyFiles` |
 | [Programmatic footprint generation](../examples/BuildFootprintGenerator/) | Parametric QFN/DIP footprint families | `BuildFootprintGenerator` |
 | [Multi-part components](../examples/BuildMultiPartComponent/) | Symbols with `PartCount > 1` and `OwnerPartId`, and placing each part on a sheet | `BuildMultiPartComponent` |
+| [Updating a board from its schematics](../examples/UpdateBoardFromSchematic/) | Add a capacitor to a sheet, then to the board, as Altium's Update PCB does; or list a project's changes | `UpdateBoardFromSchematic` |
 
 ### Rendering
 

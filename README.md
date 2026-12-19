@@ -144,6 +144,7 @@ walkthrough README. The [guides index](guides/README.md) lists them by topic.
 - `NetReport` — count the copper objects on each net
 - `BuildFootprintGenerator` — generate parametric QFN/DIP footprints into a PcbLib
 - `BuildMultiPartComponent` — build a multi-part symbol with `PartCount` / `OwnerPartId` and place its parts on a sheet
+- `UpdateBoardFromSchematic` — add a part to a sheet, then update the board from the schematics (Altium's ECO)
 - `LibraryCatalog` — render a whole library to a PNG/SVG thumbnail gallery
 - `WalkHierarchy` — walk a hierarchical schematic through its sheet symbols
 - `DiffLibraries` — report added/removed/changed components between two libraries

@@ -179,6 +179,17 @@ the source documents through the project. See [InspectProject/README.md](Inspect
 dotnet run --project examples/InspectProject -- "MyBoard.PrjPcb"
 ```
 
+### UpdateBoardFromSchematic
+
+Adds a capacitor to a sheet of the MAX5719 breakout, then updates the board from the
+schematics as Altium's Design » Update PCB Document does: the footprint is placed beside the
+board with its pads on the right nets. Given a project, lists the changes its board needs
+(and with `--apply`, makes them in a copy). See [UpdateBoardFromSchematic/README.md](UpdateBoardFromSchematic/README.md).
+
+```
+dotnet run --project examples/UpdateBoardFromSchematic
+```
+
 ### DiffLibraries
 
 Reports added/removed/changed components between two libraries of the same type.
