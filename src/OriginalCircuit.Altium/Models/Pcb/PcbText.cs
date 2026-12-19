@@ -766,6 +766,16 @@ public sealed class PcbText : IPcbText
         SnapPointY += dy;
     }
 
+    // Mirrors left-right about the vertical line x = axis (a component flip; see PcbComponent.Flip).
+    // The text turns over: it reads mirrored, and its rotation turns the other way.
+    internal void MirrorX(Coord axis)
+    {
+        Location = new CoordPoint(axis + axis - Location.X, Location.Y);
+        SnapPointX = axis + axis - SnapPointX;
+        Rotation = PcbRotation.Normalize360(-Rotation);
+        IsMirrored = !IsMirrored;
+    }
+
     /// <summary>
     /// Rotates this text counter-clockwise by <paramref name="degrees"/> about <paramref name="pivot"/>,
     /// moving its <see cref="Location"/> and snap point and spinning its own <see cref="Rotation"/>.

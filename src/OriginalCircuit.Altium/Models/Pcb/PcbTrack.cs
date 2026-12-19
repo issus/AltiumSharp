@@ -234,6 +234,13 @@ public sealed class PcbTrack : IPcbTrack
         End = End.Offset(dx, dy);
     }
 
+    // Mirrors left-right about the vertical line x = axis (a component flip; see PcbComponent.Flip).
+    internal void MirrorX(Coord axis)
+    {
+        Start = new CoordPoint(axis + axis - Start.X, Start.Y);
+        End = new CoordPoint(axis + axis - End.X, End.Y);
+    }
+
     /// <summary>
     /// Rotates this track counter-clockwise by <paramref name="degrees"/> about <paramref name="pivot"/>,
     /// moving both <see cref="Start"/> and <see cref="End"/> (which encode its orientation).

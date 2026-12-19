@@ -1,0 +1,173 @@
+using OriginalCircuit.Altium.Models.Pcb;
+using OriginalCircuit.Altium.Serialization.Readers;
+using OriginalCircuit.Altium.Serialization.Writers;
+using OriginalCircuit.Eda.Primitives;
+
+namespace OriginalCircuit.Altium.Tests;
+
+/// <summary>
+/// Placing a library footprint on a board in one call (<see cref="PcbDocument.PlaceFootprint"/>), copying
+/// a footprint, and flipping a part to the other side as Altium does.
+/// </summary>
+public sealed class PcbPlacementTests
+{
+    private static string Root => Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "..", "..", "..", "..", ".."));
+    private const string DfnLibrary = "PCB - LEADLESS - DFN - onsemi DFNW 5x6 CASE-507BD.PcbLib";
+
+    private static PcbComponent Footprint(out PcbLibrary library)
+    {
+        var path = Path.Combine(Root, "TestData", DfnLibrary);
+        Skip.IfNot(File.Exists(path), "Test data not available");
+        library = new PcbLibReader().Read(File.OpenRead(path));
+        return (PcbComponent)library.Components[0];
+    }
+
+    private static CoordPoint Mm(double x, double y) => new(Coord.FromMm(x), Coord.FromMm(y));
+
+    private static PcbDocument RoundTrip(PcbDocument doc)
+    {
+        using var ms = new MemoryStream();
+        new PcbDocWriter().Write(doc, ms);
+        ms.Position = 0;
+        return new PcbDocReader().Read(ms);
+    }
+
+    // A pad's position in its component's own frame, as Altium stores parts: on the bottom the frame is
+    // mirrored top-to-bottom before the component's rotation (measured on every bottom part of a real board).
+    private static (double X, double Y) Local(PcbComponent part, CoordPoint world)
+    {
+        double dx = (world.X - part.X).ToMils(), dy = (world.Y - part.Y).ToMils();
+        var r = -part.Rotation * Math.PI / 180;
+        double x = dx * Math.Cos(r) - dy * Math.Sin(r), y = dx * Math.Sin(r) + dy * Math.Cos(r);
+        return part.Layer == 32 ? (x, -y) : (x, y);
+    }
+
+    [SkippableFact]
+    public void A_footprint_is_placed_twice_without_touching_the_library()
+    {
+        var footprint = Footprint(out var library);
+        var libraryPads = footprint.Pads.Cast<PcbPad>().Select(p => (p.Designator, p.Location, p.Layer)).ToList();
+        var board = AltiumLibrary.CreateBlankPcbDoc();
+
+        var u1 = board.PlaceFootprint(footprint, "U1", Mm(25, 15), rotation: 90, comment: "NTMFS5C670");
+        var u2 = board.PlaceFootprint(footprint, "U2", Mm(40, 15), bottomSide: true);
+
+        Assert.Equal(libraryPads, footprint.Pads.Cast<PcbPad>().Select(p => (p.Designator, p.Location, p.Layer)).ToList());
+        Assert.DoesNotContain(u1.Pads, p => footprint.Pads.Contains(p));
+        Assert.Equal(2, board.Components.Count);
+        Assert.Single(board.Models);                                   // the body's model, once
+
+        Assert.Equal(("U1", "NTMFS5C670", 1, 90.0), (u1.Designator, u1.Comment, u1.Layer, u1.Rotation));
+        Assert.Equal(("U2", 32, 0.0), (u2.Designator, u2.Layer, u2.Rotation));
+
+        foreach (var part in new[] { u1, u2 })
+            foreach (var pad in part.Pads.Cast<PcbPad>())
+            {
+                var source = libraryPads.Single(p => p.Designator == pad.Designator);
+                var (x, y) = Local(part, pad.Location);
+                Assert.Equal(source.Location.X.ToMils(), x, 2);
+                Assert.Equal(source.Location.Y.ToMils(), y, 2);
+                Assert.Equal(part.Layer == 32 ? 32 : source.Layer, pad.Layer);
+            }
+
+        var bottomLayers = u2.Children.OfType<PcbTrack>().Select(t => t.Layer).Distinct().Order().ToList();
+        Assert.DoesNotContain(33, bottomLayers);
+        Assert.Contains(34, bottomLayers);
+        var designator = u2.Children.OfType<PcbText>().Single(t => t.IsDesignator);
+        Assert.Equal((34, true), (designator.Layer, designator.IsMirrored));
+        Assert.Equal(1, u2.Children.OfType<PcbComponentBody>().Single().BodyProjection);
+
+        var read = RoundTrip(board);
+        var parts = read.Components.Cast<PcbComponent>().ToList();
+        Assert.Equal(new[] { "U1", "U2" }, parts.Select(p => p.Designator));
+        Assert.Equal("NTMFS5C670", parts[0].Comment);
+        Assert.Equal(new[] { 1, 32 }, parts.Select(p => p.Layer));
+        Assert.Equal(u2.Pads.Cast<PcbPad>().Select(p => p.Location.ToString()).Order().ToList(),
+            parts[1].Children.OfType<PcbPad>().Select(p => p.Location.ToString()).Order().ToList());
+    }
+
+    [SkippableFact]
+    public void Flipping_twice_puts_everything_back()
+    {
+        var footprint = Footprint(out _);
+        var board = AltiumLibrary.CreateBlankPcbDoc();
+        var part = board.PlaceFootprint(footprint, "Q1", Mm(30, 20), rotation: 30);
+        string Snapshot() => string.Join(";", part.Children.Select(c => c switch
+        {
+            PcbPad p => $"pad {p.Location} {p.Layer} {p.Rotation:F3} {p.SizeTop}",
+            PcbTrack t => $"track {t.Start} {t.End} {t.Layer}",
+            PcbArc a => $"arc {a.Center} {a.StartAngle % 360:F3} {a.EndAngle % 360:F3} {a.EndAngle - a.StartAngle:F3} {a.Layer}",
+            PcbText t => $"text {t.Location} {t.Rotation:F3} {t.IsMirrored} {t.Layer}",
+            PcbComponentBody b => $"body {b.Model2DLocation} {b.Model3DRotZ:F3} {b.BodyProjection} {b.Layer} {string.Join(",", b.Outline)}",
+            _ => c.GetType().Name,
+        })) + $"|{part.Layer} {part.Rotation:F3}";
+
+        var before = Snapshot();
+        board.FlipComponent(part);
+        Assert.NotEqual(before, Snapshot());
+        board.FlipComponent(part);
+        Assert.Equal(before, Snapshot());
+    }
+
+    [SkippableFact]
+    public void A_flipped_top_part_lies_as_Altium_lays_the_same_part_on_the_bottom()
+    {
+        var path = Path.Combine(Root, "PrivateTestData", "Coherent Digitiser.PcbDoc");
+        Skip.IfNot(File.Exists(path), "Coherent Digitiser board not available");
+        var board = new PcbDocReader().Read(File.OpenRead(path));
+        var parts = board.Components.Cast<PcbComponent>().ToList();
+        var top = parts.Single(c => c.Designator == "R110");      // RES 0402_1005 at 0 degrees on the top
+        var bottom = parts.Single(c => c.Designator == "R96");    // the same footprint on the bottom, at 180
+
+        board.FlipComponent(top);
+
+        Assert.Equal((32, 180.0), (top.Layer, top.Rotation));
+        string Shape(PcbComponent c) => string.Join(";", c.Children.OfType<PcbTrack>()
+            .Select(t => (t.Layer, A: Offset(c, t.Start), B: Offset(c, t.End)))
+            .Select(t => string.CompareOrdinal(t.A, t.B) < 0 ? $"{t.Layer}:{t.A}-{t.B}" : $"{t.Layer}:{t.B}-{t.A}")
+            .Order());
+        static string Offset(PcbComponent c, CoordPoint p) => $"{(p.X - c.X).ToMils():F1},{(p.Y - c.Y).ToMils():F1}";
+
+        Assert.Equal(Shape(bottom), Shape(top));
+        Assert.Equal(bottom.Children.OfType<PcbPad>().ToDictionary(p => p.Designator!, p => Offset(bottom, p.Location)),
+            top.Children.OfType<PcbPad>().ToDictionary(p => p.Designator!, p => Offset(top, p.Location)));
+        var flippedBody = top.Children.OfType<PcbComponentBody>().Single();
+        var altiumBody = bottom.Children.OfType<PcbComponentBody>().Single();
+        Assert.Equal((altiumBody.Layer, altiumBody.BodyProjection, altiumBody.Model3DRotZ),
+            (flippedBody.Layer, flippedBody.BodyProjection, flippedBody.Model3DRotZ));
+    }
+
+    [SkippableFact]
+    public void A_board_lists_its_mechanical_layers_and_pairs()
+    {
+        var path = Path.Combine(Root, "TestData", "MAX5719 Breakout.PcbDoc");
+        Skip.IfNot(File.Exists(path), "Test data not available");
+        var board = new PcbDocReader().Read(File.OpenRead(path));
+
+        var layers = board.MechanicalLayers;
+        Assert.Equal(new[] { (1, 2), (3, 4), (5, 6), (13, 14), (15, 16) },
+            layers.Pairs.Select(p => (p.TopNumber, p.BottomNumber)));
+        Assert.Contains(layers.Layers, l => l.Enabled && l.KindText is not null);
+    }
+
+    [SkippableFact]
+    public void A_copy_is_a_new_footprint_and_a_placed_part_is_not_copied()
+    {
+        var footprint = Footprint(out var library);
+        var copy = footprint.Copy();
+        Assert.Equal(footprint.Name, copy.Name);
+        Assert.Equal(footprint.Pads.Count, copy.Pads.Count);
+        Assert.DoesNotContain(copy.Pads, p => footprint.Pads.Contains(p));
+        Assert.Same(library, ((dynamic)footprint).GetType().GetProperty("OwnerLibrary", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(footprint));
+
+        var target = new PcbLibrary();
+        copy.Name = "DFN copy";
+        target.Add(copy);
+        Assert.Single(target.Models);                                  // the copy brings its model
+
+        var board = AltiumLibrary.CreateBlankPcbDoc();
+        var placed = board.PlaceFootprint(footprint, "Q1", Mm(10, 10));
+        Assert.Throws<InvalidOperationException>(() => placed.Copy());
+        Assert.Equal(1, new PcbComponent().Layer);
+    }
+}

@@ -408,6 +408,25 @@ public sealed class PcbRegion : IPcbRegion
             ShapeBasedTwin?.Translate(dx, dy);
     }
 
+    // Mirrors left-right about the vertical line x = axis (a component flip; see PcbComponent.Flip).
+    // The shape-based twin is mirrored on its own (it is an owned primitive too).
+    internal void MirrorX(Coord axis)
+    {
+        for (var i = 0; i < _outline.Count; i++)
+            _outline[i] = new CoordPoint(axis + axis - _outline[i].X, _outline[i].Y);
+        foreach (var hole in Holes)
+            for (var i = 0; i < hole.Count; i++)
+                hole[i] = new CoordPoint(axis + axis - hole[i].X, hole[i].Y);
+        double ax = 2.0 * axis.ToRaw();
+        if (OutlineExact is { } oe)
+            for (var i = 0; i < oe.Count; i++)
+                oe[i] = (ax - oe[i].X, oe[i].Y);
+        if (HolesExact is { } he)
+            foreach (var hole in he)
+                for (var i = 0; i < hole.Count; i++)
+                    hole[i] = (ax - hole[i].X, hole[i].Y);
+    }
+
     /// <summary>
     /// Rotates this region counter-clockwise by <paramref name="degrees"/> about <paramref name="pivot"/>,
     /// turning every outline and hole vertex (including the captured sub-coordinate

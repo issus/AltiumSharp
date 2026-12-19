@@ -253,9 +253,10 @@ public sealed class PcbComponent : IPcbComponent
     public bool JumpersVisible { get; set; } = true;
 
     /// <summary>
-    /// Layer this component is on.
+    /// The side the component is on: 1 (top layer, the default) or 32 (bottom layer). <see cref="Flip"/>
+    /// moves it to the other side with everything it owns.
     /// </summary>
-    public int Layer { get; set; }
+    public int Layer { get; set; } = 1;
 
     /// <summary>
     /// Whether top layer is used.
@@ -797,6 +798,75 @@ public sealed class PcbComponent : IPcbComponent
         X = origin.X;
         Y = origin.Y;
         Rotation = PcbRotation.Normalize360(Rotation + degrees);
+    }
+
+    /// <summary>
+    /// A deep copy of this footprint and everything it holds — pads, silkscreen, regions, 3D bodies — as
+    /// new objects, so one library footprint can be placed many times or changed without touching the
+    /// library. The copy carries the embedded 3D models its bodies show: adding it to a library
+    /// (<see cref="PcbLibrary.Add"/>) or placing it (<see cref="PcbDocument.PlaceFootprint"/>) brings them along.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The component is placed on a board; copy the library
+    /// footprint it came from instead.</exception>
+    public PcbComponent Copy()
+    {
+        if (OwnerDocument is not null)
+            throw new InvalidOperationException("A component placed on a board cannot be copied; copy the library footprint instead.");
+
+        // Written to a library of its own and read back: every primitive comes back as a new object with
+        // all it holds, as a library round-trip keeps it.
+        var owner = OwnerLibrary;
+        var scratch = new PcbLibrary();
+        try
+        {
+            scratch.Add(this);   // brings the models this footprint's bodies show from its own library
+        }
+        finally
+        {
+            OwnerLibrary = owner;
+        }
+        using var stream = new MemoryStream();
+        new Serialization.Writers.PcbLibWriter().Write(scratch, stream);
+        stream.Position = 0;
+        var copy = (PcbComponent)new Serialization.Readers.PcbLibReader().Read(stream).Components[0];
+        return copy;   // its OwnerLibrary is the library just read, which holds the models
+    }
+
+    /// <summary>
+    /// Turns the component over to the other side of the board, as Altium Designer's flip does: every
+    /// primitive it owns is mirrored left-right about the reference point (<see cref="X"/>/<see cref="Y"/>)
+    /// and moved to the opposite layer — top and bottom copper, overlay, paste and solder mask, and each
+    /// mechanical layer to its pair's other layer (from the board's or library's
+    /// <c>MechanicalLayers</c>, or <paramref name="mechanicalLayers"/>). Text reads mirrored, 3D bodies are
+    /// projected from the other side, <see cref="Layer"/> changes between 1 and 32, and
+    /// <see cref="Rotation"/> becomes 180° minus itself, as Altium stores a part on the bottom.
+    /// </summary>
+    /// <param name="mechanicalLayers">The mechanical layer pairs to swap between; defaults to the owner's.</param>
+    public void Flip(PcbMechanicalLayers? mechanicalLayers = null)
+    {
+        var mechanical = mechanicalLayers ?? OwnerDocument?.MechanicalLayers ?? OwnerLibrary?.MechanicalLayers;
+        int Opposite(int layer) => PcbComponentFlip.OppositeLayer(layer, mechanical);
+        var axis = X;
+        foreach (var primitive in Children.ToList())
+        {
+            switch (primitive)
+            {
+                case PcbPad pad: pad.MirrorX(axis); pad.Layer = Opposite(pad.Layer); break;
+                case PcbVia via:
+                    via.MirrorX(axis);
+                    (via.StartLayer, via.EndLayer) = (Opposite(via.EndLayer), Opposite(via.StartLayer));
+                    break;
+                case PcbTrack track: track.MirrorX(axis); track.Layer = Opposite(track.Layer); break;
+                case PcbArc arc: arc.MirrorX(axis); arc.Layer = Opposite(arc.Layer); break;
+                case PcbText text: text.MirrorX(axis); text.Layer = Opposite(text.Layer); break;
+                case PcbFill fill: fill.MirrorX(axis); fill.Layer = Opposite(fill.Layer); break;
+                case PcbRegion region: region.MirrorX(axis); region.Layer = Opposite(region.Layer); break;
+                case PcbComponentBody body: body.MirrorX(axis); body.Layer = Opposite(body.Layer); break;
+                case PcbShapeBasedRegion shape: shape.MirrorX(axis); shape.SetLayer(Opposite(shape.Layer)); break;
+            }
+        }
+        Layer = Layer == 32 ? 1 : 32;
+        Rotation = PcbRotation.Normalize360(180 - Rotation);
     }
 
     /// <summary>

@@ -789,6 +789,28 @@ public sealed class PcbPad : IPcbPad
     /// <param name="dy">The Y offset.</param>
     public void Translate(Coord dx, Coord dy) => Location = Location.Offset(dx, dy);
 
+    // Mirrors left-right about the vertical line x = axis (a component flip; see PcbComponent.Flip).
+    internal void MirrorX(Coord axis)
+    {
+        Location = new CoordPoint(axis + axis - Location.X, Location.Y);
+        Rotation = PcbRotation.Normalize360(-Rotation);
+        HoleRotation = PcbRotation.Normalize360(-HoleRotation);
+        for (var i = 0; i < OffsetXFromHoleCenter.Length; i++)
+            OffsetXFromHoleCenter[i] = -OffsetXFromHoleCenter[i];
+
+        // The top layer's copper becomes the bottom's and the other way round.
+        if (SizeTop != SizeBottom) (SizeTop, SizeBottom) = (SizeBottom, SizeTop);
+        if (ShapeTop != ShapeBottom) (ShapeTop, ShapeBottom) = (ShapeBottom, ShapeTop);
+        (OffsetXFromHoleCenter[0], OffsetXFromHoleCenter[31]) = (OffsetXFromHoleCenter[31], OffsetXFromHoleCenter[0]);
+        (OffsetYFromHoleCenter[0], OffsetYFromHoleCenter[31]) = (OffsetYFromHoleCenter[31], OffsetYFromHoleCenter[0]);
+        (PerLayerShapes[0], PerLayerShapes[31]) = (PerLayerShapes[31], PerLayerShapes[0]);
+        (PerLayerCornerRadii[0], PerLayerCornerRadii[31]) = (PerLayerCornerRadii[31], PerLayerCornerRadii[0]);
+        if (MainBlockBaseShapes is { } shapes) MainBlockBaseShapes = (shapes.Bottom, shapes.Middle, shapes.Top);
+        (IsTentingTop, IsTentingBottom) = (IsTentingBottom, IsTentingTop);
+        (IsTestPointTop, IsTestPointBottom) = (IsTestPointBottom, IsTestPointTop);
+        (IsAssyTestpointTop, IsAssyTestpointBottom) = (IsAssyTestpointBottom, IsAssyTestpointTop);
+    }
+
     /// <summary>
     /// Rotates this pad counter-clockwise by <paramref name="degrees"/> about <paramref name="pivot"/>,
     /// moving its <see cref="Location"/> and spinning its own <see cref="Rotation"/>.

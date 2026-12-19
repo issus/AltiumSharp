@@ -797,6 +797,103 @@ public sealed class PcbDocument : IPcbDocument
     }
 
     /// <summary>
+    /// Turns a placed component over to the other side of the board with everything it owns, as
+    /// Altium Designer's flip does. Equivalent to <see cref="PcbComponent.Flip"/>.
+    /// </summary>
+    public void FlipComponent(PcbComponent component)
+    {
+        ArgumentNullException.ThrowIfNull(component);
+        component.Flip(MechanicalLayers);
+    }
+
+    /// <summary>
+    /// The board's mechanical layers — names, whether enabled, layer types (<see cref="PcbMechanicalLayerKind"/>)
+    /// and component layer pairs — as the board's parameters describe them. Read afresh on each access;
+    /// changes made to the returned object are not saved with the board.
+    /// </summary>
+    public PcbMechanicalLayers MechanicalLayers =>
+        PcbMechanicalLayerHeader.Parse(BoardParametersOrdered
+            ?? (IReadOnlyList<KeyValuePair<string, string>>?)BoardParameters?.ToList()
+            ?? new List<KeyValuePair<string, string>>());
+
+    /// <summary>
+    /// Places a copy of a library footprint on the board in one call: the copy (see
+    /// <see cref="PcbComponent.Copy"/>) and every primitive it holds join the board, a designator text
+    /// (and a hidden comment text, when <paramref name="comment"/> is given) is added on the overlay, the
+    /// 3D models its bodies show are added to <see cref="Models"/>, and the part is turned to
+    /// <paramref name="rotation"/>, flipped to the bottom when <paramref name="bottomSide"/>, and moved so
+    /// its reference point is at <paramref name="location"/>.
+    /// </summary>
+    /// <param name="footprint">A footprint from a library (left unchanged), with its reference point at the origin.</param>
+    /// <param name="designator">The designator, such as <c>U1</c>.</param>
+    /// <param name="location">Where the reference point goes.</param>
+    /// <param name="rotation">The part's rotation in degrees, counter-clockwise, as Altium shows it.</param>
+    /// <param name="bottomSide">Place it on the bottom side, flipped.</param>
+    /// <param name="comment">The comment (value), such as <c>10k</c>; no comment text when null or empty.</param>
+    /// <returns>The placed component.</returns>
+    public PcbComponent PlaceFootprint(PcbComponent footprint, string designator, CoordPoint location,
+        double rotation = 0, bool bottomSide = false, string? comment = null)
+    {
+        ArgumentNullException.ThrowIfNull(footprint);
+        ArgumentException.ThrowIfNullOrEmpty(designator);
+
+        var part = footprint.Copy();
+        var models = part.OwnerLibrary?.Models ?? new List<PcbModel>();
+        part.OwnerLibrary = null;
+        var extent = part.Children.Select(c => c.Bounds).Where(b => b.Width > Coord.Zero || b.Height > Coord.Zero).ToList();
+        var box = extent.Count > 0 ? CoordRect.Union(extent) : new CoordRect(Coord.Zero, Coord.Zero, Coord.Zero, Coord.Zero);
+
+        AddComponent(part);
+        var index = _components.Count - 1;
+        part.Layer = 1;
+        part.SourceDesignator = designator;
+        part.NameOn = true;
+
+        foreach (var pad in part.Pads.Cast<PcbPad>()) { pad.ComponentIndex = index; AddPad(pad); }
+        foreach (var via in part.Vias.Cast<PcbVia>()) { via.ComponentIndex = index; AddVia(via); }
+        foreach (var track in part.Tracks.Cast<PcbTrack>()) { track.ComponentIndex = index; AddTrack(track); }
+        foreach (var arc in part.Arcs.Cast<PcbArc>()) { arc.ComponentIndex = index; AddArc(arc); }
+        foreach (var text in part.Texts.Cast<PcbText>()) { text.ComponentIndex = index; AddText(text); }
+        foreach (var fill in part.Fills.Cast<PcbFill>()) { fill.ComponentIndex = index; AddFill(fill); }
+        foreach (var region in part.Regions.Cast<PcbRegion>()) { region.ComponentIndex = index; AddRegion(region); }
+        foreach (var body in part.ComponentBodies.Cast<PcbComponentBody>()) { body.ComponentIndex = index; AddComponentBody(body); }
+
+        foreach (var model in models)
+            if (!Models.Any(m => string.Equals(m.Id, model.Id, StringComparison.OrdinalIgnoreCase))
+                && part.ComponentBodies.Cast<PcbComponentBody>().Any(b => string.Equals(b.ModelId, model.Id, StringComparison.OrdinalIgnoreCase)))
+                Models.Add(model);
+
+        // Altium's default designator and comment text: 60 mil high, 10 mil stroke, on the top overlay,
+        // the designator above the part and the comment below it.
+        var textHeight = Coord.FromMils(60);
+        if (!part.Children.OfType<PcbText>().Any(t => t.IsDesignator))
+            AddText(new PcbText
+            {
+                Text = designator, IsDesignator = true, ComponentIndex = index, Layer = 33,
+                Height = textHeight, StrokeWidth = Coord.FromMils(10),
+                Location = new CoordPoint(box.Min.X, box.Max.Y + Coord.FromMils(10)),
+            });
+        if (!string.IsNullOrEmpty(comment) && !part.Children.OfType<PcbText>().Any(t => t.IsComment))
+            AddText(new PcbText
+            {
+                Text = comment, IsComment = true, ComponentIndex = index, Layer = 33,
+                Height = textHeight, StrokeWidth = Coord.FromMils(10),
+                Location = new CoordPoint(box.Min.X, box.Min.Y - Coord.FromMils(10) - textHeight),
+            });
+        if (!string.IsNullOrEmpty(comment))
+            part.Comment = comment;
+        part.Designator = designator;
+
+        part.X = Coord.Zero;
+        part.Y = Coord.Zero;
+        if (bottomSide)
+            part.Flip(MechanicalLayers);
+        part.SetRotation(rotation);
+        part.MoveTo(location);
+        return part;
+    }
+
+    /// <summary>
     /// The index of the net called <paramref name="name"/> in <see cref="Nets"/>, adding a net of that
     /// name (with a new unique id) when the board has none. Net names are matched exactly, as Altium does.
     /// </summary>

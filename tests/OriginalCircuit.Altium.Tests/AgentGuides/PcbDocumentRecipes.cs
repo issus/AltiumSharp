@@ -208,54 +208,32 @@ public sealed class PcbDocumentRecipes : AgentGuideTest
         ushort NetIndex(string name) => board.GetOrAddNet(name);   // the net's index, adding the net if the board lacks it
 
         var footprints = (PcbLibrary)await AltiumLibrary.OpenPcbLibAsync(Output("Footprints.PcbLib"));
-        var part = (PcbComponent)footprints["QFN-24"]!;    // this object, and its primitives, become the board's
-        board.AddComponent(part);
-        var index = board.Components.Count - 1;            // the placed primitives name their component by this index
-        part.Layer = 1;                                    // top side
-        part.SourceDesignator = "U1";
-        part.NameOn = true;
-        foreach (var pad in part.Pads.Cast<PcbPad>()) { pad.ComponentIndex = index; board.AddPad(pad); }
-        foreach (var track in part.Tracks.Cast<PcbTrack>()) { track.ComponentIndex = index; board.AddTrack(track); }
-        foreach (var arc in part.Arcs.Cast<PcbArc>()) { arc.ComponentIndex = index; board.AddArc(arc); }
-        foreach (var via in part.Vias.Cast<PcbVia>()) { via.ComponentIndex = index; board.AddVia(via); }
-        foreach (var text in part.Texts.Cast<PcbText>()) { text.ComponentIndex = index; board.AddText(text); }
-        foreach (var fill in part.Fills.Cast<PcbFill>()) { fill.ComponentIndex = index; board.AddFill(fill); }
-        foreach (var region in part.Regions.Cast<PcbRegion>()) { region.ComponentIndex = index; board.AddRegion(region); }
-        foreach (var body in part.ComponentBodies.Cast<PcbComponentBody>()) { body.ComponentIndex = index; board.AddComponentBody(body); }
-        board.Models.AddRange(footprints.Models.Where(m => part.ComponentBodies.Any(b => ((PcbComponentBody)b).ModelId == m.Id)));
-        board.AddText(new PcbText
-        {
-            Text = "U1",
-            IsDesignator = true,                           // the text Altium shows as the designator
-            ComponentIndex = index,
-            Location = new CoordPoint(Coord.FromMm(-2), Coord.FromMm(2.6)),
-            Height = Coord.FromMm(1),
-            StrokeWidth = Coord.FromMm(0.15),
-            Layer = 33,
-        });
-        part.MoveTo(new CoordPoint(Coord.FromMm(25), Coord.FromMm(15)));   // moves the part and everything it owns
+        var qfn = (PcbComponent)footprints["QFN-24"]!;
+        var part = board.PlaceFootprint(qfn, "U1", new CoordPoint(Coord.FromMm(25), Coord.FromMm(15)),
+            rotation: 90, comment: "MAX5719");
+        var second = board.PlaceFootprint(qfn, "U2", new CoordPoint(Coord.FromMm(40), Coord.FromMm(15)),
+            bottomSide: true);                             // the same footprint again, on the bottom
+        board.FlipComponent(second);                       // and back to the top
 
         foreach (var pad in part.Pads.Cast<PcbPad>().Where(p => p.Designator is "25"))
             pad.NetIndex = NetIndex("GND");                // the exposed pad
 
         var read = await SaveAndRead(board);
-        var placed = (PcbComponent)Assert.Single(read.Components);
-        Assert.Equal("QFN-24", placed.Name);
-        Assert.Equal("U1", placed.SourceDesignator);
+        Assert.Equal(25, qfn.Pads.Count);                       // the library footprint is unchanged
+        Assert.Equal(2, read.Components.Count);
+        var placed = (PcbComponent)read.Components[0];
+        Assert.Equal(("QFN-24", "U1", "MAX5719", 90.0), (placed.Name, placed.Designator, placed.Comment, placed.Rotation));
         Assert.Equal(25, placed.X.ToMm(), 3);
-        Assert.Equal(25, placed.Pads.Count);
-        Assert.Equal(25, read.Pads.Count);
-        Assert.All(read.Pads.Cast<PcbPad>(), p => Assert.Equal(0, p.ComponentIndex));
-        var exposed = read.Pads.Cast<PcbPad>().Single(p => p.Designator == "25");
+        Assert.Equal(25, placed.Children.OfType<PcbPad>().Count());
+        Assert.Equal(50, read.Pads.Count);
+        var exposed = read.Pads.Cast<PcbPad>().First(p => p.Designator == "25");
         Assert.Equal("GND", read.Nets[exposed.NetIndex].Name);
         Assert.Equal(25, exposed.Location.X.ToMm(), 2);
         Assert.Equal(15, exposed.Location.Y.ToMm(), 2);
-        var designator = read.Texts.Cast<PcbText>().Single(t => t.IsDesignator);
-        Assert.Equal("U1", designator.Text);
-        Assert.Equal(23, designator.Location.X.ToMm(), 3);
-        Assert.Single(read.ComponentBodies);
+        var u2 = (PcbComponent)read.Components[1];
+        Assert.Equal(("U2", 1, 180.0), (u2.Designator, u2.Layer, u2.Rotation));  // flipped back: 180° − 0°
+        Assert.Equal(2, read.ComponentBodies.Count);
         Assert.Single(read.Models);
-        Assert.Equal(54, placed.Children.Count());              // 25 pads, 20 tracks, 4 vias, 2 arcs, a fill, a body, the designator
     }
 
     [Fact]

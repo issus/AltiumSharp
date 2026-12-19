@@ -765,8 +765,15 @@ bool inside = pcbDoc.IsOnBoard(new CoordPoint(Coord.FromMm(25), Coord.FromMm(15)
 pcbDoc.AddNet(new PcbNet { Name = "VCC" });
 pcbDoc.AddNet(new PcbNet { Name = "GND" });
 
-// Place components
-pcbDoc.AddComponent(new PcbComponent { Name = "R1", Description = "0402 Resistor" });
+// Place components: a copy of a library footprint, with its designator, models, side and rotation
+var library = (PcbLibrary)await AltiumLibrary.OpenPcbLibAsync("Footprints.PcbLib");
+var r1 = pcbDoc.PlaceFootprint((PcbComponent)library["0402"]!, "R1",
+    new CoordPoint(Coord.FromMm(20), Coord.FromMm(10)), rotation: 90, comment: "10k");
+var r2 = pcbDoc.PlaceFootprint((PcbComponent)library["0402"]!, "R2",
+    new CoordPoint(Coord.FromMm(20), Coord.FromMm(14)), bottomSide: true);
+pcbDoc.FlipComponent(r2);                              // over to the other side, as Altium flips
+var myCopy = ((PcbComponent)library["0402"]!).Copy();  // a footprint copy of your own
+var mechanical = pcbDoc.MechanicalLayers;              // names, layer types and component layer pairs
 
 // Add pads
 pcbDoc.AddPad(new PcbPad

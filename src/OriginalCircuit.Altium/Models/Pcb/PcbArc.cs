@@ -222,6 +222,13 @@ public sealed class PcbArc : IPcbArc
     /// <param name="dy">The Y offset.</param>
     public void Translate(Coord dx, Coord dy) => Center = Center.Offset(dx, dy);
 
+    // Mirrors left-right about the vertical line x = axis (a component flip; see PcbComponent.Flip).
+    internal void MirrorX(Coord axis)
+    {
+        Center = new CoordPoint(axis + axis - Center.X, Center.Y);
+        (StartAngle, EndAngle) = PcbComponentFlip.MirrorArc(StartAngle, EndAngle);
+    }
+
     /// <summary>
     /// Rotates this arc counter-clockwise by <paramref name="degrees"/> about <paramref name="pivot"/>:
     /// moves its <see cref="Center"/> and adds <paramref name="degrees"/> to both

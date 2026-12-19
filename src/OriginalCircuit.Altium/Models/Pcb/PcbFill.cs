@@ -224,6 +224,13 @@ public sealed class PcbFill : IPcbFill
         Corner2 = Corner2.Offset(dx, dy);
     }
 
+    // Mirrors left-right about the vertical line x = axis (a component flip; see PcbComponent.Flip).
+    internal void MirrorX(Coord axis)
+    {
+        (Corner1, Corner2) = (new CoordPoint(axis + axis - Corner2.X, Corner1.Y), new CoordPoint(axis + axis - Corner1.X, Corner2.Y));
+        Rotation = PcbRotation.Normalize360(-Rotation);
+    }
+
     /// <summary>
     /// Rotates this fill counter-clockwise by <paramref name="degrees"/> about <paramref name="pivot"/>.
     /// A fill is an axis-aligned rectangle plus a separate <see cref="Rotation"/> spin, so the centre is

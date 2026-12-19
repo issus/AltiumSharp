@@ -151,50 +151,31 @@ board.AddPolygon(pour);
 
 ## Place a footprint from a library
 
-A placed part is a `PcbComponent` in `board.Components` whose primitives are in the board's own
-lists, each with `ComponentIndex` set to the component's position. There is no one-call "place"
-method: add the component, then move its primitives onto the board.
+`PlaceFootprint` places a copy of a library footprint: its primitives join the board, a designator
+text is added, the 3D models it shows come along, and the part is turned, flipped and moved.
 
 ```csharp
 var footprints = (PcbLibrary)await AltiumLibrary.OpenPcbLibAsync("Footprints.PcbLib");
-var part = (PcbComponent)footprints["QFN-24"]!;    // this object, and its primitives, become the board's
-board.AddComponent(part);
-var index = board.Components.Count - 1;            // the placed primitives name their component by this index
-part.Layer = 1;                                    // top side
-part.SourceDesignator = "U1";
-part.NameOn = true;
-foreach (var pad in part.Pads.Cast<PcbPad>()) { pad.ComponentIndex = index; board.AddPad(pad); }
-foreach (var track in part.Tracks.Cast<PcbTrack>()) { track.ComponentIndex = index; board.AddTrack(track); }
-foreach (var arc in part.Arcs.Cast<PcbArc>()) { arc.ComponentIndex = index; board.AddArc(arc); }
-foreach (var via in part.Vias.Cast<PcbVia>()) { via.ComponentIndex = index; board.AddVia(via); }
-foreach (var text in part.Texts.Cast<PcbText>()) { text.ComponentIndex = index; board.AddText(text); }
-foreach (var fill in part.Fills.Cast<PcbFill>()) { fill.ComponentIndex = index; board.AddFill(fill); }
-foreach (var region in part.Regions.Cast<PcbRegion>()) { region.ComponentIndex = index; board.AddRegion(region); }
-foreach (var body in part.ComponentBodies.Cast<PcbComponentBody>()) { body.ComponentIndex = index; board.AddComponentBody(body); }
-board.Models.AddRange(footprints.Models.Where(m => part.ComponentBodies.Any(b => ((PcbComponentBody)b).ModelId == m.Id)));
-board.AddText(new PcbText
-{
-    Text = "U1",
-    IsDesignator = true,                           // the text Altium shows as the designator
-    ComponentIndex = index,
-    Location = new CoordPoint(Coord.FromMm(-2), Coord.FromMm(2.6)),
-    Height = Coord.FromMm(1),
-    StrokeWidth = Coord.FromMm(0.15),
-    Layer = 33,
-});
-part.MoveTo(new CoordPoint(Coord.FromMm(25), Coord.FromMm(15)));   // moves the part and everything it owns
+var qfn = (PcbComponent)footprints["QFN-24"]!;
+var part = board.PlaceFootprint(qfn, "U1", new CoordPoint(Coord.FromMm(25), Coord.FromMm(15)),
+    rotation: 90, comment: "MAX5719");
+var second = board.PlaceFootprint(qfn, "U2", new CoordPoint(Coord.FromMm(40), Coord.FromMm(15)),
+    bottomSide: true);                             // the same footprint again, on the bottom
+board.FlipComponent(second);                       // and back to the top
 ```
 
-- Build the whole part while it sits at the origin, as read from the library, then `MoveTo` (and
-  `RotateBy`) once at the end.
-- The placed objects are the library's objects. To place the same footprint twice, open the library
-  again for each copy; there is no copy method.
+- The library footprint is left as it was, so it can be placed any number of times.
+  `footprint.Copy()` gives a copy of your own to change first.
+- `rotation` is the part's `Rotation` as Altium shows it; on the bottom, Altium's frame is mirrored
+  top-to-bottom before that rotation.
+- The designator text is 60 mil high on the overlay, above the part; a `comment` adds a hidden
+  comment text below it (`CommentOn` shows it).
+- `FlipComponent` (or `part.Flip()`) turns a part over as Altium's flip does: everything is mirrored
+  about its reference point, top and bottom layers swap (copper, overlay, paste, mask, and each
+  mechanical layer with its pair in `board.MechanicalLayers`), text reads mirrored, and
+  `Rotation` becomes 180° minus itself (so `U2` above ends on the top at 180°).
 - On a board, `PcbComponent.Name` is the footprint name. `Designator` reads and sets the text with
-  `IsDesignator` (and `SourceDesignator`); `Comment` reads and sets the text with `IsComment`
-  (shown when `CommentOn`).
-- `board.Models` carries the STEP models the part's 3D bodies use, for 3D views and export.
-- Bottom-side placement (mirroring onto layer 32 and the bottom overlay) has no helper; it needs
-  every primitive's layer swapped and mirrored by hand.
+  `IsDesignator` (and `SourceDesignator`); `Comment` reads and sets the text with `IsComment`.
 
 Then connect its pads to nets by designator:
 
@@ -268,7 +249,8 @@ await new RasterRenderer().RenderAsync(reread, "Board.png", new RenderOptions { 
 - No DRC and no connectivity check: clearances, unrouted nets, shorts and rule violations are not
   found. Design rules are stored, not evaluated.
 - No ECO from a schematic: nets, components and pad nets are yours to create.
-- No one-call footprint placement, no copy of a footprint, no flip to the bottom side.
+- A part placed on a board cannot be copied (`Copy` throws); place its library footprint again.
+- `board.MechanicalLayers` is read from the board; changes to it are not saved.
 - Board outlines with arcs other than rounded rectangle corners are edited as raw vertex parameters.
 
 Back to [the index](README.md).

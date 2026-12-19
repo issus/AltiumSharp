@@ -445,6 +445,18 @@ public sealed class PcbComponentBody : IPcbComponentBody
         Model2DLocation = Model2DLocation.Offset(dx, dy);
     }
 
+    // Mirrors left-right about the vertical line x = axis (a component flip; see PcbComponent.Flip).
+    // A body on the other side: projected from the bottom, its model turned as Altium turns a flipped part's.
+    internal void MirrorX(Coord axis)
+    {
+        for (var i = 0; i < _outline.Count; i++)
+            _outline[i] = new CoordPoint(axis + axis - _outline[i].X, _outline[i].Y);
+        Model2DLocation = new CoordPoint(axis + axis - Model2DLocation.X, Model2DLocation.Y);
+        Model2DRotation = PcbRotation.Normalize360(-Model2DRotation);
+        Model3DRotZ = PcbRotation.Normalize360(180 - Model3DRotZ);
+        BodyProjection = BodyProjection == 0 ? 1 : 0;
+    }
+
     /// <summary>
     /// Rotates this body counter-clockwise by <paramref name="degrees"/> about <paramref name="pivot"/>:
     /// turns every outline vertex, moves the linked 3D-model placement (<see cref="Model2DLocation"/>) and

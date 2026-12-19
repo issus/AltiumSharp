@@ -356,6 +356,9 @@ public sealed class PcbVia : IPcbVia
     /// <param name="dy">The Y offset.</param>
     public void Translate(Coord dx, Coord dy) => Location = Location.Offset(dx, dy);
 
+    // Mirrors left-right about the vertical line x = axis (a component flip; see PcbComponent.Flip).
+    internal void MirrorX(Coord axis) => Location = new CoordPoint(axis + axis - Location.X, Location.Y);
+
     /// <summary>
     /// Rotates this via counter-clockwise by <paramref name="degrees"/> about <paramref name="pivot"/>,
     /// moving its <see cref="Location"/>. A via is rotationally symmetric, so it has no orientation field.

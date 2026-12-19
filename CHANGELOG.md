@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- `PcbDocument.PlaceFootprint(footprint, designator, location, rotation, bottomSide, comment)` places a copy of a library footprint in one call: its primitives join the board, a designator (and comment) text is added, the 3D models it shows come along, and it is turned, flipped and moved. `PcbComponent.Copy()` copies a footprint with everything it holds. `PcbComponent.Flip()` and `PcbDocument.FlipComponent` turn a part over to the other side as Altium does (mirrored about the reference point, top and bottom layers and mechanical layer pairs swapped, text mirrored, rotation 180° minus itself; checked against Altium's own bottom-side parts). `PcbDocument.MechanicalLayers` reads a board's mechanical layers, layer types and pairs.
 - `PcbDocument.SetBoardOutline(corners)` and `SetBoardOutline(rectangle, cornerRadius)` set a board's outline, written to both Board6 parameter views as Altium writes it (rounded corners as arc vertices), with the layer-stack region following. `PcbDocument.IsOnBoard(point)` tests a point against the outline and board cut-outs; `PcbGeometry.IsInside` and `IsOnEdge` test a point against any polygon.
 - `PcbStrokeFontMetrics` measures text in Altium's stroke fonts (`Advance`, `MeasureWidth`, `MeasureInk`, `LineSpacing`), in text heights; the renderers lay out stroke text with the same metrics.
 - `PcbComponent.Designator`: a board component's designator, its designator text (or `SourceDesignator` when it has none); setting it sets both.
@@ -44,6 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- A new `PcbComponent` had `Layer` 0, which is neither side; it is now 1 (the top).
 - `PcbDocument.GetBoardOutline()` cached the first outline it read, so an outline changed afterwards was not seen until the file was reopened. It now reads the current outline on each call.
 - `PcbText.Bounds` was a guess of 0.6 × height a character that ignored the font, descenders, line breaks, inverted rectangles and the `IsMirrored` flag the renderers use. Stroke text now measures its glyphs' ink with the stroke font's own metrics plus half the stroke width; inverted text and barcodes cover their rectangle. TrueType text is still estimated.
 - `PcbPad.PadHasOffsetOnAny` was a settable flag nothing read; it now reports whether any layer's copper is offset from the hole.

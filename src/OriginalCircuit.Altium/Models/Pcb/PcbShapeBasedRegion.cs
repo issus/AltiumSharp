@@ -150,6 +150,51 @@ public sealed class PcbShapeBasedRegion : IPrimitive
         TranslateMilProperty("MODEL.2D.Y", dy);
     }
 
+    // Mirrors left-right about the vertical line x = axis (a component flip; see PcbComponent.Flip).
+    // A body's twin also takes the flipped side's projection and model rotation, as PcbComponentBody.MirrorX does.
+    internal void MirrorX(Coord axis)
+    {
+        long ax = 2L * axis.ToRaw();
+        foreach (var v in Outline)
+        {
+            v.X = checked((int)(ax - v.X));
+            if (v.IsRoundRaw != 0)
+            {
+                v.CenterX = checked((int)(ax - v.CenterX));
+                (v.StartAngle, v.EndAngle) = PcbComponentFlip.MirrorArc(v.StartAngle, v.EndAngle);
+            }
+        }
+        foreach (var hole in Holes)
+            for (var i = 0; i < hole.Count; i++)
+                hole[i] = (ax - hole[i].X, hole[i].Y);
+
+        var ix = FindProperty("MODEL.2D.X");
+        if (ix >= 0 && Properties[ix].Value is { } vx && Coord.TryParse(vx, out var x))
+            Properties[ix] = new(Properties[ix].Key, FormatMil(axis + axis - x));
+        SetAngleProperty("MODEL.2D.ROTATION", a => -a, "0.######");
+        SetAngleProperty("MODEL.3D.ROTZ", a => 180 - a, "0.000");
+        var ip = FindProperty("BODYPROJECTION");
+        if (ip >= 0) Properties[ip] = new(Properties[ip].Key, Properties[ip].Value == "1" ? "0" : "1");
+    }
+
+    private void SetAngleProperty(string key, Func<double, double> change, string format)
+    {
+        var i = FindProperty(key);
+        if (i < 0 || Properties[i].Value is not { } value
+            || !double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var current))
+            return;
+        Properties[i] = new(Properties[i].Key, PcbRotation.Normalize360(change(current)).ToString(format, CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>Sets the layer, and the <c>V7_LAYER</c> property that names it.</summary>
+    internal void SetLayer(int layer)
+    {
+        if (layer is < 0 or > 255) return;
+        Layer = (byte)layer;
+        var i = FindProperty("V7_LAYER");
+        if (i >= 0) Properties[i] = new(Properties[i].Key, Serialization.Writers.PcbDocWriter.LayerByteToName(layer));
+    }
+
     /// <summary>
     /// Rotates this shape-based region/body counter-clockwise by <paramref name="degrees"/> about
     /// <paramref name="pivot"/>: turns every outline and hole vertex (arc centres included) and the linked
