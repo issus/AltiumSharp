@@ -44,9 +44,52 @@ public sealed class PcbComponent : IPcbComponent
     public Coord Height { get; set; }
 
     /// <summary>
-    /// Component comment (value).
+    /// The component's comment, its value (such as <c>10k</c>). On a board Altium shows it as the component's comment
+    /// text (the <see cref="PcbText"/> with <see cref="PcbText.IsComment"/>), so it is that text when the component has
+    /// one, and the stored comment otherwise. Setting it sets that text, and the stored comment when there is no
+    /// such text or the stored one is not empty.
     /// </summary>
-    public string? Comment { get; set; }
+    public string? Comment
+    {
+        get => OwnedText(isComment: true) is { } text ? text.Text : StoredComment;
+        set
+        {
+            var text = OwnedText(isComment: true);
+            if (text is not null) text.Text = value ?? string.Empty;
+            if (text is null || !string.IsNullOrEmpty(StoredComment)) StoredComment = value;
+        }
+    }
+
+    /// <summary>The <c>COMMENT</c> value the component record holds (Altium usually leaves it empty on a board).</summary>
+    internal string? StoredComment { get; set; }
+
+    /// <summary>
+    /// The component's designator, such as <c>R12</c>: the text of its designator text (the <see cref="PcbText"/>
+    /// with <see cref="PcbText.IsDesignator"/>) when it has one, otherwise <see cref="SourceDesignator"/>. Setting it
+    /// sets both.
+    /// </summary>
+    public string? Designator
+    {
+        get => OwnedText(isComment: false) is { Text.Length: > 0 } text ? text.Text : SourceDesignator;
+        set
+        {
+            if (OwnedText(isComment: false) is { } text) text.Text = value ?? string.Empty;
+            SourceDesignator = value;
+        }
+    }
+
+    // The component's own designator or comment text, among the primitives it owns.
+    private PcbText? OwnedText(bool isComment)
+    {
+        bool Matches(PcbText t) => isComment ? t.IsComment : t.IsDesignator;
+        if (_texts.Find(Matches) is { } own) return own;
+        if (OwnerDocument is not { } doc) return null;
+        var index = doc.IndexOfComponent(this);
+        if (index < 0) return null;
+        foreach (var text in doc.Texts)
+            if (text is PcbText t && t.ComponentIndex == index && Matches(t)) return t;
+        return null;
+    }
 
     /// <summary>
     /// Whether the comment is displayed.
@@ -245,9 +288,14 @@ public sealed class PcbComponent : IPcbComponent
     public string? PackageSpecificHash { get; set; }
 
     /// <summary>
-    /// Footprint pattern name.
+    /// The footprint's name, which Altium stores on a board as the component's <c>PATTERN</c>: the same as
+    /// <see cref="Name"/>.
     /// </summary>
-    public string? Pattern { get; set; }
+    public string? Pattern
+    {
+        get => Name;
+        set => Name = value ?? string.Empty;
+    }
 
     /// <summary>
     /// Whether this is part of a polygon outline.

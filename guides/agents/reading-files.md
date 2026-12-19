@@ -227,29 +227,27 @@ Wires are geometry only. For which pins are connected, build a netlist (see
 
 ## Read a board's components and pads
 
-On a board, `PcbComponent.Name` is the **footprint name**, not the designator. The designator is
-the component's designator text, and `SourceDesignator` is the schematic designator it was placed
-from.
+On a board, `PcbComponent.Name` is the **footprint name**, not the designator. `Designator` is the
+component's designator text, `Comment` its comment text (the value), and `SourceDesignator` the
+schematic designator it was placed from.
 
 ```csharp
 foreach (var component in board.Components.Cast<PcbComponent>())
 {
-    var designator = component.Children.OfType<PcbText>().FirstOrDefault(t => t.IsDesignator)?.Text ?? component.SourceDesignator;
-    Console.WriteLine($"{designator}: {component.Name} at ({component.X.ToMm():F2}, {component.Y.ToMm():F2}) mm, {component.Rotation} deg, layer {component.Layer}, {component.Pads.Count} pads");
+        Console.WriteLine($"{component.Designator}: {component.Name} at ({component.X.ToMm():F2}, {component.Y.ToMm():F2}) mm, {component.Rotation} deg, layer {component.Layer}, {component.Pads.Count} pads");
 }
 ```
 
 A pad's net is an index into `board.Nets`; 65535 (`0xFFFF`) means no net.
 
 ```csharp
-var isolator = board.Components.Cast<PcbComponent>().First(c => c.SourceDesignator == "IC1");
+var isolator = board.Components.Cast<PcbComponent>().First(c => c.Designator == "IC1");
 foreach (var pad in isolator.Pads.Cast<PcbPad>())
     Console.WriteLine($"{pad.Designator}: {(pad.NetIndex < board.Nets.Count ? board.Nets[pad.NetIndex].Name : "no net")}");
 ```
 
 - `component.Pads` holds the pads; `component.Children` holds everything the component owns
   (pads, overlay, text, 3D bodies).
-- The comment shown on the board is the text with `IsComment`; `PcbComponent.Comment` is often empty.
 - `X`, `Y` are board coordinates; `Layer` 1 is top, 32 is bottom.
 
 ## Limits
@@ -259,7 +257,6 @@ foreach (var pad in isolator.Pads.Cast<PcbPad>())
   (`.IntLib`) and other Altium files are not read.
 - **No pin connection point.** There is no property for the end of a pin a wire attaches to;
   compute it from `Location`, `Length` and `Orientation`.
-- **No board designator property.** Read the designator text or `SourceDesignator`, as above.
 - **Records it does not model** are kept and written back on save, but have no typed properties.
 
 [Back to the index](README.md)

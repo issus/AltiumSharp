@@ -28,9 +28,9 @@ foreach (var component in doc.Components)
 {
     var pc = (PcbComponent)component;
 
-    var designator = !string.IsNullOrWhiteSpace(pc.SourceDesignator)
-        ? pc.SourceDesignator!         // schematic reference, e.g. "U1"
-        : pc.Name;                      // fall back to the footprint pattern
+    var designator = !string.IsNullOrWhiteSpace(pc.Designator)
+        ? pc.Designator!               // the designator on the board, e.g. "U1"
+        : pc.Name;                      // fall back to the footprint name
 
     // A part is on the bottom if it sits on bottom copper or is flipped.
     var bottom = pc.Layer == 32 || pc.FlippedOnLayer;
@@ -43,11 +43,11 @@ foreach (var component in doc.Components)
 
 | Column | Source |
 |--------|--------|
-| Designator | `PcbComponent.SourceDesignator` (fallback: `Name`) |
+| Designator | `PcbComponent.Designator` (fallback: `Name`) |
 | Mid X / Mid Y | `PcbComponent.X` / `.Y` → `.ToMm()` |
 | Rotation | `PcbComponent.Rotation` (degrees) |
 | Layer (side) | `PcbComponent.Layer` (1 = Top, 32 = Bottom) + `FlippedOnLayer` |
-| Comment / Footprint | `PcbComponent.Comment` / `Pattern` |
+| Comment / Footprint | `PcbComponent.Comment` (its comment text) / `Name` |
 
 These placement fields live on the concrete `PcbComponent`, not the `IPcbComponent`
 interface — hence the cast.

@@ -134,9 +134,8 @@ catch (AltiumFileException ex)
   (`PcbPad`, `SchPin`) for Altium-specific properties: `board.Pads.Cast<PcbPad>()`.
 - **Mils and millimetres.** Altium shows mils by default. Say which unit you report.
 - **Designators.** On a schematic the designator is a parameter, and `component.Designator`
-  reads it. On a board, `PcbComponent.SourceDesignator` is the designator, and the
-  component's designator text is the `PcbText` with `IsDesignator`. `PcbComponent.Name` is the
-  footprint's name, not the designator.
+  reads it. On a board, `PcbComponent.Designator` is the designator (its designator text) and
+  `Comment` the value. `PcbComponent.Name` is the footprint's name, not the designator.
 - **Multi-part components.** Each placed part is its own `SchComponent`, sharing a designator
   (see [schematics](schematics.md)).
 - **Nets.** On a board, pads and tracks carry a `NetIndex` into `board.Nets` and the net's name

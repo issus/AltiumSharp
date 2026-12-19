@@ -12,17 +12,16 @@
 // Each placed part is an IPcbComponent; cast it to the concrete PcbComponent to
 // reach the placement fields:
 //
-//   Designator - PcbComponent.SourceDesignator is the schematic reference (e.g.
-//                "U1", "R7"). We fall back to Name (the footprint pattern) if it
-//                is blank.
+//   Designator - PcbComponent.Designator is the designator on the board (e.g.
+//                "U1", "R7"). We fall back to Name (the footprint) if it is blank.
 //   Centroid   - PcbComponent.X / .Y are Coord values (fixed-point). Convert with
 //                .ToMm() (or .ToMils()). This is the component origin Altium placed
 //                the part at.
 //   Rotation   - PcbComponent.Rotation, in degrees.
 //   Side       - PcbComponent.Layer (1 = Top, 32 = Bottom) plus the FlippedOnLayer
 //                flag. Bottom-side parts are what tell the machine to flip.
-//   Value/FP   - PcbComponent.Comment is the value; Pattern (or Name) is the
-//                footprint.
+//   Value/FP   - PcbComponent.Comment is the value (its comment text); Name is
+//                the footprint.
 //
 // Units: this example emits millimetres. Swap .ToMm() for .ToMils() to emit mils.
 //
@@ -56,15 +55,15 @@ foreach (var component in doc.Components)
 {
     var pc = (PcbComponent)component;
 
-    var designator = !string.IsNullOrWhiteSpace(pc.SourceDesignator)
-        ? pc.SourceDesignator!.Trim()
+    var designator = !string.IsNullOrWhiteSpace(pc.Designator)
+        ? pc.Designator!.Trim()
         : pc.Name;
     if (string.IsNullOrWhiteSpace(designator))
         continue;
 
     // A part is on the bottom if it sits on the bottom copper layer or is flipped.
     var bottom = pc.Layer == 32 || pc.FlippedOnLayer;
-    var footprint = !string.IsNullOrWhiteSpace(pc.Pattern) ? pc.Pattern! : pc.Name;
+    var footprint = pc.Name;
 
     rows.Add(new Centroid(
         designator,

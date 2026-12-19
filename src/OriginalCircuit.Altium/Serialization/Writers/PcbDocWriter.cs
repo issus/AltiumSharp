@@ -988,7 +988,7 @@ public sealed class PcbDocWriter
         if (c.Description != null) Add("DESCRIPTION", c.Description);
         Add("NAMEON", B(c.NameOn));
         Add("COMMENTON", B(c.CommentOn));
-        if (c.Comment != null) Add("COMMENT", c.Comment);
+        if (c.StoredComment != null) Add("COMMENT", c.StoredComment);
         if (c.LockStrings) Add("LOCKSTRINGS", "TRUE");
         Add("GROUPNUM", I(c.GroupNum));
         Add("COUNT", I(c.Count));

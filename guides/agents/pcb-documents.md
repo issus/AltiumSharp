@@ -198,8 +198,9 @@ part.MoveTo(new CoordPoint(Coord.FromMm(25), Coord.FromMm(15)));   // moves the 
   `RotateBy`) once at the end.
 - The placed objects are the library's objects. To place the same footprint twice, open the library
   again for each copy; there is no copy method.
-- On a board, `PcbComponent.Name` is the footprint name. The designator is `SourceDesignator` and the
-  text with `IsDesignator`; the value is `Comment` (shown when `CommentOn`).
+- On a board, `PcbComponent.Name` is the footprint name. `Designator` reads and sets the text with
+  `IsDesignator` (and `SourceDesignator`); `Comment` reads and sets the text with `IsComment`
+  (shown when `CommentOn`).
 - `board.Models` carries the STEP models the part's 3D bodies use, for 3D views and export.
 - Bottom-side placement (mirroring onto layer 32 and the bottom overlay) has no helper; it needs
   every primitive's layer swapped and mirrored by hand.
@@ -218,7 +219,7 @@ bodies, designator. Free primitives have `Translate` and `Rotate`.
 
 ```csharp
 var board = (PcbDocument)await AltiumLibrary.OpenPcbDocAsync("Board.PcbDoc");
-var r12 = board.Components.Cast<PcbComponent>().First(c => c.SourceDesignator == "R12");
+var r12 = board.Components.Cast<PcbComponent>().First(c => c.Designator == "R12");
 board.MoveComponentTo(r12, new CoordPoint(Coord.FromMm(50), Coord.FromMm(30)));   // its reference point goes there
 board.RotateComponent(r12, 90);                    // counter-clockwise about its reference point
 foreach (var track in board.Tracks.Cast<PcbTrack>().Where(t => t.IsFreePrimitive && t.Layer == 32))

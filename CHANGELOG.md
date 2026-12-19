@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- `PcbComponent.Designator`: a board component's designator, its designator text (or `SourceDesignator` when it has none); setting it sets both.
 - `PcbDocument.GetOrAddNet(name)` (a net's index, adding the net when the board has none) and `GetNetName(index)`.
 - `ProjectHierarchy.LoadAsync(project, openDocument, openByFileName, options, cancellationToken)`: a stream loader that knows each document by the location its callback gives. The callback is given each path as written and the location of the sheet whose symbol asks for it (`null` for a project document), so it can follow paths relative to that sheet, and returns the document's stream with its location, which becomes the document's key and is passed on to the sheets that document uses. Each location is read once. The optional `openByFileName` is a last resort: once no path is left to try, it is asked for the first file name none of whose paths gave a document, and the paths of the sheet it gives are tried before the next such name is asked for. Each symbol that places such a sheet is reported as `SheetFoundByFileName`.
 - `HierarchySheetInstance.DocumentKey` and `ProjectHierarchy.DocumentsByKey`: the key the hierarchy holds a document by, the location a loader read it from (the full path for the disk loader) or its file name for a document known by its file name.
@@ -41,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- A board component's `Comment` and `Pattern` were empty on every board read: Altium keeps the comment in the component's comment text and the footprint name in `PATTERN`, which is read into `Name`, and `Pattern` was never read or written. `PcbComponent.Comment` is now the comment text when the component has one (setting it sets the text), and `Pattern` is `Name`. The GeneratePickAndPlace example's Comment column was empty because of it.
 - Adding a symbol from one `SchLibrary` to another kept its text's font ids, which named other fonts (or none) in the new library's font table. `SchLibrary.Add` now adds the fonts the symbol uses to the library's table when it lacks them and renumbers the symbol's labels, parameters, text frames, net labels, power objects and custom pin fonts to match. A symbol built in code with its own `Fonts` is adopted the same way.
 - Adding a footprint from one `PcbLibrary` to another left its embedded 3D models behind, so its bodies showed nothing once saved. `PcbLibrary.Add` now copies the models the footprint's bodies show that the library lacks; `PcbLibrary.AddModelsUsedBy(footprint, models)` does it for models from elsewhere.
 - Hidden pins on a sheet read back as visible: a sheet's pin record keeps the hidden flag (and the not-accessible and locked flags) in its `PinConglomerate`, which the sheet reader ignored for them. It now reads them as the library reader does.

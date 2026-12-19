@@ -65,7 +65,7 @@ else
 
 ## Components: designator, footprint, side, position
 
-On a board the designator is `SourceDesignator` and `Name` is the footprint name. `X`/`Y` are
+On a board `Designator` is the designator, `Comment` the value and `Name` the footprint name. `X`/`Y` are
 the footprint's origin in Altium's absolute coordinates; subtract the board origin for
 pick-and-place values.
 
@@ -75,13 +75,13 @@ var origin = new CoordPoint(
     Coord.Parse(board.BoardParameters?.GetValueOrDefault("ORIGINY") ?? "0mil"));
 var placements = board.Components.Cast<PcbComponent>()
     .Select(part => (
-        Designator: part.SourceDesignator,
+        Designator: part.Designator,
         Footprint: part.Name,
         Side: part.Layer == 32 ? "Bottom" : "Top",
         X: (part.X - origin.X).ToMm(),
         Y: (part.Y - origin.Y).ToMm(),
         part.Rotation,
-        Comment: part.Children.OfType<PcbText>().FirstOrDefault(t => t.IsComment)?.Text))
+        part.Comment))
     .OrderBy(p => p.Designator)
     .ToList();
 foreach (var p in placements)
@@ -89,9 +89,9 @@ foreach (var p in placements)
 ```
 
 - `Rotation` is in degrees, counter-clockwise. Bottom-side parts have `Layer == 32`.
-- The component's `Comment` and `Pattern` properties are often empty in files. The comment text
-  (the part value, "33 Ohms") is the component's `PcbText` with `IsComment`; the designator text
-  has `IsDesignator`.
+- `Designator` and `Comment` are the component's designator and comment texts (the `PcbText`s
+  with `IsDesignator` and `IsComment`). `SourceDesignator` is the schematic designator it was
+  placed from, which differs after re-annotating on the board.
 - `SourceLibReference`, `SourceComponentLibrary` and `SourceUniqueId` link the part back to the
   schematic.
 - `OrderBy(p => p.Designator)` sorts R10 before R2. Sort on the number for a natural order.
@@ -103,7 +103,7 @@ name (null for no net). A pad's `ComponentIndex` is its component's position in 
 
 ```csharp
 string PadName(PcbPad pad) => pad.ComponentIndex >= 0
-    ? $"{((PcbComponent)board.Components[pad.ComponentIndex]).SourceDesignator}-{pad.Designator}"
+    ? $"{((PcbComponent)board.Components[pad.ComponentIndex]).Designator}-{pad.Designator}"
     : $"free pad {pad.Designator}";
 
 var pads = board.Pads.Cast<PcbPad>().Where(p => p.Net != null).ToLookup(p => p.Net!);
@@ -259,14 +259,14 @@ foreach (var part in parts)
     var e = Extent(part);
     var corners = new[] { e.Min, e.Max, new CoordPoint(e.Min.X, e.Max.Y), new CoordPoint(e.Max.X, e.Min.Y) };
     if (!OnBoard(new CoordPoint(part.X, part.Y)))
-        findings.Add($"{part.SourceDesignator} is placed off the board");
+        findings.Add($"{part.Designator} is placed off the board");
     else if (!corners.All(OnBoard))
-        findings.Add($"{part.SourceDesignator} overhangs the board edge");
+        findings.Add($"{part.Designator} overhangs the board edge");
 }
 for (var i = 0; i < parts.Count; i++)
     for (var j = i + 1; j < parts.Count; j++)
         if (parts[i].Layer == parts[j].Layer && Extent(parts[i]).Intersects(Extent(parts[j])))
-            findings.Add($"{parts[i].SourceDesignator} overlaps {parts[j].SourceDesignator}");
+            findings.Add($"{parts[i].Designator} overlaps {parts[j].Designator}");
 findings.ForEach(Console.WriteLine);
 ```
 
@@ -296,13 +296,14 @@ foreach (var text in board.Texts.Cast<PcbText>().Where(t => t.Layer is 33 or 34)
         findings.Add($"Bottom silk text '{text.Text}' is not mirrored");
 }
 foreach (var part in board.Components.Cast<PcbComponent>().Where(c => !c.NameOn))
-    findings.Add($"{part.SourceDesignator}: designator hidden");
+    findings.Add($"{part.Designator}: designator hidden");
 findings.ForEach(Console.WriteLine);
 ```
 
 - Silkscreen lines are `board.Tracks` and `board.Arcs` on layers 33/34; their `Width` is the line
   width.
-- A part's designator text is `part.Children.OfType<PcbText>().First(t => t.IsDesignator)`.
+- A part's designator text is `part.Children.OfType<PcbText>().First(t => t.IsDesignator)`;
+  `part.Designator` is its text.
 - `text.Bounds` is estimated from the character count and height (justification ignored), so
   silk-over-pad checks built on it are rough.
 

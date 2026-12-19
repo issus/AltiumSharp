@@ -172,8 +172,7 @@ public sealed class ReadingFilesRecipes : AgentGuideTest
         var board = (PcbDocument)await AltiumLibrary.OpenPcbDocAsync(Sample("SPI Isolator.PcbDoc"));
         foreach (var component in board.Components.Cast<PcbComponent>())
         {
-            var designator = component.Children.OfType<PcbText>().FirstOrDefault(t => t.IsDesignator)?.Text ?? component.SourceDesignator;
-            Console.WriteLine($"{designator}: {component.Name} at ({component.X.ToMm():F2}, {component.Y.ToMm():F2}) mm, {component.Rotation} deg, layer {component.Layer}, {component.Pads.Count} pads");
+                        Console.WriteLine($"{component.Designator}: {component.Name} at ({component.X.ToMm():F2}, {component.Y.ToMm():F2}) mm, {component.Rotation} deg, layer {component.Layer}, {component.Pads.Count} pads");
         }
 
         var designators = board.Components.Cast<PcbComponent>()
@@ -182,7 +181,7 @@ public sealed class ReadingFilesRecipes : AgentGuideTest
         Assert.Contains("IC1", designators);
         Assert.Contains(board.Components, c => c.Name == "YAGEO RES 0402_1005");   // the footprint, not the designator
 
-        var isolator = board.Components.Cast<PcbComponent>().First(c => c.SourceDesignator == "IC1");
+        var isolator = board.Components.Cast<PcbComponent>().First(c => c.Designator == "IC1");
         foreach (var pad in isolator.Pads.Cast<PcbPad>())
             Console.WriteLine($"{pad.Designator}: {(pad.NetIndex < board.Nets.Count ? board.Nets[pad.NetIndex].Name : "no net")}");
 

@@ -75,13 +75,13 @@ public sealed class PcbReviewRecipes : AgentGuideTest
             Coord.Parse(board.BoardParameters?.GetValueOrDefault("ORIGINY") ?? "0mil"));
         var placements = board.Components.Cast<PcbComponent>()
             .Select(part => (
-                Designator: part.SourceDesignator,
+                Designator: part.Designator,
                 Footprint: part.Name,
                 Side: part.Layer == 32 ? "Bottom" : "Top",
                 X: (part.X - origin.X).ToMm(),
                 Y: (part.Y - origin.Y).ToMm(),
                 part.Rotation,
-                Comment: part.Children.OfType<PcbText>().FirstOrDefault(t => t.IsComment)?.Text))
+                part.Comment))
             .OrderBy(p => p.Designator)
             .ToList();
         foreach (var p in placements)
@@ -104,7 +104,7 @@ public sealed class PcbReviewRecipes : AgentGuideTest
         var board = await OpenBoard("SPI Isolator.PcbDoc");
 
         string PadName(PcbPad pad) => pad.ComponentIndex >= 0
-            ? $"{((PcbComponent)board.Components[pad.ComponentIndex]).SourceDesignator}-{pad.Designator}"
+            ? $"{((PcbComponent)board.Components[pad.ComponentIndex]).Designator}-{pad.Designator}"
             : $"free pad {pad.Designator}";
 
         var pads = board.Pads.Cast<PcbPad>().Where(p => p.Net != null).ToLookup(p => p.Net!);
@@ -264,14 +264,14 @@ public sealed class PcbReviewRecipes : AgentGuideTest
             var e = Extent(part);
             var corners = new[] { e.Min, e.Max, new CoordPoint(e.Min.X, e.Max.Y), new CoordPoint(e.Max.X, e.Min.Y) };
             if (!OnBoard(new CoordPoint(part.X, part.Y)))
-                findings.Add($"{part.SourceDesignator} is placed off the board");
+                findings.Add($"{part.Designator} is placed off the board");
             else if (!corners.All(OnBoard))
-                findings.Add($"{part.SourceDesignator} overhangs the board edge");
+                findings.Add($"{part.Designator} overhangs the board edge");
         }
         for (var i = 0; i < parts.Count; i++)
             for (var j = i + 1; j < parts.Count; j++)
                 if (parts[i].Layer == parts[j].Layer && Extent(parts[i]).Intersects(Extent(parts[j])))
-                    findings.Add($"{parts[i].SourceDesignator} overlaps {parts[j].SourceDesignator}");
+                    findings.Add($"{parts[i].Designator} overlaps {parts[j].Designator}");
         findings.ForEach(Console.WriteLine);
 
         Assert.Contains("FID1 is placed off the board", findings);
@@ -300,7 +300,7 @@ public sealed class PcbReviewRecipes : AgentGuideTest
                 findings.Add($"Bottom silk text '{text.Text}' is not mirrored");
         }
         foreach (var part in board.Components.Cast<PcbComponent>().Where(c => !c.NameOn))
-            findings.Add($"{part.SourceDesignator}: designator hidden");
+            findings.Add($"{part.Designator}: designator hidden");
         findings.ForEach(Console.WriteLine);
 
         Assert.Contains("J1: designator hidden", findings);

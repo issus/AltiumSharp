@@ -1473,7 +1473,7 @@ public sealed class PcbDocReader
         c.Description = S("DESCRIPTION");
         c.NameOn = Bv("NAMEON");
         c.CommentOn = Bv("COMMENTON");
-        c.Comment = S("COMMENT");
+        c.StoredComment = S("COMMENT");
         c.LockStrings = Bv("LOCKSTRINGS");
         if (NI("GROUPNUM") is { } gn) c.GroupNum = gn;
         if (NI("COUNT") is { } cnt) c.Count = cnt;

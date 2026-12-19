@@ -268,7 +268,7 @@ public sealed class PcbDocumentRecipes : AgentGuideTest
         var before = original.Tracks.Cast<PcbTrack>().Where(t => t.IsFreePrimitive && t.Layer == 32).Select(t => t.Start.X).ToList();
 
         var board = (PcbDocument)await AltiumLibrary.OpenPcbDocAsync(Sample("SPI Isolator.PcbDoc"));
-        var r12 = board.Components.Cast<PcbComponent>().First(c => c.SourceDesignator == "R12");
+        var r12 = board.Components.Cast<PcbComponent>().First(c => c.Designator == "R12");
         board.MoveComponentTo(r12, new CoordPoint(Coord.FromMm(50), Coord.FromMm(30)));   // its reference point goes there
         board.RotateComponent(r12, 90);                    // counter-clockwise about its reference point
         foreach (var track in board.Tracks.Cast<PcbTrack>().Where(t => t.IsFreePrimitive && t.Layer == 32))
