@@ -105,9 +105,25 @@ internal static class SchComponentPlacement
             Fonts = document.Fonts,
         };
 
+        var copiedPins = new Dictionary<SchPin, SchPin>(ReferenceEqualityComparer.Instance);
         foreach (var child in symbol.OrderedChildren)
         {
+            // A parameter a library pin owns stays with the pin: a hidden net name is the pin's own
+            // HiddenNetName on a sheet, and any other goes with the pin's copy.
+            if (child is SchParameter { OwnerRecord: SchPin owner } owned)
+            {
+                if (!SchPin.IsHiddenNetNameParameter(owned) && copiedPins.TryGetValue(owner, out var ownerCopy)
+                    && Copy(owned, t, fonts) is SchParameter ownedCopy)
+                {
+                    ownedCopy.OwnerRecord = null;
+                    ownerCopy.OwnedParameters.Add(ownedCopy);
+                }
+                continue;
+            }
+
             var copy = Copy(child, t, fonts);
+            if (copy is SchPin pinCopy && child is SchPin libraryPin)
+                copiedPins[libraryPin] = pinCopy;
             if (copy != null)
                 component.AddCopied(copy);
         }

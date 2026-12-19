@@ -171,6 +171,12 @@ public sealed class SchParameter : ISchParameter, ISchComponentChild
     public int OwnerIndex { get; set; }
 
     /// <summary>
+    /// In a library component, the child record (such as a pin) that owns this parameter, linked when read so the
+    /// writer can give <see cref="OwnerIndex"/> the owner's record number as written.
+    /// </summary>
+    internal object? OwnerRecord { get; set; }
+
+    /// <summary>
     /// Whether this primitive is not accessible for selection.
     /// </summary>
     public bool IsNotAccessible { get; set; }

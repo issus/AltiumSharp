@@ -187,6 +187,7 @@ public sealed class SymbolRecipes : AgentGuideTest
             .At(Coord.FromMils(0), Coord.FromMils(-200)).Length(Coord.FromMils(200))
             .Orient(PinOrientation.Down).Electrical(PinElectricalType.Power).Build();
         gnd.IsHidden = true;                                 // not drawn on the symbol or the sheet
+        gnd.HiddenNetName = "GND";                           // the net it joins on every sheet ("Connect To")
         regulator.AddPin(gnd);
 
         var (_, read) = await SaveAndRead(library, "LDO-5");
@@ -194,6 +195,7 @@ public sealed class SymbolRecipes : AgentGuideTest
         Assert.True(pin.IsHidden);
         Assert.Equal(PinElectricalType.Power, pin.ElectricalType);
         Assert.Equal("GND", pin.Name);
+        Assert.Equal("GND", pin.HiddenNetName);
     }
 
     [Fact]

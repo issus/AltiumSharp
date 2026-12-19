@@ -33,6 +33,7 @@ public sealed class SchPin : ISchPin, ISchComponentChild
         copy.SelectedFunctions = new List<string>(SelectedFunctions);
         copy.OwnedParameters = OwnedParameters.ConvertAll(p => p.Clone());
         copy._pinUniqueIdParameterId = null;
+        copy.HiddenNetNameParameter = null;
         return copy;
     }
 
@@ -338,9 +339,18 @@ public sealed class SchPin : ISchPin, ISchComponentChild
     public bool Dimmed { get; set; }
 
     /// <summary>
-    /// Hidden net name associated with this pin.
+    /// The net a hidden power pin joins (Altium's "Connect To"), such as <c>GND</c>. A library stores it as a
+    /// <c>HiddenNetName</c> parameter owned by the pin, read into and written from this property.
     /// </summary>
     public string? HiddenNetName { get; set; }
+
+    /// <summary>The <c>HiddenNetName</c> parameter record a library holds for this pin, when it has one.</summary>
+    internal SchParameter? HiddenNetNameParameter { get; set; }
+
+    internal const string HiddenNetNameParameterName = "HiddenNetName";
+
+    internal static bool IsHiddenNetNameParameter(SchParameter parameter) =>
+        string.Equals(parameter.Name, HiddenNetNameParameterName, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The pin's package length (the length of the connection from the die to the pad, for length matching). A library

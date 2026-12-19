@@ -95,6 +95,12 @@ public sealed class SchLibWriter
             var component = components[i];
             if (component.StorageClsid == Guid.Empty && (!component.IsLoaded || library.IsOlderFormat))
                 component.StorageClsid = ids.Guid(storageNames[i]);
+            var pins = component.Pins.OfType<SchPin>().ToList();
+            for (var p = 0; p < pins.Count; p++)
+            {
+                if (!string.IsNullOrEmpty(pins[p].HiddenNetName) && pins[p].HiddenNetNameParameter is null)
+                    pins[p].HiddenNetNameParameter = NewHiddenNetNameParameter(pins[p], ids.UniqueId($"{storageNames[i]}/Pin{p}/HiddenNetName"));
+            }
             if (component.IsLoaded) continue;
             component.DesignatorUniqueId ??= ids.UniqueId(storageNames[i] + "/Designator");
             component.CommentUniqueId ??= ids.UniqueId(storageNames[i] + "/Comment");
@@ -564,14 +570,36 @@ public sealed class SchLibWriter
         // is byte-exact for the whole corpus, so no captured-parameter replay is needed.
         WriteComponentRecord(writer, component, ref index);
 
+        // Each child's record number as written, so a parameter a child owns names its owner's record.
+        var recordOf = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
+        var children = new HashSet<object>(component.OrderedChildren, ReferenceEqualityComparer.Instance);
+
         foreach (var (child, indexInSheet) in OrderChildren(component))
         {
+            recordOf[child] = index;
             switch (child)
             {
                 case SchPin pin:
                     WritePinRecord(writer, pin);
                     pins.Add(pin);
                     index++;
+                    // A pin's hidden net name is a parameter it owns. One read with the pin is written where it
+                    // was (below); a pin given a name in code gets one right after it.
+                    if (!string.IsNullOrEmpty(pin.HiddenNetName)
+                        && (pin.HiddenNetNameParameter is null || !children.Contains(pin.HiddenNetNameParameter)))
+                    {
+                        pin.HiddenNetNameParameter ??= NewHiddenNetNameParameter(pin, Models.AltiumUniqueId.New());
+                        pin.HiddenNetNameParameter.Value = pin.HiddenNetName;
+                        WriteParameterRecord(writer, pin.HiddenNetNameParameter, ref index, ownerIndex: recordOf[pin]);
+                    }
+                    break;
+                case SchParameter owned when owned.OwnerRecord is { } owner && recordOf.TryGetValue(owner, out var ownerRecord):
+                    if (owner is SchPin { HiddenNetNameParameter: { } hnn } namedPin && ReferenceEquals(hnn, owned))
+                    {
+                        if (string.IsNullOrEmpty(namedPin.HiddenNetName)) break;   // the name was cleared: no record
+                        owned.Value = namedPin.HiddenNetName;
+                    }
+                    WriteParameterRecord(writer, owned, ref index, ownerIndex: ownerRecord, indexInSheet: indexInSheet);
                     break;
                 case SchLine line: WriteLineRecord(writer, line, ref index, indexInSheet: indexInSheet); break;
                 case SchRectangle rect: WriteRectangleRecord(writer, rect, ref index, indexInSheet: indexInSheet); break;
@@ -608,6 +636,20 @@ public sealed class SchLibWriter
         writer.Flush();
         return new ComponentPayload(ms.ToArray(), index, pins);
     }
+
+    /// <summary>The <c>HiddenNetName</c> parameter Altium gives a pin with a hidden net name.</summary>
+    internal static SchParameter NewHiddenNetNameParameter(SchPin pin, string uniqueId) => new()
+    {
+        Name = SchPin.HiddenNetNameParameterName,
+        Value = pin.HiddenNetName!,
+        IsVisible = true,
+        FontId = 1,
+        Color = 0x800000,
+        OwnerPartId = -1,
+        IndexInSheet = 0,
+        OwnerRecord = pin,
+        UniqueId = uniqueId,
+    };
 
     /// <summary>
     /// The component's children in the order they are written, each with the IndexInSheet to write for it (null

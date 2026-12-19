@@ -357,6 +357,9 @@ public sealed class SchDocReader
             else if (primitive is SchParameter pinParameter && ownerIndex >= 0 && pins.TryGetValue(ownerIndex, out var ownerPin))
             {
                 ownerPin.OwnedParameters.Add(pinParameter);
+                // A library keeps a pin's hidden net name as a parameter the pin owns.
+                if (string.IsNullOrEmpty(ownerPin.HiddenNetName) && SchPin.IsHiddenNetNameParameter(pinParameter))
+                    ownerPin.HiddenNetName = pinParameter.Value;
             }
             else if (primitive is SchParameter implParameter && ownerIndex >= 0
                 && implementationParameterLists.TryGetValue(ownerIndex, out var ownerImplementation))
@@ -781,17 +784,17 @@ public sealed class SchDocReader
         pin.Color = dto.Color;
         pin.AreaColor = dto.AreaColor;
         pin.DefaultValue = dto.DefaultValue;
-        pin.IsHidden = dto.IsHidden;
+        pin.IsHidden = dto.IsHidden || (cong & 0x04) != 0; // a sheet's pin records keep the hidden flag in the conglomerate
         pin.SwapIdPair = dto.SwapIdPair;
         pin.SwapIdPin = dto.SwapIdPin;
         pin.HiddenNetName = dto.HiddenNetName;
         pin.PinPackageLength = CoordFromDxp(dto.PinPackageLength, dto.PinPackageLengthFrac);
         pin.OwnerIndex = dto.OwnerIndex;
-        pin.IsNotAccessible = dto.IsNotAccessible;
+        pin.IsNotAccessible = dto.IsNotAccessible || (cong & 0x20) != 0;
         pin.IndexInSheet = dto.IndexInSheet;
         pin.OwnerPartId = dto.OwnerPartId;
         pin.OwnerPartDisplayMode = dto.OwnerPartDisplayMode;
-        pin.GraphicallyLocked = dto.GraphicallyLocked;
+        pin.GraphicallyLocked = dto.GraphicallyLocked || (cong & 0x40) != 0;
         pin.Disabled = dto.Disabled;
         pin.Dimmed = dto.Dimmed;
         pin.UniqueId = dto.UniqueId;

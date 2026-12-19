@@ -166,6 +166,7 @@ public sealed class SchLibReader
             if (component != null)
             {
                 component.Fonts = library.Fonts;
+                LinkOwnedParameters(component);
                 if (library.IsOlderFormat)
                     HoldAsCurrentFormat(component);
                 library.Add(component);
@@ -388,6 +389,29 @@ public sealed class SchLibReader
         library.Fonts = ParseFontTable(header);
         foreach (var component in library.Components.Cast<SchComponent>())
             component.Fonts = library.Fonts;
+    }
+
+    /// <summary>
+    /// Links each parameter a child record owns (its <c>OwnerIndex</c> is that record's number: the component is
+    /// record 0, so child i is record i + 1) to its owner, and gives each pin the hidden net name its
+    /// <c>HiddenNetName</c> parameter holds.
+    /// </summary>
+    private static void LinkOwnedParameters(SchComponent component)
+    {
+        var children = component.OrderedChildren;
+        foreach (var child in children)
+        {
+            if (child is not SchParameter { OwnerIndex: > 0 } owned || owned.OwnerIndex > children.Count)
+                continue;
+            var owner = children[owned.OwnerIndex - 1];
+            if (owner is SchParameter) continue;
+            owned.OwnerRecord = owner;
+            if (owner is SchPin pin && SchPin.IsHiddenNetNameParameter(owned) && pin.HiddenNetNameParameter is null)
+            {
+                pin.HiddenNetNameParameter = owned;
+                if (string.IsNullOrEmpty(pin.HiddenNetName)) pin.HiddenNetName = owned.Value;
+            }
+        }
     }
 
     /// <summary>

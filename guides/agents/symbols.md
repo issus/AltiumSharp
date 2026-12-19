@@ -130,19 +130,20 @@ library.Add(regulator);
 
 ## Hidden power pins
 
-Set `IsHidden` on a pin to keep it in the symbol without drawing it.
+Set `IsHidden` on a pin to keep it in the symbol without drawing it, and `HiddenNetName` to the
+net it joins.
 
 ```csharp
 var gnd = SchPin.Create("2").WithName("GND")
     .At(Coord.FromMils(0), Coord.FromMils(-200)).Length(Coord.FromMils(200))
     .Orient(PinOrientation.Down).Electrical(PinElectricalType.Power).Build();
 gnd.IsHidden = true;                                 // not drawn on the symbol or the sheet
+gnd.HiddenNetName = "GND";                           // the net it joins on every sheet ("Connect To")
 regulator.AddPin(gnd);
 ```
 
-- The pin's "connect to" net (`SchPin.HiddenNetName`) is not saved in a `.SchLib` by this library,
-  so a hidden pin saved here is connected to nothing. Prefer visible power pins, or shared power
-  pins in part 0 (see [multi-part symbols](#multi-part-symbols)).
+- A hidden pin joins the net `HiddenNetName` names on every sheet the part is placed on, as a power
+  port would, and the library's [netlist](projects-and-netlists.md) joins it the same way.
 
 ## Parameters
 
@@ -270,7 +271,6 @@ await new RasterRenderer().RenderAsync(check, "LM358-B.png", new RenderOptions {
 - No checks: nothing finds pins off the grid, pins pointing into the body, overlapping pins,
   duplicate pin designators, or pins with no matching footprint pad. Read back and render to check.
 - No ERC (electrical rules check) in the library.
-- A hidden pin's "connect to" net (`HiddenNetName`) is not saved in a `.SchLib`.
 - No copy method for a symbol or its primitives within a library; to place a symbol on a sheet use
   `SchDocument.PlaceComponent`, which copies it (see [schematics](schematics.md)).
 - IEEE pin symbols (dot, clock, ...) are the pin's `SymbolInnerEdge` / `SymbolOuterEdge` /
