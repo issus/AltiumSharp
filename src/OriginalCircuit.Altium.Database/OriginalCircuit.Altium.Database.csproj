@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+
+    <PackageId>OriginalCircuit.Altium.Database</PackageId>
+    <Description>Reads parts from the database behind an Altium Designer database library (.DbLib) and places them on schematic sheets, as Altium places a part from a DbLib. Opens SQL Server databases from the DbLib's own connection string, or any ADO.NET connection you give it.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>$(PackageTags);dblib;database library;sql server</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OriginalCircuit.Altium.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+    <!-- SqlClient 8.0.0 brings Microsoft.Bcl.Cryptography 10.0.15, which has a known advisory; take the patched release. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OriginalCircuit.Altium\OriginalCircuit.Altium.csproj" />
+    <!-- CoordPoint lives in Eda.Abstractions, which the core package references with PrivateAssets="all";
+         bundled into this package by the Directory.Build.props target. -->
+    <ProjectReference Include="..\..\shared\OriginalCircuit.Eda.Abstractions\src\OriginalCircuit.Eda.Abstractions\OriginalCircuit.Eda.Abstractions.csproj" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

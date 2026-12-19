@@ -17,7 +17,7 @@ public sealed class ComponentPlacementTests
     private static CoordPoint Mils(double x, double y) => new(Coord.FromMils(x), Coord.FromMils(y));
 
     // A two-pin symbol like a resistor: a 40 x 10 mil body with a pin each side, and an arc and a label to turn.
-    private static SchComponent Symbol()
+    internal static SchComponent Symbol()
     {
         var symbol = new SchComponent
         {
@@ -175,7 +175,7 @@ public sealed class ComponentPlacementTests
         Assert.Throws<ArgumentOutOfRangeException>(() => document.PlaceComponent(Symbol(), Mils(0, 0), new SchPlacementOptions { PartId = 2 }));
     }
 
-    private const string DbLibText = """
+    internal const string DbLibText = """
         [OutputDatabaseLinkFile]
         Version=1.1
 
