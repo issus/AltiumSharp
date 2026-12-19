@@ -21,12 +21,8 @@ internal static class AltiumStrokeFont
         Serif,
     }
 
-    // Width used for characters absent from the per-character width table.
-    private const float DefaultStrokeWidthNorm = 0.6665f;
     // Native PCB stroke multiline text steps ~1.68x the glyph height between baselines.
-    private const float MultilineSpacingFactor = 1.68f;
-    // Sans-serif derives its advance from width + a fixed spacing rather than the advance table.
-    private const float SansSerifCharSpacing = 0.2060f;
+    private const float MultilineSpacingFactor = (float)PcbStrokeFontMetrics.LineSpacing;
 
     /// <summary>A single stroke segment in normalized units (height = 1.0, baseline y=0, +y up).</summary>
     internal readonly record struct Segment(float X1, float Y1, float X2, float Y2);
@@ -50,42 +46,30 @@ internal static class AltiumStrokeFont
         if (string.IsNullOrEmpty(text)) return segments;
 
         var glyphs = GlyphsFor(style);
-        var widths = WidthsFor(style);
-        var advances = AdvancesFor(style);
-
         var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         int n = lines.Length;
         for (int li = 0; li < n; li++)
         {
             float yOffset = (n > 1) ? MultilineSpacingFactor * (n - 1 - li) : 0f;
-            float lineWidth = LayoutLine(lines[li], style, glyphs, widths, advances, yOffset, segments);
+            float lineWidth = LayoutLine(lines[li], style, glyphs, yOffset, segments);
             if (lineWidth > advanceWidth) advanceWidth = lineWidth;
         }
         return segments;
     }
 
     /// <summary>Total advance width (normalized units) of the widest line, without producing geometry.</summary>
-    internal static float MeasureWidth(string text, Style style)
+    internal static float MeasureWidth(string text, Style style) =>
+        (float)PcbStrokeFontMetrics.MeasureWidth(text, ToFont(style));
+
+    private static PcbStrokeFont ToFont(Style style) => style switch
     {
-        if (string.IsNullOrEmpty(text)) return 0f;
-        var widths = WidthsFor(style);
-        var advances = AdvancesFor(style);
-        float max = 0f;
-        foreach (var line in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
-        {
-            float cursor = 0f;
-            foreach (var ch in line)
-                cursor += Advance(ch, style, widths, advances);
-            if (cursor > max) max = cursor;
-        }
-        return max;
-    }
+        Style.SansSerif => PcbStrokeFont.SansSerif,
+        Style.Serif => PcbStrokeFont.Serif,
+        _ => PcbStrokeFont.Default,
+    };
 
     private static float LayoutLine(string line, Style style,
-        IReadOnlyDictionary<int, float[][]> glyphs,
-        IReadOnlyDictionary<int, float> widths,
-        IReadOnlyDictionary<int, float> advances,
-        float yOffset, List<Segment> segments)
+        IReadOnlyDictionary<int, float[][]> glyphs, float yOffset, List<Segment> segments)
     {
         float cursor = 0f;
         foreach (var ch in line)
@@ -103,41 +87,18 @@ internal static class AltiumStrokeFont
                     }
                 }
             }
-            cursor += Advance(ch, style, widths, advances);
+            cursor += Advance(ch, style);
         }
         return cursor;
     }
 
-    private static float Advance(char ch, Style style,
-        IReadOnlyDictionary<int, float> widths,
-        IReadOnlyDictionary<int, float> advances)
-    {
-        int code = ch;
-        float width = widths.TryGetValue(code, out var w) ? w : DefaultStrokeWidthNorm;
-        float advance = style == Style.SansSerif
-            ? width + SansSerifCharSpacing
-            : (advances.TryGetValue(code, out var a) ? a : width);
-        return advance > 0f ? advance : 0f;
-    }
+    // Advances come from the core library's metrics, so PcbText.Bounds and the drawing agree.
+    private static float Advance(char ch, Style style) => (float)PcbStrokeFontMetrics.Advance(ch, ToFont(style));
 
     private static IReadOnlyDictionary<int, float[][]> GlyphsFor(Style s) => s switch
     {
         Style.SansSerif => AltiumStrokeFontData.SansSerifGlyphs,
         Style.Serif => AltiumStrokeFontData.SerifGlyphs,
         _ => AltiumStrokeFontData.DefaultGlyphs,
-    };
-
-    private static IReadOnlyDictionary<int, float> WidthsFor(Style s) => s switch
-    {
-        Style.SansSerif => AltiumStrokeFontData.SansSerifWidths,
-        Style.Serif => AltiumStrokeFontData.SerifWidths,
-        _ => AltiumStrokeFontData.DefaultWidths,
-    };
-
-    private static IReadOnlyDictionary<int, float> AdvancesFor(Style s) => s switch
-    {
-        Style.SansSerif => AltiumStrokeFontData.SansSerifAdvances,
-        Style.Serif => AltiumStrokeFontData.SerifAdvances,
-        _ => AltiumStrokeFontData.DefaultAdvances,
     };
 }

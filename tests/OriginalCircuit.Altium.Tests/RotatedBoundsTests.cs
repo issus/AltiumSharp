@@ -46,9 +46,10 @@ public sealed class RotatedBoundsTests
             Height = Coord.FromMils(50),
             Rotation = 90
         };
-        // At 0deg: width = 50*3*0.6 = 90 mils, height = 50 mils. At 90deg they swap.
-        Assert.Equal(50, text.Bounds.Width.ToMils(), 0);
-        Assert.Equal(90, text.Bounds.Height.ToMils(), 0);
+        // At 90deg the extents at 0deg swap.
+        var upright = new PcbText { Location = text.Location, Text = text.Text, Height = text.Height };
+        Assert.Equal(upright.Bounds.Height.ToMils(), text.Bounds.Width.ToMils(), 0);
+        Assert.Equal(upright.Bounds.Width.ToMils(), text.Bounds.Height.ToMils(), 0);
     }
 
     [Fact]

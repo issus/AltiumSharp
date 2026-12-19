@@ -15,6 +15,7 @@
   <!-- The glTF renderer reuses the internal Altium stroke-font layout to build 3D silkscreen text. -->
   <ItemGroup>
     <InternalsVisibleTo Include="OriginalCircuit.Altium.Rendering.Gltf" />
+    <InternalsVisibleTo Include="OriginalCircuit.Altium.Tests" />
   </ItemGroup>
 
   <ItemGroup>

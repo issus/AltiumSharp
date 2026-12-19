@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- `PcbStrokeFontMetrics` measures text in Altium's stroke fonts (`Advance`, `MeasureWidth`, `MeasureInk`, `LineSpacing`), in text heights; the renderers lay out stroke text with the same metrics.
 - `PcbComponent.Designator`: a board component's designator, its designator text (or `SourceDesignator` when it has none); setting it sets both.
 - `PcbDocument.GetOrAddNet(name)` (a net's index, adding the net when the board has none) and `GetNetName(index)`.
 - `ProjectHierarchy.LoadAsync(project, openDocument, openByFileName, options, cancellationToken)`: a stream loader that knows each document by the location its callback gives. The callback is given each path as written and the location of the sheet whose symbol asks for it (`null` for a project document), so it can follow paths relative to that sheet, and returns the document's stream with its location, which becomes the document's key and is passed on to the sheets that document uses. Each location is read once. The optional `openByFileName` is a last resort: once no path is left to try, it is asked for the first file name none of whose paths gave a document, and the paths of the sheet it gives are tried before the next such name is asked for. Each symbol that places such a sheet is reported as `SheetFoundByFileName`.
@@ -42,6 +43,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- `PcbText.Bounds` was a guess of 0.6 × height a character that ignored the font, descenders, line breaks, inverted rectangles and the `IsMirrored` flag the renderers use. Stroke text now measures its glyphs' ink with the stroke font's own metrics plus half the stroke width; inverted text and barcodes cover their rectangle. TrueType text is still estimated.
+- `PcbPad.PadHasOffsetOnAny` was a settable flag nothing read; it now reports whether any layer's copper is offset from the hole.
 - The project netlist kept power ports inside repeated (multi-channel) sheets apart per channel, so a design's `GND` came out as several nets where Altium has one. Power ports are now global by name, as in Altium's Hierarchical scope, and are local to each sheet instance only under the new `NetIdentifierScope.StrictHierarchical`. The scope is read from the project's `HierarchyMode` (Altium's `TFlattenMode`: 0 Automatic, 1 Flat, 2 Hierarchical, 3 Global, 4 Strict Hierarchical); `NameNetsHierarchically`, which only sets how nets are named, no longer decides it.
 - SVG output began with a UTF-8 byte-order mark, which many XML and SVG tools reject before the `<?xml ...?>` declaration and which turned up as a stray character when the text was put in HTML or JSON. It is now written without one.
 - A board component's `Comment` and `Pattern` were empty on every board read: Altium keeps the comment in the component's comment text and the footprint name in `PATTERN`, which is read into `Name`, and `Pattern` was never read or written. `PcbComponent.Comment` is now the comment text when the component has one (setting it sets the text), and `Pattern` is `Name`. The GeneratePickAndPlace example's Comment column was empty because of it.

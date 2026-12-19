@@ -484,9 +484,12 @@ public sealed class PcbPad : IPcbPad
     public int DaisyChainStyle { get; set; }
 
     /// <summary>
-    /// Whether pad has offset on any layer.
+    /// Whether the copper is offset from the hole on any layer: whether any of
+    /// <see cref="OffsetXFromHoleCenter"/> and <see cref="OffsetYFromHoleCenter"/> is non-zero. Set those
+    /// to offset the pad.
     /// </summary>
-    public bool PadHasOffsetOnAny { get; set; }
+    public bool PadHasOffsetOnAny =>
+        Array.Exists(OffsetXFromHoleCenter, o => o != 0) || Array.Exists(OffsetYFromHoleCenter, o => o != 0);
 
     /// <summary>
     /// X pad offset for all layers.

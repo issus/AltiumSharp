@@ -1043,7 +1043,7 @@ public sealed class PcbLibWriter
     private static bool NeedsSizeShapeBlock(PcbPad pad) =>
         pad.ShapeTop == PadShape.RoundedRectangle || pad.ShapeMiddle == PadShape.RoundedRectangle
         || pad.ShapeBottom == PadShape.RoundedRectangle || pad.HoleType != PadHoleType.Round
-        || pad.OffsetXFromHoleCenter.Any(o => o != 0) || pad.OffsetYFromHoleCenter.Any(o => o != 0);
+        || pad.PadHasOffsetOnAny;
 
     // The main-block shape Altium keeps for a layer whose real shape is a per-layer override: a rounded
     // rectangle is stored there as round.

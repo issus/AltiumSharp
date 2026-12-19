@@ -688,36 +688,70 @@ public sealed class PcbText : IPcbText
     /// </summary>
     public Coord TtfOffsetFromInvertedRect { get; set; }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// The area the text covers on its layer, rotated and mirrored as drawn:
+    /// <list type="bullet">
+    /// <item>inverted text with a rectangle, and barcodes: the rectangle, anchored bottom-left at <see cref="Location"/>;</item>
+    /// <item>stroke text: the glyphs' ink, measured with <see cref="PcbStrokeFontMetrics"/>, plus half the stroke width;</item>
+    /// <item>TrueType text: an estimate, 0.6 × <see cref="Height"/> a character wide and one height a line tall,
+    /// as the font's own metrics are not known here.</item>
+    /// </list>
+    /// </summary>
     public CoordRect Bounds
     {
         get
         {
-            // Approximate text extent based on height and text length.
-            var estimatedWidth = Height * Text.Length * 0.6; // rough estimate
-            if (Rotation == 0 && !Mirrored)
-                return new CoordRect(Location.X, Location.Y, Location.X + estimatedWidth, Location.Y + Height);
+            var (x0, y0, x1, y1) = LocalBounds();
+            if (Rotation == 0 && !IsMirrored)
+                return new CoordRect(Location.X + Raw(System.Math.Floor(x0)), Location.Y + Raw(System.Math.Floor(y0)),
+                    Location.X + Raw(System.Math.Ceiling(x1)), Location.Y + Raw(System.Math.Ceiling(y1)));
 
-            // Axis-aligned bounding box of the rotated (and possibly mirrored) text box anchored at
-            // Location. Without this, rotated silkscreen designators (commonly at 90/270 deg) report a
-            // too-small extent and get clipped by AutoZoom framing.
+            // The renderers mirror the local box in X, then rotate it about Location.
             var rad = Rotation * System.Math.PI / 180.0;
             var cos = System.Math.Cos(rad);
             var sin = System.Math.Sin(rad);
-            var w = (Mirrored ? -estimatedWidth.ToRaw() : estimatedWidth.ToRaw());
-            var h = Height.ToRaw();
-            int minX = 0, minY = 0, maxX = 0, maxY = 0;
-            foreach (var (cx, cy) in new[] { (0, 0), (w, 0), (w, h), (0, h) })
+            double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+            foreach (var (cx0, cy) in new[] { (x0, y0), (x1, y0), (x1, y1), (x0, y1) })
             {
-                var rx = (int)System.Math.Round(cx * cos - cy * sin);
-                var ry = (int)System.Math.Round(cx * sin + cy * cos);
+                var cx = IsMirrored ? -cx0 : cx0;
+                var rx = cx * cos - cy * sin;
+                var ry = cx * sin + cy * cos;
                 minX = System.Math.Min(minX, rx); maxX = System.Math.Max(maxX, rx);
                 minY = System.Math.Min(minY, ry); maxY = System.Math.Max(maxY, ry);
             }
             return new CoordRect(
-                Location.X + Coord.FromRaw(minX), Location.Y + Coord.FromRaw(minY),
-                Location.X + Coord.FromRaw(maxX), Location.Y + Coord.FromRaw(maxY));
+                Location.X + Raw(System.Math.Floor(minX)), Location.Y + Raw(System.Math.Floor(minY)),
+                Location.X + Raw(System.Math.Ceiling(maxX)), Location.Y + Raw(System.Math.Ceiling(maxY)));
+
+            static Coord Raw(double value) => Coord.FromRaw(checked((int)value));
         }
+    }
+
+    // The covered box in the text's own frame (raw units, origin at Location, before mirror and rotation).
+    private (double X0, double Y0, double X1, double Y1) LocalBounds()
+    {
+        if (TextKind == PcbTextKind.BarCode)
+        {
+            double w = InvertedRectWidth > Coord.Zero ? InvertedRectWidth.ToRaw() : BarCodeFullWidth.ToRaw();
+            double h = InvertedRectHeight > Coord.Zero ? InvertedRectHeight.ToRaw() : BarCodeFullHeight.ToRaw();
+            return (0, 0, w, h);
+        }
+        if (UseInvertedRectangle && InvertedRectWidth > Coord.Zero && InvertedRectHeight > Coord.Zero)
+            return (0, 0, InvertedRectWidth.ToRaw(), InvertedRectHeight.ToRaw());
+
+        double height = Height.ToRaw();
+        if (TextKind == PcbTextKind.Stroke && !IsTrueType)
+        {
+            var ink = PcbStrokeFontMetrics.MeasureInk(Text, StrokeFont);
+            if (ink is not { } box)
+                return (0, 0, 0, 0);
+            double pen = StrokeWidth.ToRaw() / 2.0;
+            return (box.MinX * height - pen, box.MinY * height - pen, box.MaxX * height + pen, box.MaxY * height + pen);
+        }
+
+        var lines = (Text ?? string.Empty).Replace("\r\n", "\n").Split('\n', '\r');
+        double longest = lines.Max(l => l.Length);
+        return (0, 0, height * longest * 0.6, height * lines.Length);
     }
 
     /// <summary>

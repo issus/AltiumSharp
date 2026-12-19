@@ -92,7 +92,7 @@ public sealed partial class PadHoleRenderingTests
         var pad = Pad(1.6, 0.8, 0.4);
         Array.Fill(pad.OffsetXFromHoleCenter, Coord.FromMm(0.4).ToRaw());
         Array.Fill(pad.OffsetYFromHoleCenter, Coord.FromMm(0.1).ToRaw());
-        pad.PadHasOffsetOnAny = true;
+        Assert.True(pad.PadHasOffsetOnAny);
 
         var svg = await Render(pad);
         var hole = Assert.Single(svg.Descendants(Ns + "ellipse"), e => (string?)e.Attribute("fill") == HoleFill);
@@ -163,7 +163,7 @@ public sealed partial class PadHoleRenderingTests
         pad.Rotation = rotation;
         pad.OffsetXFromHoleCenter[0] = Coord.FromMm(0.4).ToRaw();
         pad.OffsetXFromHoleCenter[31] = Coord.FromMm(0.4).ToRaw();
-        pad.PadHasOffsetOnAny = true;
+        Assert.True(pad.PadHasOffsetOnAny);
         return pad;
     }
 

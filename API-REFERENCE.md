@@ -1608,7 +1608,8 @@ catch (AltiumCorruptFileException ex)
 | `PcbTrack` | `Start`, `End`, `Width`, `Layer`, `Net` | `PcbTrack.Create()` |
 | `PcbVia` | `Location`, `Diameter`, `HoleSize`, `StartLayer`, `EndLayer`, `Net`, `IsTented` | `PcbVia.Create()` |
 | `PcbArc` | `Center`, `Radius`, `StartAngle`, `EndAngle`, `Width`, `Layer` | `PcbArc.Create()` |
-| `PcbText` | `Text`, `Location`, `Height`, `StrokeWidth`, `Rotation`, `Layer`, `FontName`, `Justification` | `PcbText.Create(text)` |
+| `PcbText` | `Text`, `Location`, `Height`, `StrokeWidth`, `Rotation`, `Layer`, `FontName`, `Justification`, `Bounds` | `PcbText.Create(text)` |
+| `PcbStrokeFontMetrics` | `Advance(ch, font)`, `MeasureWidth(text, font)`, `MeasureInk(text, font)`, `LineSpacing` (all in text heights) | static |
 | `PcbFill` | `Corner1`, `Corner2`, `Layer`, `Rotation` | `PcbFill.Create()` |
 | `PcbRegion` | `Outline` (vertices), `Layer` | `PcbRegion.Create()` |
 | `PcbComponentBody` | `Outline` (vertices), `Layer` | `PcbComponentBody.Create()` |

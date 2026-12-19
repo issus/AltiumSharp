@@ -304,8 +304,10 @@ findings.ForEach(Console.WriteLine);
   width.
 - A part's designator text is `part.Children.OfType<PcbText>().First(t => t.IsDesignator)`;
   `part.Designator` is its text.
-- `text.Bounds` is estimated from the character count and height (justification ignored), so
-  silk-over-pad checks built on it are rough.
+- `text.Bounds` is the area the text covers, rotated and mirrored: stroke text's glyph ink (from
+  `PcbStrokeFontMetrics`, plus half the stroke width) or an inverted text's rectangle. It suits a
+  silk-over-pad check. TrueType text is the exception: its bounds are an estimate (0.6 × height a
+  character).
 
 ## Polygons (copper pours)
 

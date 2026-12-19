@@ -418,7 +418,13 @@ public sealed class PcbSilkToSilkClearanceRule : PcbRule
 /// <summary>SilkToSolderMaskClearance rule.</summary>
 public sealed class PcbSilkToSolderMaskClearanceRule : PcbRule
 {
+    /// <summary>
+    /// The least gap from silkscreen to a solder-mask opening, as stored. It can be negative: a design
+    /// that lets silk overlap mask openings stores it so (several boards in the test data store -3 mm).
+    /// </summary>
     public Coord MinSilkScreenToMaskGap { get; set; }
+
+    /// <summary>Whether the gap is measured to exposed copper rather than to the mask opening.</summary>
     public bool ClearanceToExposedCopper { get; set; }
     internal override bool IsModeled => true;
     internal override void ReadBody(Dictionary<string, string> p) { MinSilkScreenToMaskGap = MilV(p, "MINSILKSCREENTOMASKGAP"); ClearanceToExposedCopper = Bv(p, "CLEARANCETOEXPOSEDCOPPER"); }
