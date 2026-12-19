@@ -27,7 +27,9 @@ foreach (var part in parts)
 - `GetResolvedComment(sheet)` turns `=Value` or `=Part Number` into the text Altium shows.
 - `Value` is an ordinary parameter; many parts (ICs, connectors) do not have one.
 - `ComponentType.StandardNoBom` (test points, fiducials) parts are on the board but not in the BOM:
-  `part.ComponentType.IsInBom()` tells them apart.
+  `part.ComponentType.IsInBom()` tells them apart. The type is what the library part set: a
+  fiducial from a library that left it `Standard` (the SPI Isolator's) is in the BOM, in Altium
+  too. Flag such parts in a review rather than dropping them.
 
 ## Find parts with no footprint
 
