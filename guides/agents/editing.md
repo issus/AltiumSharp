@@ -59,28 +59,16 @@ foreach (var diagnostic in edited.Diagnostics)
 
 ## Annotate designators
 
-Unannotated parts have designators ending in `?` (`R?`, `U?`). Number them top to bottom, then
-left to right, skipping numbers already in use:
+Unannotated parts have designators ending in `?` (`R?`, `U?`). `Annotate` numbers them as Altium's
+Annotate Schematics does by default: rows from the top of the sheet, each left to right, each prefix
+from 1, skipping numbers already in use.
 
 ```csharp
-var used = sheet.Components.Cast<SchComponent>().Select(c => c.Designator).OfType<string>().ToHashSet();
-foreach (var part in sheet.Components.Cast<SchComponent>()
-             .OrderByDescending(c => c.Location.Y).ThenBy(c => c.Location.X))
-{
-    var designator = part.FindParameter("Designator");
-    if (designator is null || !designator.Value.EndsWith('?'))
-        continue;
-    var prefix = designator.Value.TrimEnd('?');
-    var number = 1;
-    while (used.Contains($"{prefix}{number}"))
-        number++;
-    designator.Value = $"{prefix}{number}";
-    used.Add(designator.Value);
-}
+var numbered = sheet.Annotate();   // R? parts, top row first, each row left to right
 ```
 
-- **Whole projects.** Collect `used` from every sheet of the project, not one, so numbers stay
-  unique.
+- **Whole projects.** Pass the designators of the other sheets
+  (`new SchAnnotateOptions { Taken = ... }`) so numbers stay unique.
 - **Multi-part components.** Parts of one package must share a designator, so give all its
   parts the same number.
 - **The board.** The board's components (`PcbComponent.Name`) are not renamed with the sheet.

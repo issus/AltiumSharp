@@ -133,18 +133,25 @@ public sealed class PcbReviewRecipes : AgentGuideTest
     {
         var board = await OpenBoard("SPI Isolator.PcbDoc");
 
-        var widthRule = board.Rules.OfType<PcbWidthRule>().First(r => r.Scope1Expression == "All");
         var widths = board.Tracks.Cast<PcbTrack>().Where(t => t.NetIndex != 0xFFFF)
             .GroupBy(t => board.Nets[t.NetIndex].Name)
             .Select(g => (Net: g.Key, Min: g.Min(t => t.Width), Max: g.Max(t => t.Width)))
             .OrderBy(w => w.Net)
             .ToList();
         foreach (var (net, min, max) in widths)
-            Console.WriteLine($"{net,-10} {min.ToMm():F3} to {max.ToMm():F3} mm{(min < widthRule.MinLimit ? "  BELOW RULE" : "")}");
+            Console.WriteLine($"{net,-10} {min.ToMm():F3} to {max.ToMm():F3} mm");
 
-        Assert.Equal(0.09, widthRule.MinLimit.ToMm(), 3);
+        // Each track against the Width rule that applies to it (the highest-priority one whose scope takes it in).
+        var outside = board.Tracks.Cast<PcbTrack>().Where(t => t.NetIndex != 0xFFFF)
+            .Select(t => (Track: t, Rule: board.FindRule<PcbWidthRule>(t)))
+            .Where(x => x.Rule is { } rule && (x.Track.Width < rule.MinLimit || x.Track.Width > rule.MaxLimit))
+            .ToList();
+        foreach (var (track, rule) in outside)
+            Console.WriteLine($"{board.Nets[track.NetIndex].Name} track {track.Width.ToMm():F3} mm is outside {rule!.Name}");
+
+        Assert.Equal(0.09, board.FindRule<PcbWidthRule>(board.Tracks.Cast<PcbTrack>().First(t => t.NetIndex != 0xFFFF))!.MinLimit.ToMm(), 3);
         Assert.Contains(widths, w => w.Net == "DGND");
-        Assert.All(widths, w => Assert.True(w.Min >= widthRule.MinLimit && w.Max <= widthRule.MaxLimit));
+        Assert.Empty(outside);
         Assert.All(widths, w => Assert.True(w.Min <= w.Max));
     }
 

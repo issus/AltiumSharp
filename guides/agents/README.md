@@ -28,6 +28,7 @@ units, layer ids, diagnostics and the mistakes agents make most.
 | [Database libraries](database-libraries.md) | Read a `.DbLib`, look parts up in its database, place them as Altium does |
 | [Schematic to board](schematic-to-board.md) | Update a board from its schematics: add parts, nets, footprints, parameters and classes, as Altium's ECO does |
 | [Boards](pcb-documents.md) | Create and edit `.PcbDoc` files: outline, nets, tracks, vias, pours, footprints, moving things |
+| [Routing](routing.md) | Route a board in code: design rules, tracks and vias pad to pad, pours, and a check for unrouted nets, shorts and clearances |
 | [Editing](editing.md) | Change existing files: bulk parameters, footprint swaps, annotation, library-wide pad edits |
 | [Library management](library-management.md) | Search, validate, diff, copy, split and merge libraries; 3D models; stable output for git |
 | [Visualisation](visualisation.md) | Render footprints, symbols, libraries, sheets and boards to PNG/SVG, photorealistic, glTF 3D |
@@ -72,6 +73,7 @@ units, layer ids, diagnostics and the mistakes agents make most.
 | Place database parts from a DbLib | [database-libraries](database-libraries.md#place-parts-on-a-sheet) |
 | Start a board; outline, nets, tracks, vias, pours | [pcb-documents](pcb-documents.md#start-a-board) |
 | Put a footprint on a board, move and rotate things | [pcb-documents](pcb-documents.md#place-a-footprint-from-a-library) |
+| Which width, via and clearance rule applies; add a rule for some nets | [routing](routing.md#design-rules) |
 | Add a part to a sheet and then to the board | [schematic-to-board](schematic-to-board.md#add-a-capacitor-to-a-sheet-and-to-the-board) |
 | Place a schematic part on the board yourself | [schematic-to-board](schematic-to-board.md#place-one-part-yourself) |
 | Create a project file | [projects-and-netlists](projects-and-netlists.md#create-a-project-file) |

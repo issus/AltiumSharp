@@ -27,6 +27,8 @@
   - [Loading from Streams](#loading-from-streams)
 - [Projects, Hierarchy and BOM Data](#projects-hierarchy-and-bom-data)
   - [Updating a Board from its Schematics](#updating-a-board-from-its-schematics)
+- [Routing a Board](#routing-a-board)
+  - [Design Rules](#design-rules)
 - [Modifying Files](#modifying-files)
 - [Rendering](#rendering)
   - [Raster (PNG and JPEG)](#raster-png-and-jpeg)
@@ -1159,6 +1161,31 @@ var inBom = component.ComponentType.IsInBom();                // reads COMPONENT
 ```
 
 ---
+
+## Routing a Board
+
+### Design Rules
+
+`FindRule<T>` and `FindClearanceRule` pick the rule that applies to a primitive (on the board or
+not yet added) as Altium does: the enabled rule of that kind with the highest priority (lowest
+`Priority` number) whose scope takes it in. `ScopeMatches` evaluates one scope.
+
+```csharp
+PcbWidthRule? width = board.FindRule<PcbWidthRule>(new PcbTrack { Net = "3V3", Layer = 1 });
+PcbRoutingViasRule? vias = board.FindRule<PcbRoutingViasRule>(via);
+PcbClearanceRule? gap = board.FindClearanceRule(track, pad);          // either way round; checks NetScope
+bool takesIt = board.ScopeMatches("InNetClass('Power') AND OnLayer('Top Layer')", track);
+
+board.AddRuleFirst(new PcbWidthRule { Scope1Expression = "InNet('VIN')", MinLimit = min, PreferredWidth = pref, MaxLimit = max });
+string name = PcbLayerNames.Of(2);                                    // "Mid-Layer 1"
+```
+
+| Member | Description |
+|--------|-------------|
+| `ScopeMatches(scope, primitive)` | Evaluates `All`, `InNet`, `InNetClass`, `InDifferentialPair(Class)`, `InComponent(Class)`, `HasFootprint`, `InPadClass`, `OnLayer`, `ExistsOnLayer`, `Is*` kinds, `InPoly`, `InNamedPolygon`, `IsKeepOut`, `InAnyComponent` with `AND`/`OR`/`NOT`; other terms throw `NotSupportedException` |
+| `FindRule<TRule>(primitive)` | The rule of a one-object kind (Width, RoutingVias, PolygonConnect, PlaneConnect, ...) that applies; rules with unknown terms are passed over |
+| `FindClearanceRule(a, b)` | The Clearance rule between two primitives |
+| `AddRuleFirst(rule)` | Adds a rule at priority 1 of its kind (others move down), with its kind, a unique name and a fresh id |
 
 ## Modifying Files
 

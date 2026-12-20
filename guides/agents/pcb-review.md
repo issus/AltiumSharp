@@ -126,23 +126,30 @@ foreach (var net in board.Nets.OrderBy(n => n.Name))
 
 ## Track widths per net
 
-Group the tracks by net and compare with the board's Width rule.
+Group the tracks by net, and compare each with the Width rule that applies to it.
 
 ```csharp
-var widthRule = board.Rules.OfType<PcbWidthRule>().First(r => r.Scope1Expression == "All");
 var widths = board.Tracks.Cast<PcbTrack>().Where(t => t.NetIndex != 0xFFFF)
     .GroupBy(t => board.Nets[t.NetIndex].Name)
     .Select(g => (Net: g.Key, Min: g.Min(t => t.Width), Max: g.Max(t => t.Width)))
     .OrderBy(w => w.Net)
     .ToList();
 foreach (var (net, min, max) in widths)
-    Console.WriteLine($"{net,-10} {min.ToMm():F3} to {max.ToMm():F3} mm{(min < widthRule.MinLimit ? "  BELOW RULE" : "")}");
+    Console.WriteLine($"{net,-10} {min.ToMm():F3} to {max.ToMm():F3} mm");
+
+// Each track against the Width rule that applies to it (the highest-priority one whose scope takes it in).
+var outside = board.Tracks.Cast<PcbTrack>().Where(t => t.NetIndex != 0xFFFF)
+    .Select(t => (Track: t, Rule: board.FindRule<PcbWidthRule>(t)))
+    .Where(x => x.Rule is { } rule && (x.Track.Width < rule.MinLimit || x.Track.Width > rule.MaxLimit))
+    .ToList();
+foreach (var (track, rule) in outside)
+    Console.WriteLine($"{board.Nets[track.NetIndex].Name} track {track.Width.ToMm():F3} mm is outside {rule!.Name}");
 ```
 
 - `Coord` values compare with `<` and `>`, and work with `Min`/`Max`.
-- Boards often have net-specific Width rules (`Scope1Expression` such as `InNet('VBUS')`). The
-  library does not evaluate scope expressions: match them to nets yourself, highest priority
-  (lowest `Priority` number) first.
+- `FindRule<T>(primitive)` picks the rule as Altium does: of the enabled rules of that kind whose scope
+  (`InNet('VBUS')`, `InNetClass('Power')`, ...) takes the primitive in, the highest priority (lowest
+  `Priority` number). See [Routing](routing.md#design-rules) for the scopes understood.
 - Tracks with `NetIndex == 0xFFFF` are silkscreen, mechanical and courtyard lines, and any copper
   left without a net.
 
@@ -220,7 +227,8 @@ foreach (var rule in board.Rules.Where(r => r.Enabled).OrderBy(r => r.RuleKind).
 - `RuleKind` is Altium's rule type name ("Clearance", "Width", "RoutingVias"). Several rules of
   one kind differ by scope; `Priority` 1 wins.
 - `Scope1Expression`/`Scope2Expression` are Altium query strings (`All`, `InNet('GND')`,
-  `IsVia`). They are text: the library does not evaluate them.
+  `IsVia`). `board.ScopeMatches(scope, primitive)` tests one, and `board.FindRule<T>(primitive)` /
+  `board.FindClearanceRule(a, b)` pick the rule that applies, as Altium does.
 - Every rule also has `Parameters`, the raw key/value pairs as stored (`"GAP" = "7.874mil"`),
   including keys no typed property covers. A rule kind without a class is a `PcbRule` (or
   `PcbHeaderOnlyRule`) with only `Parameters`.
@@ -322,7 +330,7 @@ Console.WriteLine($"{poured} poured copper regions");
 
 - **No design rule check.** The library reads rules; it does not apply them. Clearance between
   copper of different nets, silk-to-mask, solder-mask slivers, acid traps and similar checks need
-  geometry you write yourself, and scope expressions are not evaluated.
+  geometry you write yourself.
 - **No connectivity.** Nets come from the `NetIndex` stored on each primitive. Whether a net's
   copper actually connects, or is shorted to another, is not computed.
 - **Mechanical layer kinds only where Altium saved them.** `board.MechanicalLayers` gives each

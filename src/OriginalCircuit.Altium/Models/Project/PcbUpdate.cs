@@ -596,24 +596,14 @@ public sealed class PcbUpdate
         }
     }
 
-    // Adds the rules, each named "Schematic <kind>" (then _1, _2, ...) and given the next priority of its kind, as Altium does.
+    // Adds the rules, each named "Schematic <kind>" (then _1, _2, ...) and put first among the rules of its kind, as Altium does.
     private void ApplyRules()
     {
         foreach (var change in _changes.Where(c => c.Kind == PcbChangeKind.AddRule && c.Rule is not null))
         {
             var rule = change.Rule!;
-            var names = _board.Rules.Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var stem = rule is PcbSupplyNetsRule ? "Schematic Supply Nets" : "Schematic " + rule.RuleKind;
-            var name = stem;
-            for (var n = 1; names.Contains(name); n++)
-                name = $"{stem}_{n}";
-            rule.Name = name;
-            // Altium puts each rule it adds first, ahead of the rules of its kind already on the board.
-            foreach (var other in _board.Rules.Where(r => string.Equals(r.RuleKind, rule.RuleKind, StringComparison.OrdinalIgnoreCase)))
-                other.Priority++;
-            rule.Priority = 1;
-            if (string.IsNullOrEmpty(rule.UniqueId)) rule.UniqueId = AltiumUniqueId.New();
-            _board.AddRule(rule);
+            rule.Name = rule is PcbSupplyNetsRule ? "Schematic Supply Nets" : "Schematic " + rule.RuleKind;
+            _board.AddRuleFirst(rule);
             change.IsApplied = true;
         }
     }

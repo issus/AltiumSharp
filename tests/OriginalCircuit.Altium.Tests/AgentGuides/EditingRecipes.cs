@@ -58,23 +58,11 @@ public sealed class EditingRecipes : AgentGuideTest
         sheet.PlaceComponent(resistor, new CoordPoint(Coord.FromMils(1000), Coord.FromMils(1000)));
         sheet.PlaceComponent(resistor, new CoordPoint(Coord.FromMils(500), Coord.FromMils(3000)));
 
-        var used = sheet.Components.Cast<SchComponent>().Select(c => c.Designator).OfType<string>().ToHashSet();
-        foreach (var part in sheet.Components.Cast<SchComponent>()
-                     .OrderByDescending(c => c.Location.Y).ThenBy(c => c.Location.X))
-        {
-            var designator = part.FindParameter("Designator");
-            if (designator is null || !designator.Value.EndsWith('?'))
-                continue;
-            var prefix = designator.Value.TrimEnd('?');
-            var number = 1;
-            while (used.Contains($"{prefix}{number}"))
-                number++;
-            designator.Value = $"{prefix}{number}";
-            used.Add(designator.Value);
-        }
+        var numbered = sheet.Annotate();   // R? parts, top row first, each row left to right
 
         // Top to bottom, then left to right, skipping the R1 already used.
         Assert.Equal(["R1", "R3", "R4", "R2"], sheet.Components.Cast<SchComponent>().Select(c => c.Designator));
+        Assert.Equal(3, numbered.Count);
     }
 
     [Fact]
