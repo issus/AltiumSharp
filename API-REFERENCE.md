@@ -682,6 +682,20 @@ sheet.PlaceComponent(gate, new CoordPoint(Coord.FromMils(2000), Coord.FromMils(1
 `SchDocument.AddFont(name, size, bold, italic, underline)` returns the id of a font in the sheet's
 font table, adding it when the sheet does not have it; placement uses it for the symbol's fonts.
 
+### Connecting Pins
+
+```csharp
+var u1 = sheet.PlaceComponent(regulator, new CoordPoint(Coord.FromMils(3000), Coord.FromMils(3000)));
+sheet.ConnectPower(u1, "IN", "VIN");        // a 200 mil wire out from the pin, then a power port pointing away
+sheet.ConnectPower(u1, "GND", "GND");       // a name containing GND gets the ground symbol
+sheet.ConnectNetLabel(u1, "PG", "POWER_GOOD", new SchConnectOptions { StubLength = Coord.FromMils(300) });
+SchPin pin = sheet.FindPin(u1, "5");        // by designator, then by name
+```
+
+A net label's wire is made long enough for its text, in 100 mil steps, and the label reads left to
+right (or bottom to top). `FindPin` looks only at the part the component shows, and throws when no
+pin, or more than one, answers to the name.
+
 ### Database Libraries (DbLib)
 
 A `.DbLib` links Altium Designer to a database of parts. The core package reads the DbLib file

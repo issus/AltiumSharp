@@ -111,6 +111,27 @@ public sealed class SchematicRecipes : AgentGuideTest
     }
 
     [Fact]
+    public async Task Connect_a_pin_to_a_net_in_one_call()
+    {
+        await PassivesLibrary();
+        var resistor = ((SchLibrary)await AltiumLibrary.OpenSchLibAsync(Output("Passives.SchLib")))["RESISTOR"]!;
+        var sheet = new SchDocument();
+
+        var r3 = sheet.PlaceComponent(resistor, new CoordPoint(Coord.FromMils(2000), Coord.FromMils(3000)),
+            new SchPlacementOptions { Designator = "R3", Orientation = 3, SourceLibraryName = "Passives.SchLib" });
+        sheet.ConnectPower(r3, "1", "VCC");              // a bar, 200 mil above pin 1
+        sheet.ConnectNetLabel(r3, "2", "VSENSE");        // a wire down from pin 2, labelled
+        var pin = sheet.FindPin(r3, "2");                // the pin itself
+
+        Assert.Equal("2", pin.Designator);
+        var port = Assert.Single(sheet.PowerObjects.OfType<SchPowerObject>());
+        Assert.Equal((Mils(2000, 3300), 90.0), (port.Location, port.Rotation));   // pin 1's end is at 3100
+        var netlist = SchematicNetlistBuilder.Build(sheet);
+        Assert.Equal("VCC", netlist.NetForPin("R3", "1")?.Name);
+        Assert.Equal("VSENSE", netlist.NetForPin("R3", "2")?.Name);
+    }
+
+    [Fact]
     public async Task Place_the_parts_of_a_multi_part_component()
     {
         await PassivesLibrary();

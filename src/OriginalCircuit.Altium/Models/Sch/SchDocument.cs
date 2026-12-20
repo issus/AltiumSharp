@@ -405,6 +405,37 @@ public sealed class SchDocument : ISchDocument
     }
 
     /// <summary>
+    /// Finds a pin of the part a placed component shows: by its designator (<c>3</c>), or by its name (<c>VOUT</c>)
+    /// when no pin has that designator.
+    /// </summary>
+    /// <exception cref="ArgumentException">The part has no such pin, or more than one pin has that name.</exception>
+    public SchPin FindPin(SchComponent component, string pin) => SchPinConnections.FindPin(component, pin);
+
+    /// <summary>
+    /// Connects a pin to a power net: draws a wire out from the pin's end, along the pin, and puts a power port at
+    /// the wire's end, pointing away from the part, so ports on neighbouring pins don't overlap.
+    /// </summary>
+    /// <param name="component">A component on this sheet.</param>
+    /// <param name="pin">The pin's designator or name (see <see cref="FindPin"/>).</param>
+    /// <param name="net">The power net, the port's text (<c>GND</c>, <c>3V3</c>).</param>
+    /// <param name="options">The wire's length and the port's symbol; the defaults when null.</param>
+    /// <returns>The power port, which the sheet now holds with its wire.</returns>
+    public SchPowerObject ConnectPower(SchComponent component, string pin, string net, SchConnectOptions? options = null) =>
+        SchPinConnections.ConnectPower(this, component, pin, net, options);
+
+    /// <summary>
+    /// Connects a pin to a net by name: draws a wire out from the pin's end, along the pin and long enough for the
+    /// name, and puts a net label on it, reading left to right (or bottom to top).
+    /// </summary>
+    /// <param name="component">A component on this sheet.</param>
+    /// <param name="pin">The pin's designator or name (see <see cref="FindPin"/>).</param>
+    /// <param name="net">The net's name.</param>
+    /// <param name="options">The wire's shortest length; the defaults when null.</param>
+    /// <returns>The net label, which the sheet now holds with its wire.</returns>
+    public SchNetLabel ConnectNetLabel(SchComponent component, string pin, string net, SchConnectOptions? options = null) =>
+        SchPinConnections.ConnectNetLabel(this, component, pin, net, options);
+
+    /// <summary>
     /// Returns the id of a font in the sheet's font table, adding it when the table has no font with the same name
     /// (compared case-insensitively), size and style. Text placed on the sheet refers to its font by this id (the
     /// <c>FontId</c> of a label, parameter or text frame).

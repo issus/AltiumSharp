@@ -119,6 +119,28 @@ sheet.AddPrimitive(SchJunction.Create().At(tap.X, tap.Y).Build());
   markers (`SchNoErc`) are added the same way with `AddPrimitive`. See the
   [API reference](../../API-REFERENCE.md#schematic-document-schdoc).
 
+## Connect a pin to a net in one call
+
+`ConnectPower` and `ConnectNetLabel` draw a short wire out from a pin's end, along the pin,
+and put a power port or net label at its end. Ports point away from the part, so ports on
+neighbouring pins don't overlap, and a label's wire is long enough for its name. Name the pin by
+its designator, or by its name when no pin has that designator:
+
+```csharp
+var r3 = sheet.PlaceComponent(resistor, new CoordPoint(Coord.FromMils(2000), Coord.FromMils(3000)),
+    new SchPlacementOptions { Designator = "R3", Orientation = 3, SourceLibraryName = "Passives.SchLib" });
+sheet.ConnectPower(r3, "1", "VCC");              // a bar, 200 mil above pin 1
+sheet.ConnectNetLabel(r3, "2", "VSENSE");        // a wire down from pin 2, labelled
+var pin = sheet.FindPin(r3, "2");                // the pin itself
+```
+
+- **Ground.** A net whose name contains `GND` gets the ground symbol; set
+  `SchConnectOptions.PowerStyle` for another symbol and `StubLength` for another length.
+- **Space the parts.** The wires and ports reach about 500 mil out from each pin's end; leave
+  that much room between parts, or the ports of one part land on another.
+- **Pin names.** Check what a library calls its pins before connecting by name: one LED's pins
+  are `A` and `K`, another's `1` and `2` with pin 1 the anode.
+
 ## Check the connectivity, then save
 
 Build the sheet's netlist to check that every pin landed on the net you meant before saving.
@@ -142,8 +164,9 @@ with sheets joined by ports and sheet entries, see
 
 ## Limits
 
-- **No layout.** Nothing places or routes automatically: you choose every location and wire
-  vertex. A 100-mil grid keeps the arithmetic simple.
+- **No layout.** Nothing places parts or routes wires between them: you choose every location
+  and wire vertex (`ConnectPower` and `ConnectNetLabel` draw only a pin's own stub). A 100-mil
+  grid keeps the arithmetic simple.
 - **Exact endpoints.** A wire that misses a pin's end by any amount is not connected.
   `NetlistOptions.Tolerance` can loosen the check, but Altium will not.
 - **No annotation or ERC.** Designators are whatever you give, and there are no electrical
