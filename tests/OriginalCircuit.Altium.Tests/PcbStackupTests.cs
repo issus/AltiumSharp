@@ -128,4 +128,23 @@ public class PcbStackupTests
         // Layers are ordered top -> bottom and the stack lands on Z = 0.
         Assert.Equal(0.0, stack.Layers[^1].Z0Mm, 3);
     }
+
+    [Fact]
+    public void A_copper_layer_takes_its_id_from_its_LAYERID_not_its_place_in_the_stack()
+    {
+        // As ESC01: a layer added between two others keeps the next free id, so ids 2, 4, 5, 3 run down the stack.
+        var parameters = new Dictionary<string, string>();
+        var copper = new[] { ("Top Layer", 16777217L), ("L2-GND", 16777218L), ("L3-GATES", 16777220L), ("L4-SIG", 16777221L), ("L5-GND", 16777219L), ("Bottom Layer", 16842751L) };
+        for (var i = 0; i < copper.Length; i++)
+        {
+            parameters[$"V9_STACK_LAYER{i + 1}_NAME"] = copper[i].Item1;
+            parameters[$"V9_STACK_LAYER{i + 1}_LAYERID"] = copper[i].Item2.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            parameters[$"V9_STACK_LAYER{i + 1}_COPTHICK"] = "1.4mil";
+        }
+
+        var stack = PcbStackup.FromBoardParameters(parameters)!;
+
+        Assert.Equal(new int?[] { 1, 2, 4, 5, 3, 32 }, stack.CopperLayers.Select(l => l.Layer));
+        Assert.Equal("L5-GND", stack.ForLayer(3)!.Name);
+    }
 }

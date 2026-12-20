@@ -90,17 +90,21 @@ public sealed class PcbStackup
 
     private PcbStackup(List<PcbStackupLayer> layers, bool isFallback)
     {
-        // Assign small-integer layer ids to copper entries by stack position: the top-most copper is
-        // the Top Layer (1), the bottom-most is the Bottom Layer (32), and any layers in between are
-        // Mid-Layer 1..30 (2..31) in top-to-bottom order. (Verified against real boards.)
+        // Each copper entry's layer id comes from its LAYERID (0x0100nnnn: Mid-Layer ids 1..31, 0xFFFF the
+        // bottom), which need not follow the stack order: a layer added between two others keeps the next free
+        // id (ESC01: Top, Mid-Layer 1, Mid-Layer 3, Mid-Layer 4, Mid-Layer 2, Bottom). Without one, by position:
+        // the top-most copper is the Top Layer (1), the bottom-most the Bottom Layer (32), Mid-Layer 1..30 between.
         var copper = layers.Where(l => l.IsCopper).ToList();
+        var fromIds = copper.Select(l => CopperId(l.LayerId)).ToList();
+        var usable = copper.Count > 0 && fromIds.All(id => id is not null) && fromIds.Distinct().Count() == fromIds.Count;
         for (int i = 0; i < copper.Count; i++)
         {
-            if (i == 0) copper[i].Layer = 1;
+            if (usable) copper[i].Layer = fromIds[i];
+            else if (i == 0) copper[i].Layer = 1;
             else if (i == copper.Count - 1) copper[i].Layer = 32;
             else copper[i].Layer = i + 1; // Mid-Layer i -> id i+1
         }
-        if (copper.Count == 1) copper[0].Layer = 1;
+        if (copper.Count == 1 && !usable) copper[0].Layer = 1;
 
         // Compute absolute Z from the top down so the bottom face lands on Z=0.
         TotalThicknessMm = layers.Sum(l => l.ThicknessMm);
@@ -114,6 +118,14 @@ public sealed class PcbStackup
 
         Layers = layers;
         IsFallback = isFallback;
+    }
+
+    // The layer id a copper LAYERID names: 0x01000001 is the Top Layer, 0x0100FFFF the Bottom, 0x01000002.. the mid-layers.
+    private static int? CopperId(long layerId)
+    {
+        if ((layerId >> 16) != 0x100) return null;
+        var low = (int)(layerId & 0xFFFF);
+        return low == 0xFFFF ? 32 : low is >= 1 and <= 31 ? low : null;
     }
 
     /// <summary>All copper layers, top to bottom.</summary>
