@@ -405,6 +405,15 @@ public sealed class SchDocument : ISchDocument
     }
 
     /// <summary>
+    /// Numbers the sheet's unannotated parts, those whose designator ends in <c>?</c> (<c>IC?</c>, <c>C?</c>), as
+    /// Altium's Annotate Schematics does by default: each prefix from 1, skipping numbers already on the sheet (or in
+    /// <see cref="SchAnnotateOptions.Taken"/>), in rows from the top of the sheet, each from left to right. Parts with
+    /// a designator are left as they are.
+    /// </summary>
+    /// <returns>The parts it numbered, in the order it numbered them.</returns>
+    public IReadOnlyList<SchComponent> Annotate(SchAnnotateOptions? options = null) => SchAnnotation.Annotate(this, options);
+
+    /// <summary>
     /// Finds a pin of the part a placed component shows: by its designator (<c>3</c>), or by its name (<c>VOUT</c>)
     /// when no pin has that designator.
     /// </summary>

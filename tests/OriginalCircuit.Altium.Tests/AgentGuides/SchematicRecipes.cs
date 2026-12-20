@@ -111,6 +111,22 @@ public sealed class SchematicRecipes : AgentGuideTest
     }
 
     [Fact]
+    public async Task Number_the_parts()
+    {
+        await PassivesLibrary();
+        var resistor = ((SchLibrary)await AltiumLibrary.OpenSchLibAsync(Output("Passives.SchLib")))["RESISTOR"]!;
+        var sheet = new SchDocument();
+        foreach (var n in new[] { 1, 2, 3 })
+            sheet.PlaceComponent(resistor, new CoordPoint(Coord.FromMils(1000 * n), Coord.FromMils(4000)), new SchPlacementOptions { Designator = $"R{n}" });
+
+        var r4 = sheet.PlaceComponent(resistor, new CoordPoint(Coord.FromMils(3000), Coord.FromMils(3000)));   // R?
+        foreach (var part in sheet.Annotate())
+            Console.WriteLine(part.Designator);   // R4: R1 to R3 are taken
+
+        Assert.Equal("R4", r4.Designator);
+    }
+
+    [Fact]
     public async Task Connect_a_pin_to_a_net_in_one_call()
     {
         await PassivesLibrary();

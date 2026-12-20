@@ -67,6 +67,7 @@ units, layer ids, diagnostics and the mistakes agents make most.
 | Multi-part symbol (gates of a package) | [symbols: Multi-part symbols](symbols.md#multi-part-symbols) |
 | Link a symbol to its footprints | [symbols: Footprint links](symbols.md#footprint-links) |
 | Place symbols on a sheet and wire them | [schematics](schematics.md#place-symbols-from-a-library) |
+| Number unannotated parts (`IC?` to `IC1`) | [schematics](schematics.md#number-the-parts) |
 | Connect a pin to a power port or net label with a stub wire | [schematics](schematics.md#connect-a-pin-to-a-net-in-one-call) |
 | Place database parts from a DbLib | [database-libraries](database-libraries.md#place-parts-on-a-sheet) |
 | Start a board; outline, nets, tracks, vias, pours | [pcb-documents](pcb-documents.md#start-a-board) |

@@ -682,6 +682,16 @@ sheet.PlaceComponent(gate, new CoordPoint(Coord.FromMils(2000), Coord.FromMils(1
 `SchDocument.AddFont(name, size, bold, italic, underline)` returns the id of a font in the sheet's
 font table, adding it when the sheet does not have it; placement uses it for the symbol's fonts.
 
+### Annotating a Sheet
+
+```csharp
+var numbered = sheet.Annotate();                                   // IC? -> IC1, C? -> C1, C2...
+sheet.Annotate(new SchAnnotateOptions { Taken = otherSheetsDesignators, StartIndex = 100 });
+```
+
+`Annotate` numbers the parts whose designator ends in `?`, per prefix, across then down (rows from
+the top, each left to right), the lowest free numbers first, and returns them in that order.
+
 ### Connecting Pins
 
 ```csharp

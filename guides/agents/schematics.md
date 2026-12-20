@@ -119,6 +119,22 @@ sheet.AddPrimitive(SchJunction.Create().At(tap.X, tap.Y).Build());
   markers (`SchNoErc`) are added the same way with `AddPrimitive`. See the
   [API reference](../../API-REFERENCE.md#schematic-document-schdoc).
 
+## Number the parts
+
+Place parts without a `Designator` and they keep the library's unannotated one (`IC?`, `C?`).
+`Annotate` numbers them as Altium's Annotate Schematics does by default: each prefix from 1, in
+rows from the top of the sheet, each from left to right, skipping numbers already used.
+
+```csharp
+var r4 = sheet.PlaceComponent(resistor, new CoordPoint(Coord.FromMils(3000), Coord.FromMils(3000)));   // R?
+foreach (var part in sheet.Annotate())
+    Console.WriteLine(part.Designator);   // R4: R1 to R3 are taken
+```
+
+For a project, pass the designators the other sheets use (`SchAnnotateOptions.Taken`). Give the
+parts of a multi-part component their shared designator when you place them; `Annotate` numbers
+each placed part on its own.
+
 ## Connect a pin to a net in one call
 
 `ConnectPower` and `ConnectNetLabel` draw a short wire out from a pin's end, along the pin,
