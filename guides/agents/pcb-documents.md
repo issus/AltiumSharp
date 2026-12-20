@@ -12,10 +12,17 @@ a 6000 x 4000 mil outline at (1000, 1000) mil, and no nets or primitives.
 
 ```csharp
 var board = AltiumLibrary.CreateBlankPcbDoc(copperLayers: 4);
+board.SetLayerName(2, "L2-GND");          // the inner layers start as "Layer 1" and "Layer 2"
+board.SetLayerName(3, "L3-PWR");
+board.MechanicalLayers[13].Name = "Fab Notes";
+board.MechanicalLayers[13].Enabled = true;
 ```
 
 - `copperLayers` is 2 (the default), 4 or 6. Layer ids: 1 top, 2-31 mid-layers, 32 bottom (see
   [start-here.md](start-here.md#pcb-layers)).
+- `SetLayerName(layer, name)` renames a copper layer of the stack as Altium's Layer Stack Manager
+  does; `board.GetStackup()` lists the stack (names, thickness, layer ids). Changes to
+  `board.MechanicalLayers` (names, enabled, layer types, pairs) are saved with the board.
 - `new PcbDocument()` is an empty document with no layer stack, rules or outline. It saves and
   renders, but use the blank for a file meant to open in Altium Designer.
 - To edit an existing board, open it instead: `(PcbDocument)await AltiumLibrary.OpenPcbDocAsync(path)`.
@@ -271,6 +278,7 @@ await new RasterRenderer().RenderAsync(reread, "Board.png", new RenderOptions { 
 - Changes from a schematic aren't automatic: build a board's parts, nets, classes and supply rules from its
   project with [PcbUpdate](schematic-to-board.md).
 - A part placed on a board cannot be copied (`Copy` throws); place its library footprint again.
-- `board.MechanicalLayers` is read from the board; changes to it are not saved.
+- The layer stack's thicknesses and materials, and its number of layers, are those of the blank;
+  plane layers (39-54) are read but not given nets. Route inner layers as signal layers and pour them.
 
 Back to [the index](README.md).

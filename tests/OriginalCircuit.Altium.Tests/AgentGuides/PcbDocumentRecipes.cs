@@ -38,6 +38,10 @@ public sealed class PcbDocumentRecipes : AgentGuideTest
     public async Task Start_a_board()
     {
         var board = AltiumLibrary.CreateBlankPcbDoc(copperLayers: 4);
+        board.SetLayerName(2, "L2-GND");          // the inner layers start as "Layer 1" and "Layer 2"
+        board.SetLayerName(3, "L3-PWR");
+        board.MechanicalLayers[13].Name = "Fab Notes";
+        board.MechanicalLayers[13].Enabled = true;
 
         Assert.Empty(board.Components);
         Assert.Empty(board.Nets);
@@ -45,6 +49,8 @@ public sealed class PcbDocumentRecipes : AgentGuideTest
         Assert.Equal(4, board.GetBoardOutline().Count);
         var read = await SaveAndRead(board);
         Assert.Equal(board.Rules.Count, read.Rules.Count);
+        Assert.Equal("L3-PWR", read.GetStackup()!.ForLayer(3)!.Name);
+        Assert.Equal("Fab Notes", read.MechanicalLayers[13].Name);
     }
 
     [Fact]

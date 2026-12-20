@@ -806,7 +806,8 @@ var r2 = pcbDoc.PlaceFootprint((PcbComponent)library["0402"]!, "R2",
     new CoordPoint(Coord.FromMm(20), Coord.FromMm(14)), bottomSide: true);
 pcbDoc.FlipComponent(r2);                              // over to the other side, as Altium flips
 var myCopy = ((PcbComponent)library["0402"]!).Copy();  // a footprint copy of your own
-var mechanical = pcbDoc.MechanicalLayers;              // names, layer types and component layer pairs
+var mechanical = pcbDoc.MechanicalLayers;              // names, layer types and component layer pairs (saved)
+pcbDoc.SetLayerName(32, "Bottom");                     // a copper layer of the stack, as the Layer Stack Manager names it
 var parameters = pcbDoc.GetComponentParameters(r1);   // the parameters the schematic gave the part
 pcbDoc.SetComponentParameters(r1, parameters.Append(new PcbComponentParameter("Value", "10k")));
 

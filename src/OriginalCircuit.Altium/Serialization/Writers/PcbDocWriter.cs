@@ -115,7 +115,10 @@ public sealed class PcbDocWriter
         WriteDocumentPrimitiveGuids(cf, document);
         WriteDocumentPrimitiveUniqueIds(cf, document);
         PcbLibWriter.WriteFileVersionInfo(cf.RootStorage, document.FileVersionInfo);
-        if (document.LayerKindMapping is { } lkm) PcbLibWriter.WriteLayerKindMapping(cf.RootStorage, lkm);
+        var kindMapping = document.ModifiedMechanicalLayers is { } changedLayers
+            ? PcbMechanicalLayerHeader.BuildKindMapping(changedLayers, document.LayerKindMapping ?? new PcbLayerKindMapping())
+            : document.LayerKindMapping;
+        if (kindMapping is { } lkm) PcbLibWriter.WriteLayerKindMapping(cf.RootStorage, lkm);
         if (document.PadViaLibrary is { } pvl) PcbLibWriter.WritePadViaLibrary(cf.RootStorage, pvl, "PadViaLibrary");
         if (document.PadViaLibraryCache is { } pvlc) PcbLibWriter.WritePadViaLibrary(cf.RootStorage, pvlc, "PadViaLibraryCache");
         WriteAdditionalStreams(cf, document);
@@ -176,6 +179,11 @@ public sealed class PcbDocWriter
 
         if (document.BoardParametersOrdered is { Count: > 0 } ordered)
         {
+            if (document.ModifiedMechanicalLayers is { } layers)   // changed mechanical layers go into a copy
+            {
+                ordered = new List<KeyValuePair<string, string>>(ordered);
+                PcbMechanicalLayerHeader.Apply(ordered, layers);
+            }
             var sb = new System.Text.StringBuilder();
             foreach (var kvp in ordered)
                 sb.Append('|').Append(kvp.Key).Append('=').Append(kvp.Value);
@@ -183,7 +191,15 @@ public sealed class PcbDocWriter
         }
         else
         {
-            writer.WriteCStringParameterBlock(document.BoardParameters);
+            var parameters = document.BoardParameters;
+            if (document.ModifiedMechanicalLayers is { } layers && parameters is not null)
+            {
+                var list = parameters.ToList();
+                PcbMechanicalLayerHeader.Apply(list, layers);
+                parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (key, value) in list) parameters[key] = value;
+            }
+            writer.WriteCStringParameterBlock(parameters!);
         }
 
         writer.Flush();

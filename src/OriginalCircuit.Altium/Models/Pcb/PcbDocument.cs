@@ -894,16 +894,6 @@ public sealed partial class PcbDocument : IPcbDocument
     }
 
     /// <summary>
-    /// The board's mechanical layers — names, whether enabled, layer types (<see cref="PcbMechanicalLayerKind"/>)
-    /// and component layer pairs — as the board's parameters describe them. Read afresh on each access;
-    /// changes made to the returned object are not saved with the board.
-    /// </summary>
-    public PcbMechanicalLayers MechanicalLayers =>
-        PcbMechanicalLayerHeader.Parse(BoardParametersOrdered
-            ?? (IReadOnlyList<KeyValuePair<string, string>>?)BoardParameters?.ToList()
-            ?? new List<KeyValuePair<string, string>>());
-
-    /// <summary>
     /// Places a copy of a library footprint on the board in one call: the copy (see
     /// <see cref="PcbComponent.Copy"/>) and every primitive it holds join the board, a designator text
     /// (and a hidden comment text, when <paramref name="comment"/> is given) is added on the overlay, the
