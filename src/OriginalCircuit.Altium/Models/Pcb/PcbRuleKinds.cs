@@ -115,10 +115,27 @@ public sealed class PcbFabricationTestpointRule : PcbTestpointRuleBase
     }
 }
 
-/// <summary>AssemblyTestPointUsage / SilkToBoardRegionClearance / UnpouredPolygon / UnRoutedNet — header only.</summary>
+/// <summary>AssemblyTestPointUsage / SilkToBoardRegionClearance / UnpouredPolygon — header only.</summary>
 public sealed class PcbHeaderOnlyRule : PcbRule
 {
     internal override bool IsModeled => true;
+}
+
+/// <summary>UnRoutedNet rule.</summary>
+public sealed class PcbUnRoutedNetRule : PcbRule
+{
+    /// <summary>
+    /// Whether the rule also reports bad connections, as recent Altium writes it; <c>null</c> for a rule from an older
+    /// Altium, which writes nothing.
+    /// </summary>
+    public bool? CheckBadConnections { get; set; }
+
+    internal override bool IsModeled => true;
+    internal override void ReadBody(Dictionary<string, string> p) => CheckBadConnections = p.ContainsKey("CHECKBADCONNECTIONS") ? Bv(p, "CHECKBADCONNECTIONS") : null;
+    internal override void WriteBody(Action<string, string> add)
+    {
+        if (CheckBadConnections is { } check) add("CHECKBADCONNECTIONS", Bool(check));
+    }
 }
 
 /// <summary>FabricationTestPointUsage rule.</summary>

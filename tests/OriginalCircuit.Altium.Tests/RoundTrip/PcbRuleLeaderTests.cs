@@ -115,4 +115,23 @@ public sealed class PcbRuleLeaderTests
         new PcbDocWriter().Write(document, ms);
         Assert.Equal(records.Select(r => r.Leader), RawLeaders(ms.ToArray()).Select(r => r.Leader));
     }
+
+    [Theory]
+    [InlineData(true, "|CHECKBADCONNECTIONS=TRUE")]
+    [InlineData(false, "|CHECKBADCONNECTIONS=FALSE")]
+    [InlineData(null, null)]
+    public void An_unrouted_net_rule_keeps_whether_it_checks_bad_connections(bool? check, string? written)
+    {
+        var document = new PcbDocument();
+        document.AddRule(new PcbUnRoutedNetRule { RuleKind = "UnRoutedNet", Name = "UnRoutedNet", UniqueId = "UNROUTED", CheckBadConnections = check });
+
+        using var ms = new MemoryStream();
+        new PcbDocWriter().Write(document, ms);
+        var text = System.Text.Encoding.Latin1.GetString(ms.ToArray());
+
+        if (written is null) Assert.DoesNotContain("CHECKBADCONNECTIONS", text, StringComparison.Ordinal);
+        else Assert.Contains(written, text, StringComparison.Ordinal);
+        var read = new PcbDocReader().Read(new MemoryStream(ms.ToArray()));
+        Assert.Equal(check, Assert.IsType<PcbUnRoutedNetRule>(Assert.Single(read.Rules)).CheckBadConnections);
+    }
 }

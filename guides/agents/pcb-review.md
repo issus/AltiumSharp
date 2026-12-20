@@ -227,7 +227,8 @@ foreach (var rule in board.Rules.Where(r => r.Enabled).OrderBy(r => r.RuleKind).
 - Other typed rules: `PcbSilkToSolderMaskClearanceRule`, `PcbSilkToSilkClearanceRule`,
   `PcbMinimumSolderMaskSliverRule`, `PcbPasteMaskExpansionRule`, `PcbPolygonConnectRule`,
   `PcbPlaneClearanceRule`, `PcbPlaneConnectRule`, `PcbDiffPairsRoutingRule`,
-  `PcbMatchedLengthsRule`, `PcbLengthRule`, `PcbRoutingLayersRule`, `PcbSupplyNetsRule` and more.
+  `PcbMatchedLengthsRule`, `PcbLengthRule`, `PcbRoutingLayersRule`, `PcbSupplyNetsRule`,
+  `PcbUnRoutedNetRule` and more.
 
 ## Components off the board or overlapping
 
