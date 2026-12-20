@@ -485,7 +485,7 @@ public class ProjectNetlistTests : IDisposable
     /// a local pair member DATA_P, a label LINKED on a net that leaves through port LINK, and an unlabelled net that
     /// leaves through port AUTO to P3 on the parent (its own pin is A1). The parent has a local label TOP.
     /// </summary>
-    private async Task<ProjectNetlist> NamingDesign(string design)
+    private async Task<ProjectNetlist> NamingDesign(string design, Action<SchDocument>? parent = null)
     {
         await WriteDoc("nparent.SchDoc", doc =>
         {
@@ -508,6 +508,7 @@ public class ProjectNetlistTests : IDisposable
             doc.AddPrimitive(Wire(3000, 3000, 3200, 3000));
             doc.AddComponent(Comp("P2", "1", 3000, 3000));
             doc.AddPrimitive(new SchNetLabel { Text = "TOP", Location = At(3200, 3000) });
+            parent?.Invoke(doc);
         });
         await WriteDoc("nchild.SchDoc", doc =>
         {
@@ -557,6 +558,39 @@ public class ProjectNetlistTests : IDisposable
         Assert.Equal("LOCAL", pnl.NetForPin("C1", "1")!.Name);
     }
 
+    [Fact]
+    public async Task A_Label_That_Shares_A_Naming_Ports_Name_Is_Not_Local()
+    {
+        // A label AUTO beside the sheet entry AUTO: the name is the hierarchy's, so it takes no sheet number while
+        // entries may name nets, and does when they may not.
+        static void Label(SchDocument doc) => doc.AddPrimitive(new SchNetLabel { Text = "AUTO", Location = At(1700, 1800) });
+
+        var named = await NamingDesign("AppendSheetNumberToLocalNets=1\r\n", Label);
+        var unnamed = await NamingDesign("AllowPortNetNames=0\r\nAllowSheetEntryNetNames=0\r\nAppendSheetNumberToLocalNets=1\r\n", Label);
+
+        Assert.Equal("AUTO", named.NetForPin("P3", "1")!.PhysicalName);
+        Assert.Equal("AUTO_1", unnamed.NetForPin("P3", "1")!.PhysicalName);
+    }
+
+    [Fact]
+    public async Task A_Label_Joins_The_Power_Port_Of_Its_Name()
+    {
+        await WriteDoc("power.SchDoc", doc =>
+        {
+            doc.AddPrimitive(new SchPowerObject { Text = "VBAT", Location = At(0, 0) });
+            doc.AddPrimitive(Wire(0, 0, 500, 0));
+            doc.AddComponent(Comp("B1", "1", 500, 0));
+            doc.AddPrimitive(Wire(0, 1000, 500, 1000));
+            doc.AddPrimitive(new SchNetLabel { Text = "VBAT", Location = At(0, 1000) });
+            doc.AddComponent(Comp("B2", "1", 500, 1000));
+        });
+
+        var pnl = await ProjectNetlistBuilder.BuildAsync(await Project("power.SchDoc"));
+
+        Assert.Same(pnl.NetForPin("B1", "1"), pnl.NetForPin("B2", "1"));
+        Assert.Equal("VBAT", pnl.NetForPin("B2", "1")!.PhysicalName);
+    }
+
     [SkippableFact]
     public async Task Every_Net_Of_A_Harnessed_Strict_Hierarchical_Design_Is_Named_As_On_Its_Board()
     {
@@ -583,5 +617,28 @@ public class ProjectNetlistTests : IDisposable
 
         // So the board needs no changes.
         Assert.Empty(Models.Project.PcbUpdate.Compare(hierarchy, netlist, board).Changes);
+    }
+
+    [SkippableFact]
+    public async Task A_Board_Updated_By_The_Latest_Altium_Needs_No_Changes()
+    {
+        // A private design from a recent Altium: sheet numbers appended to local nets, power port names first, labels
+        // beside ports and sheet entries of their name, a label on a power port's net, and a Supply Nets rule per power net.
+        var dir = Path.Combine(AgentGuides.AgentGuideTest.RepoRoot, "PrivateTestData", "ESC01");
+        Skip.IfNot(File.Exists(Path.Combine(dir, "EDRONE-ESC01-STANDALONE.PrjPcb")), "Private test data not available");
+        var hierarchy = await ProjectHierarchy.LoadAsync(await AltiumLibrary.OpenProjectAsync(Path.Combine(dir, "EDRONE-ESC01-STANDALONE.PrjPcb")));
+        var netlist = ProjectNetlistBuilder.Build(hierarchy);
+        var board = (Models.Pcb.PcbDocument)await AltiumLibrary.OpenPcbDocAsync(Path.Combine(dir, "ESC01.PcbDoc"));
+
+        Assert.Empty(Models.Project.PcbUpdate.Compare(hierarchy, netlist, board).Changes);
+
+        // Its Supply Nets rules made again, as Altium made them: one per power net, each put first.
+        var rules = board.Rules.Where(r => r.DefinedByLogicalDocument).ToList();
+        foreach (var rule in rules)
+            board.RemoveRule(rule);
+        var update = Models.Project.PcbUpdate.Compare(hierarchy, netlist, board);
+        update.Apply();
+        Assert.Equal(rules.Select(r => r.Scope1Expression).Order(), board.Rules.Where(r => r.DefinedByLogicalDocument).Select(r => r.Scope1Expression).Order());
+        Assert.Equal(rules.Select(r => (r.Name, r.Priority)).OrderBy(x => x.Priority), board.Rules.Where(r => r.DefinedByLogicalDocument).Select(r => (r.Name, r.Priority)).OrderBy(x => x.Priority));
     }
 }

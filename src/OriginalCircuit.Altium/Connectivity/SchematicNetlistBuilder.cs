@@ -37,6 +37,7 @@ public static class SchematicNetlistBuilder
         UnifyPower(sheets, uf);
         var labelReps = ComputeLabelReps(sheet, uf, diagnostics);
         MergeIdentifiers(sheets, labelReps, uf, labelsGlobal: false, portsGlobal: false);
+        JoinLabelsToPower(sheets, labelReps, uf);
 
         if (options.ResolveHarnesses)
             HarnessResolver.Resolve(sheets, uf, tolRaw);
@@ -140,6 +141,29 @@ public static class SchematicNetlistBuilder
             foreach (var (label, rep, sheetId) in labelReps)
                 if (sheetId == sheet.SheetId)
                     Link(labels, label.Text, rep, uf);
+        }
+    }
+
+    /// <summary>
+    /// Joins each net label to the power port (or hidden power pin) of the same name on its sheet, as Altium does: a
+    /// label named <c>GND</c> beside a <c>GND</c> power port is on the <c>GND</c> net.
+    /// </summary>
+    internal static void JoinLabelsToPower(
+        IReadOnlyList<SheetGraph> sheets,
+        IReadOnlyList<(SchNetLabel Label, int Rep, int SheetId)> labelReps,
+        UnionFind uf)
+    {
+        foreach (var sheet in sheets)
+        {
+            var power = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var e in sheet.Elements)
+                if (e.IntrinsicScope == NetScope.Power && !string.IsNullOrEmpty(e.IntrinsicName))
+                    power.TryAdd(e.IntrinsicName, e.Id);
+            if (power.Count == 0)
+                continue;
+            foreach (var (label, rep, sheetId) in labelReps)
+                if (sheetId == sheet.SheetId && !string.IsNullOrEmpty(label.Text) && power.TryGetValue(label.Text, out var port))
+                    uf.Union(rep, port);
         }
     }
 

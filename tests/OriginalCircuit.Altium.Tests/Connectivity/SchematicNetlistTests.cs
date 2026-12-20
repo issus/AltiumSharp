@@ -203,6 +203,20 @@ public class SchematicNetlistTests
         Assert.Equal("MYNET", net!.Name);
     }
 
+    [Fact]
+    public void A_Label_Joins_The_Power_Port_Of_Its_Name()
+    {
+        // As in Altium: a label GND elsewhere on the sheet is on the GND power net.
+        var w1 = Wire((0, 0), (100, 0));
+        var w2 = Wire((0, 200), (100, 200));
+        var a = Comp("U1", ("1", 100, 0));
+        var b = Comp("U2", ("1", 100, 200));
+
+        var nl = Solve(w1, w2, a, b, Power("GND", 0, 0), Label("GND", 0, 200));
+
+        Assert.Same(nl.NetForPin("U1", "1"), nl.NetForPin("U2", "1"));
+    }
+
     // ---- hidden power pins ----------------------------------------------------------------------
 
     [Fact]

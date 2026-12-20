@@ -83,8 +83,10 @@ internal static class PhysicalNetNamer
                     For(net).Add(new Candidate(binding.Label.Text, Kind.Label, binding.SheetId));
         }
 
-        // The sheets on which a net leaves through a port to the sheet above: a name there is not local.
+        // The sheets a net leaves through a port to the sheet above: a name there is not local. Nor is a name a port or
+        // sheet entry on the net shares, when those may name nets: it is the hierarchy's name for the net.
         var exported = new HashSet<(SchematicNet, int)>();
+        var hierarchical = new HashSet<(SchematicNet, string)>(new NetNameComparer());
         foreach (var element in elements)
         {
             if (!rootToNet.TryGetValue(uf.Find(element.Id), out var net))
@@ -92,6 +94,9 @@ internal static class PhysicalNetNamer
             if (element.Kind == ElementKind.Port && element.SheetId >= 0 && element.SheetId < sheets.Count
                 && sheets[element.SheetId].Parent is { } parent && net.SheetInstanceIds.Contains(parent.Index))
                 exported.Add((net, element.SheetId));
+            if ((element.Kind == ElementKind.Port && options.AllowPortNetNames || element.Kind == ElementKind.SheetEntry && options.AllowSheetEntryNetNames)
+                && !string.IsNullOrEmpty(element.IntrinsicName))
+                hierarchical.Add((net, element.IntrinsicName));
             if (element.HarnessName is { Length: > 0 } harness)
             {
                 For(net).Add(new Candidate(harness, Kind.Label, element.SheetId, IsHarness: true));
@@ -128,7 +133,8 @@ internal static class PhysicalNetNamer
                 .ThenBy(c => c.Name, StringComparer.InvariantCultureIgnoreCase)
                 .ThenBy(c => c.SheetId)
                 .First();
-            net.PhysicalName = WithSuffix(net, chosen, Suffix(chosen, sheets, scope, options, exported.Contains((net, chosen.SheetId))));
+            var notLocal = exported.Contains((net, chosen.SheetId)) || hierarchical.Contains((net, chosen.Name));
+            net.PhysicalName = WithSuffix(net, chosen, Suffix(chosen, sheets, scope, options, notLocal));
         }
     }
 
@@ -161,6 +167,15 @@ internal static class PhysicalNetNamer
             if (ReferenceEquals(sheet, root))
                 return true;
         return false;
+    }
+
+    private sealed class NetNameComparer : IEqualityComparer<(SchematicNet Net, string Name)>
+    {
+        public bool Equals((SchematicNet Net, string Name) a, (SchematicNet Net, string Name) b) =>
+            ReferenceEquals(a.Net, b.Net) && string.Equals(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+
+        public int GetHashCode((SchematicNet Net, string Name) x) =>
+            HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(x.Net), StringComparer.OrdinalIgnoreCase.GetHashCode(x.Name));
     }
 
     private static int Rank(Kind kind, NetNamingOptions options) => kind switch

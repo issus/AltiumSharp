@@ -158,7 +158,8 @@ To list every difference between the board and the schematics, and update the bo
 ## Build the netlist
 
 `ProjectNetlistBuilder` joins pins into nets on each sheet instance and across the hierarchy
-(ports to sheet entries, power ports by name, net labels by the project's net-identifier scope).
+(ports to sheet entries, power ports by name, net labels by the project's net-identifier scope, and a
+net label to the power port of its name on its sheet).
 
 ```csharp
 using OriginalCircuit.Altium.Connectivity;
@@ -229,13 +230,14 @@ foreach (var net in netlist.Nets.Where(n => n.PhysicalName != n.Name))
   - **Repeated sheets.** A name from a repeated sheet takes the room name (`MISO_3V3_SPI_SHIFT`).
   - **Sheet numbers.** With `AppendSheetNumberToLocalNets`, a name from a sheet the net doesn't
     leave takes the sheet's `SheetNumber` parameter (`FB_11`; the top sheet's harness nets become
-    `ADC.ADC_CLK_1`).
+    `ADC.ADC_CLK_1`). A label that shares its name with a port or sheet entry on its net is not
+    local while those may name nets: `CSENSE` stays `CSENSE`.
   - **Pairs.** Either suffix goes before a trailing `_P` or `_N`, or before the last part of a
     differential pair's name (`ADC0_26_N`, `CAN_22_H`).
   - **Unnamed nets.** A net nothing may name is named after the physical designator of its lowest
     pin (`NetIC5_SPI_SHIFT_3`); with `NameNetsHierarchically`, the lowest pin on the highest sheet.
-  - **Checked against real boards.** Every `PhysicalName` matches the board on six designs
-    Altium updated, 636 nets in all. One has 30 sheets, harnesses, differential pairs, strict
+  - **Checked against real boards.** Every `PhysicalName` matches the board on seven designs
+    Altium updated, 718 nets in all. One has 30 sheets, harnesses, differential pairs, strict
     hierarchy and sheet numbers; one uses `Repeat(CS)` entries.
 - `pin.UniqueIdPath` is the component's instance path, what a board component's `SourceUniqueId`
   holds. Use it to find the pin's part on the board: a board that shows logical designators has
