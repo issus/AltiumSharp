@@ -29,4 +29,29 @@ public sealed class RoutingRecipes : AgentGuideTest
         Assert.Equal("Power", board.FindRule<PcbWidthRule>(new PcbTrack { Net = "3V3", Layer = 1 })!.Name);
         Assert.Equal("Width", board.FindRule<PcbWidthRule>(new PcbTrack { Net = "LED_A", Layer = 1 })!.Name);
     }
+
+    [Fact]
+    public void Route_from_pad_to_pad()
+    {
+        var board = PcbRouteTests.Board();                     // C1 at (5, 5) on VIN and GND; J1 at (20, 5)
+        board.PlaceFootprint(PcbRouteTests.Chip(), "IC1", new CoordPoint(Coord.FromMm(14), Coord.FromMm(9)));
+        board.FindPad("IC1", "1")!.NetIndex = board.GetOrAddNet("VIN");
+        board.FindPad("IC1", "2")!.NetIndex = board.GetOrAddNet("GND");
+
+        var c1 = board.FindPad("C1", "1")!;                        // part designator, pad designator
+        var ic1 = board.FindPad("IC1", "1")!;
+        var route = board.Route(c1)                                 // on c1's net, on its layer
+            .To(new CoordPoint(Coord.FromMm(11.5), Coord.FromMm(10.7)))
+            .To(ic1, PcbBend.VerticalFirst);                        // up or down, then across, ending on the pad
+
+        var gnd = board.Route(board.FindPad("C1", "2")!)
+            .To(new CoordPoint(Coord.FromMm(9), Coord.FromMm(8.3)))
+            .Via(32);                                               // a via to the bottom layer, where the GND pour is
+        Console.WriteLine($"{route.Tracks.Count} tracks at {route.Width.ToMm()} mm; via {gnd.Vias[0].Diameter.ToMm()} mm");
+
+        Assert.Equal(3, route.Tracks.Count);
+        Assert.Equal(ic1.Location, route.Tracks[^1].End);
+        Assert.Equal(new CoordPoint(Coord.FromMm(11.5), ic1.Location.Y), route.Tracks[1].End);
+        Assert.Equal(32, gnd.Layer);
+    }
 }

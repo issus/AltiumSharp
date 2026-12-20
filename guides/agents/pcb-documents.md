@@ -95,8 +95,9 @@ board.AddVia(new PcbVia
 ```
 
 - Arcs run counter-clockwise from `StartAngle` to `EndAngle` (degrees from +X).
-- Connection is by geometry: a track joins a pad or via only if its end lies on it. Nothing snaps
-  or checks it.
+- Connection is by geometry: a track joins a pad or via only if its end lies on it. To route from
+  pad to pad on the pad's net, with the design rules' widths and via sizes, use
+  [`board.Route(pad)`](routing.md#route-from-pad-to-pad).
 - The [PCB fluent builders](../../API-REFERENCE.md#pcb-fluent-builders) (`PcbTrack.Create()...`)
   make the same objects; set `NetIndex` on the result.
 

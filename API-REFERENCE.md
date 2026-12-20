@@ -29,6 +29,7 @@
   - [Updating a Board from its Schematics](#updating-a-board-from-its-schematics)
 - [Routing a Board](#routing-a-board)
   - [Design Rules](#design-rules)
+  - [Routing Tracks and Vias](#routing-tracks-and-vias)
 - [Modifying Files](#modifying-files)
 - [Rendering](#rendering)
   - [Raster (PNG and JPEG)](#raster-png-and-jpeg)
@@ -1186,6 +1187,26 @@ string name = PcbLayerNames.Of(2);                                    // "Mid-La
 | `FindRule<TRule>(primitive)` | The rule of a one-object kind (Width, RoutingVias, PolygonConnect, PlaneConnect, ...) that applies; rules with unknown terms are passed over |
 | `FindClearanceRule(a, b)` | The Clearance rule between two primitives |
 | `AddRuleFirst(rule)` | Adds a rule at priority 1 of its kind (others move down), with its kind, a unique name and a fresh id |
+
+### Routing Tracks and Vias
+
+```csharp
+PcbPad? pad = board.FindPad("IC1", "5");                       // part designator, pad designator
+PcbRoute route = board.Route(pad!)                              // on the pad's net and layer
+    .To(point)                                                  // a straight track
+    .To(corner, PcbBend.DiagonalFirst)                          // 45 degrees, then straight
+    .Via(32)                                                    // RoutingVias rule size; go on on the bottom
+    .To(otherPad, PcbBend.HorizontalFirst);                     // must be on the same net and reach the layer
+PcbRoute fromPoint = board.Route(start, "GND", layer: 1);
+```
+
+| `PcbRoute` member | Description |
+|-------------------|-------------|
+| `Net`, `Layer`, `Position` | The route's net, current copper layer and end point |
+| `Width` | The next tracks' width: the Width rule's preferred width for the net and layer until set |
+| `To(point, bend)` / `To(pad, bend)` | Adds tracks; `PcbBend.Direct`, `HorizontalFirst`, `VerticalFirst`, `DiagonalFirst`, `DiagonalLast` |
+| `Via(toLayer)` | Adds a through via (top to bottom copper) and switches layer |
+| `Tracks`, `Vias` | What the route added to the board |
 
 ## Modifying Files
 

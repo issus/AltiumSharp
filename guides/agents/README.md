@@ -74,6 +74,7 @@ units, layer ids, diagnostics and the mistakes agents make most.
 | Start a board; outline, nets, tracks, vias, pours | [pcb-documents](pcb-documents.md#start-a-board) |
 | Put a footprint on a board, move and rotate things | [pcb-documents](pcb-documents.md#place-a-footprint-from-a-library) |
 | Which width, via and clearance rule applies; add a rule for some nets | [routing](routing.md#design-rules) |
+| Route tracks and vias from pad to pad | [routing](routing.md#route-from-pad-to-pad) |
 | Add a part to a sheet and then to the board | [schematic-to-board](schematic-to-board.md#add-a-capacitor-to-a-sheet-and-to-the-board) |
 | Place a schematic part on the board yourself | [schematic-to-board](schematic-to-board.md#place-one-part-yourself) |
 | Create a project file | [projects-and-netlists](projects-and-netlists.md#create-a-project-file) |

@@ -47,6 +47,37 @@ board.AddRuleFirst(new PcbWidthRule
   `'MID1'`) and the board's own stack names (`'Layer 1'`). A via or through-hole pad is on the
   multi-layer: `ExistsOnLayer` finds it on each copper layer it reaches.
 
+## Route from pad to pad
+
+`Route` starts at a pad, on its net. Each `To` adds tracks on the current layer; `Via` adds a via and
+goes on on another layer. Tracks take the preferred width of the Width rule for the net and layer,
+vias the size and hole of the RoutingVias rule.
+
+```csharp
+var c1 = board.FindPad("C1", "1")!;                        // part designator, pad designator
+var ic1 = board.FindPad("IC1", "1")!;
+var route = board.Route(c1)                                 // on c1's net, on its layer
+    .To(new CoordPoint(Coord.FromMm(11.5), Coord.FromMm(10.7)))
+    .To(ic1, PcbBend.VerticalFirst);                        // up or down, then across, ending on the pad
+
+var gnd = board.Route(board.FindPad("C1", "2")!)
+    .To(new CoordPoint(Coord.FromMm(9), Coord.FromMm(8.3)))
+    .Via(32);                                               // a via to the bottom layer, where the GND pour is
+Console.WriteLine($"{route.Tracks.Count} tracks at {route.Width.ToMm()} mm; via {gnd.Vias[0].Diameter.ToMm()} mm");
+```
+
+- `PcbBend` turns a corner on the way: `HorizontalFirst`, `VerticalFirst`, `DiagonalFirst` (45
+  degrees, then straight: Altium's 45-degree routing) or `DiagonalLast`. `Direct` (the default) is
+  one straight track.
+- Set `route.Width` for different tracks, `route.Layer` to change layer without a via (it resets
+  the width from the rule).
+- `To(pad)` checks the pad is on the route's net and reaches its layer, and throws
+  `InvalidOperationException` if not. A through-hole pad is on every layer; start on another with
+  `board.Route(pad, layer: 32)`. `board.Route(point, net, layer)` starts anywhere.
+- Vias run from the top copper layer to the bottom. Every track and via is added to the board as
+  it is drawn; `route.Tracks` and `route.Vias` list them.
+- Nothing checks the route against other copper as it goes.
+
 ## Limits
 
 - **Rules about one or two objects.** Rules for lengths, fanout and testpoints are read and saved, not
