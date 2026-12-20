@@ -29,9 +29,9 @@ public class PcbClearanceRule : PcbRule
     /// polygon or text.</param>
     /// <param name="second">The other.</param>
     /// <returns>The gap.</returns>
-    public Coord GapBetween(object first, object second) => GapBetween(ObjectKind(first), ObjectKind(second));
+    public Coord GapBetween(object first, object second) => GapBetweenKinds(ObjectKind(first), ObjectKind(second));
 
-    internal Coord GapBetween(string first, string second)
+    internal Coord GapBetweenKinds(string first, string second)
     {
         if (string.IsNullOrEmpty(ObjectClearances)) return Gap;
         var matrix = Matrix();

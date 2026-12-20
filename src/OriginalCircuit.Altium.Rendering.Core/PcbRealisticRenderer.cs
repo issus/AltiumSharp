@@ -205,7 +205,7 @@ public sealed class PcbRealisticRenderer
             foreach (var f in collected.Fills) if (f.Layer == silkLayer) DrawFill(context, f, silkArgb);
             foreach (var r in collected.Regions) if (r.Layer == silkLayer) DrawRegion(context, r, silkArgb);
             foreach (var (text, owner) in collected.Texts)
-                if (text.Layer == silkLayer && IsTextVisible(text, owner)) DrawText(context, text, silkArgb, maskOpaqueArgb);
+                if (text.Layer == silkLayer && IsTextVisible(text, owner)) DrawText(context, text, owner, silkArgb, maskOpaqueArgb);
             context.EndGroup();
         }
 
@@ -275,7 +275,7 @@ public sealed class PcbRealisticRenderer
         foreach (var r in collected.Regions)
             if (r.Layer == copperLayer && !r.IsKeepout && r.Kind != 1) DrawRegion(context, r, color);
         foreach (var (text, owner) in collected.Texts)
-            if (text.Layer == copperLayer && IsTextVisible(text, owner)) DrawText(context, text, color, knockoutColor);
+            if (text.Layer == copperLayer && IsTextVisible(text, owner)) DrawText(context, text, owner, color, knockoutColor);
         foreach (var m in metal)
             if (m.CopperXs.Length >= 3) context.FillPolygon(m.CopperXs, m.CopperYs, color);
     }
@@ -621,9 +621,10 @@ public sealed class PcbRealisticRenderer
     // Draws a text primitive in <paramref name="color"/>, honouring embedded newlines (multi-line text),
     // a frame / inverted-rectangle box, and justification. <paramref name="knockoutColor"/> is shown
     // through the cut-out glyphs of inverted (negative) text, revealing what lies beneath the ink.
-    private void DrawText(IRenderContext context, PcbText text, uint color, uint knockoutColor)
+    private void DrawText(IRenderContext context, PcbText text, PcbComponent? owner, uint color, uint knockoutColor)
     {
-        if (string.IsNullOrEmpty(text.Text)) return;
+        var shown = text.ShownTextOn(owner);   // .Designator and .Comment show the part's, as in Altium
+        if (string.IsNullOrEmpty(shown)) return;
 
         // 2-D barcode (Data Matrix / QR) on an ink layer (silk/copper): paint the encoded geometry in the ink
         // colour. On the solder-mask layer the modules are handled as mask openings (AddSolderLayerOpenings).
@@ -638,7 +639,7 @@ public sealed class PcbRealisticRenderer
             return;
         }
 
-        var lines = text.Text.Split(NewlineSeparators, StringSplitOptions.None);
+        var lines = shown.Split(NewlineSeparators, StringSplitOptions.None);
 
         var (x, y) = _transform.WorldToScreen(text.Location.X, text.Location.Y);
         var height = Math.Max(1, _transform.ScaleValue(text.Height));

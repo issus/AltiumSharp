@@ -246,7 +246,7 @@ internal static class PcbPourer
     {
         var other = index.Subject(source);
         if (sameNet) polygon = polygon with { Net = null };
-        return PcbDocument.ClearanceRuleIn(index, polygon, other)?.GapBetween("Poly", kind ?? PcbClearanceRule.ObjectKind(source)).ToRaw() ?? 0;
+        return PcbDocument.ClearanceRuleIn(index, polygon, other)?.GapBetweenKinds("Poly", kind ?? PcbClearanceRule.ObjectKind(source)).ToRaw() ?? 0;
     }
 
     // Keepouts the pour must stay out of on a layer: keepout copper on it, and anything on the Keep-Out layer.

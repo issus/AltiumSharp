@@ -150,12 +150,14 @@ public sealed class PcbComponentRenderer
         var primitives = new List<(int layer, int priority, Action render)>();
         Collect(context, primitives,
             document.Tracks, document.Arcs, document.Fills, document.Regions,
-            VisibleBoardTexts(document.Texts, document.Components), document.Pads, document.Vias, document.ComponentBodies);
+            VisibleBoardTexts(document.Texts, document.Components), document.Pads, document.Vias, document.ComponentBodies,
+            text => text.ComponentIndex >= 0 && text.ComponentIndex < document.Components.Count ? document.Components[text.ComponentIndex] as PcbComponent : null);
 
         foreach (var component in document.Components.Cast<PcbComponent>())
             Collect(context, primitives,
                 component.Tracks, component.Arcs, component.Fills, component.Regions,
-                VisibleOwnedTexts(component.Texts, component), component.Pads, component.Vias, component.ComponentBodies);
+                VisibleOwnedTexts(component.Texts, component), component.Pads, component.Vias, component.ComponentBodies,
+                _ => component);
 
         DrawSorted(primitives);
 
@@ -234,7 +236,7 @@ public sealed class PcbComponentRenderer
     private void Collect(IRenderContext context, List<(int layer, int priority, Action render)> primitives,
         IEnumerable<IPcbTrack> tracks, IEnumerable<IPcbArc> arcs, IEnumerable<IPcbFill> fills,
         IEnumerable<IPcbRegion> regions, IEnumerable<IPcbText> texts, IEnumerable<IPcbPad> pads,
-        IEnumerable<IPcbVia> vias, IEnumerable<IPcbComponentBody> bodies)
+        IEnumerable<IPcbVia> vias, IEnumerable<IPcbComponentBody> bodies, Func<PcbText, PcbComponent?>? ownerOf = null)
     {
         foreach (var track in tracks.Cast<PcbTrack>())
             if (IsLayerVisible(track.Layer))
@@ -252,7 +254,7 @@ public sealed class PcbComponentRenderer
                 primitives.Add((region.Layer, LayerColors.GetDrawPriority(region.Layer), () => RenderRegion(context, region)));
         foreach (var text in texts.Cast<PcbText>())
             if (IsLayerVisible(text.Layer))
-                primitives.Add((text.Layer, LayerColors.GetDrawPriority(text.Layer), () => RenderText(context, text)));
+                primitives.Add((text.Layer, LayerColors.GetDrawPriority(text.Layer), () => RenderText(context, text, ownerOf?.Invoke(text))));
         foreach (var pad in pads.Cast<PcbPad>())
             if (IsLayerVisible(pad.Layer))
                 primitives.Add((pad.Layer, LayerColors.GetDrawPriority(pad.Layer),
@@ -616,9 +618,11 @@ public sealed class PcbComponentRenderer
 
     // ── Text ────────────────────────────────────────────────────────
 
-    private void RenderText(IRenderContext context, PcbText text)
+    private void RenderText(IRenderContext context, PcbText text, PcbComponent? owner)
     {
-        if (string.IsNullOrEmpty(text.Text)) return;
+        // .Designator and .Comment show the part's designator and comment, as in Altium.
+        var shown = text.ShownTextOn(owner);
+        if (string.IsNullOrEmpty(shown)) return;
 
         var (x, y) = _transform.WorldToScreen(text.Location.X, text.Location.Y);
         var color = LayerColors.GetColor(text.Layer);
@@ -639,7 +643,7 @@ public sealed class PcbComponentRenderer
         if (text.UseInvertedRectangle &&
             text.InvertedRectWidth > Coord.Zero && text.InvertedRectHeight > Coord.Zero)
         {
-            RenderInvertedText(context, text, x, y, color, height);
+            RenderInvertedText(context, text, shown, x, y, color, height);
             return;
         }
 
@@ -648,7 +652,7 @@ public sealed class PcbComponentRenderer
         if (text.TextKind == PcbTextKind.Stroke && !text.IsTrueType)
         {
             var segments = AltiumStrokeFont.Layout(
-                text.Text, AltiumStrokeFont.FromStrokeFont(text.StrokeFont), out _);
+                shown, AltiumStrokeFont.FromStrokeFont(text.StrokeFont), out _);
             if (segments.Count == 0) return;
 
             var strokeWidth = _transform.ScaleValue(text.StrokeWidth);
@@ -686,12 +690,12 @@ public sealed class PcbComponentRenderer
             context.Translate(x, y);
             if (text.Rotation != 0) context.Rotate(-text.Rotation);
             if (text.IsMirrored) context.Scale(-1, 1);
-            context.DrawText(text.Text, 0, 0, fontSize, color, options);
+            context.DrawText(shown, 0, 0, fontSize, color, options);
             context.RestoreState();
         }
         else
         {
-            context.DrawText(text.Text, x, y, fontSize, color, options);
+            context.DrawText(shown, x, y, fontSize, color, options);
         }
     }
 
@@ -712,7 +716,7 @@ public sealed class PcbComponentRenderer
     // rectangle is anchored bottom-left at the text Location (Altium's anchor) and extends right/up
     // before rotation. We approximate Altium's true knockout — which reveals whatever lies beneath
     // the silk — by drawing the glyphs in the colour of the copper layer on the text's own side.
-    private void RenderInvertedText(IRenderContext context, PcbText text,
+    private void RenderInvertedText(IRenderContext context, PcbText text, string shown,
         double sx, double sy, uint rectColor, double fontSize)
     {
         var w = _transform.ScaleValue(text.InvertedRectWidth);
@@ -735,7 +739,7 @@ public sealed class PcbComponentRenderer
             HorizontalAlignment = TextHAlign.Center,
             VerticalAlignment = TextVAlign.Middle,
         };
-        context.DrawText(text.Text, w / 2.0, -h / 2.0, fontSize, KnockoutColor(text.Layer), options);
+        context.DrawText(shown, w / 2.0, -h / 2.0, fontSize, KnockoutColor(text.Layer), options);
 
         context.RestoreState();
     }

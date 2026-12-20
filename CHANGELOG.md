@@ -65,6 +65,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- The board drawings (standard and realistic) showed a footprint's `.Designator` and `.Comment` texts as written; they now show the part's designator and comment, as Altium does. `PcbText.ShownText(designator, comment)` and `ShownTextOn(part)` give the text shown.
 - A board's stack-up gave its inner copper layers their ids in stack order, but Altium keeps each layer's id when layers are added or moved (ESC01's runs Mid-Layer 1, 3, 4, 2 down the stack): `PcbStackup` now takes each copper layer's id from its `LAYERID`, so `ForLayer`, layer names in rule scopes and 3D heights are right on such boards.
 - A region added to a board in code was saved only in Regions6, without the ShapeBasedRegions6 copy Altium writes beside every region; it now gets one. A region outline changed in code lost its closing edge in that copy. Removing a region now removes its copy, and removing a polygon removes the copper poured for it and renumbers later polygons' copper.
 - The Supply Nets rules a board update adds had the net scope `DifferentNets`; Altium now writes `AnyNet`, and replaced each rule on its next update. They are now made as Altium makes them.

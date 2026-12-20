@@ -703,12 +703,31 @@ public sealed class PcbText : IPcbText
     /// The text Altium shows on a part whose designator and comment these are: <c>.Designator</c> and <c>.Comment</c>
     /// (any case) become them, any other text is shown as it is.
     /// </summary>
-    internal string ShownText(string? designator, string? comment)
+    /// <param name="designator">The part's designator.</param>
+    /// <param name="comment">The part's comment.</param>
+    /// <returns>The text shown.</returns>
+    public string ShownText(string? designator, string? comment)
     {
         var text = (Text ?? string.Empty).Trim();
         if (text.Equals(".Designator", StringComparison.OrdinalIgnoreCase)) return designator ?? string.Empty;
         if (text.Equals(".Comment", StringComparison.OrdinalIgnoreCase)) return comment ?? string.Empty;
         return Text ?? string.Empty;
+    }
+
+    /// <summary>
+    /// The text Altium shows for this text on a part (see <see cref="ShownText(string?, string?)"/>): with the part's
+    /// designator and comment for <c>.Designator</c> and <c>.Comment</c>, as stored when it belongs to no part.
+    /// </summary>
+    /// <param name="part">The part the text belongs to, or null.</param>
+    /// <returns>The text shown.</returns>
+    public string ShownTextOn(PcbComponent? part)
+    {
+        if (part is null) return Text ?? string.Empty;
+        var designator = part.Designator;
+        if (designator is null || designator.StartsWith('.')) designator = part.SourceDesignator;
+        var comment = part.Comment;
+        if (comment is not null && comment.StartsWith('.')) comment = part.StoredComment;
+        return ShownText(designator, comment);
     }
 
     /// <summary>The box the text covers on a part with this designator and comment (see <see cref="ShownText"/>).</summary>
