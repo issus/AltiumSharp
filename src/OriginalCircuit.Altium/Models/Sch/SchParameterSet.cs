@@ -121,5 +121,5 @@ public sealed class SchParameterSet
     /// <summary>
     /// Adds a parameter to the set.
     /// </summary>
-    internal void AddParameter(SchParameter parameter) => _parameters.Add(parameter);
+    public void AddParameter(SchParameter parameter) => _parameters.Add(parameter);
 }

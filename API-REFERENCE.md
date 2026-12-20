@@ -1113,6 +1113,9 @@ var placed = board.PlaceComponent(hierarchy.FindComponent("C21")!, (PcbComponent
 | `ChangeParameters` | Copies the schematic part's parameters (`UpdateParameters`) |
 | `AddNet`, `ChangePadNet` | Adds the net; moves the pad to its pin's net |
 | `AddComponentClass`, `AddClassMember` | A class per sheet, named after its room (`UpdateComponentClasses`) |
+| `AddNetClass`, `AddNetClassMember` | A net class per `ClassName` directive (`UpdateNetClasses`) |
+| `AddDifferentialPair`, `AddDifferentialPairClass`, `AddDifferentialPairClassMember` | Pairs from `DifferentialPair=True` directives, classes from `DifferentialPairClassName` (`UpdateDifferentialPairs`) |
+| `AddRule` | A Supply Nets rule per power net or SupplyNets rule directive, put first (`UpdateRules`) |
 
 A board part's `SourceUniqueId` is the schematic part's `BoardUniqueIdPath` (for a multi-part
 component, the first part's sheet path with the last part's unique id).

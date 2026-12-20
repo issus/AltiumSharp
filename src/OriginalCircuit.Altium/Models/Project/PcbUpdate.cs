@@ -29,6 +29,18 @@ public enum PcbChangeKind
     AddComponentClass,
     /// <summary>A part is not in its sheet's component class.</summary>
     AddClassMember,
+    /// <summary>A net class a <c>ClassName</c> directive names is not on the board.</summary>
+    AddNetClass,
+    /// <summary>A net (<see cref="PcbChange.Net"/>) is not in the net class its directive names.</summary>
+    AddNetClassMember,
+    /// <summary>A differential pair (a <c>DifferentialPair=True</c> directive on both its nets) is not on the board.</summary>
+    AddDifferentialPair,
+    /// <summary>A differential pair class a <c>DifferentialPairClassName</c> directive names is not on the board.</summary>
+    AddDifferentialPairClass,
+    /// <summary>A differential pair is not in the pair class its directive names.</summary>
+    AddDifferentialPairClassMember,
+    /// <summary>A rule the schematic defines is not on the board: a Supply Nets rule for each net with a power port (<see cref="PcbChange.Rule"/>).</summary>
+    AddRule,
 }
 
 /// <summary>
@@ -59,6 +71,18 @@ public sealed class PcbChange
     /// <summary>The pad, for <see cref="PcbChangeKind.ChangePadNet"/>.</summary>
     public PcbPad? Pad { get; }
 
+    /// <summary>
+    /// The net: the member of <see cref="PcbChangeKind.AddNetClassMember"/>, the positive net of
+    /// <see cref="PcbChangeKind.AddDifferentialPair"/>, or the pair of <see cref="PcbChangeKind.AddDifferentialPairClassMember"/>.
+    /// </summary>
+    public string? Net { get; internal init; }
+
+    /// <summary>The negative net of <see cref="PcbChangeKind.AddDifferentialPair"/>.</summary>
+    public string? NegativeNet { get; internal init; }
+
+    /// <summary>The rule to add, for <see cref="PcbChangeKind.AddRule"/>; <see cref="PcbUpdate.Apply"/> names it and sets its priority.</summary>
+    public PcbRule? Rule { get; internal init; }
+
     /// <summary>The board's value before the change (a designator, comment, footprint or net name); null for none.</summary>
     public string? From { get; }
 
@@ -87,6 +111,14 @@ public sealed class PcbChange
             PcbChangeKind.ChangePadNet => $"Connect {BoardComponent?.Designator}.{Pad?.Designator} to {To ?? "no net"} (was {From ?? "no net"})",
             PcbChangeKind.AddComponentClass => $"Add component class {To}",
             PcbChangeKind.AddClassMember => $"Add {part} to component class {To}",
+            PcbChangeKind.AddNetClass => $"Add net class {To}",
+            PcbChangeKind.AddNetClassMember => $"Add {Net} to net class {To}",
+            PcbChangeKind.AddDifferentialPair => $"Add differential pair {To} ({Net}, {NegativeNet})",
+            PcbChangeKind.AddDifferentialPairClass => $"Add differential pair class {To}",
+            PcbChangeKind.AddDifferentialPairClassMember => $"Add {Net} to differential pair class {To}",
+            PcbChangeKind.AddRule => Rule is PcbSupplyNetsRule supply
+                ? $"Add rule Supply Nets [Voltage = {supply.Voltage:0.000}] {supply.Scope1Expression}"
+                : $"Add rule {Rule?.RuleKind} {Rule?.Scope1Expression}",
             _ => Kind.ToString(),
         };
     }
@@ -124,6 +156,15 @@ public sealed class PcbUpdateOptions
 
     /// <summary>Keep a component class per sheet (and per multi-channel sheet a class of its channels), as Altium does. On by default.</summary>
     public bool UpdateComponentClasses { get; set; } = true;
+
+    /// <summary>Add the net classes the schematic's <c>ClassName</c> directives name, with their nets. On by default.</summary>
+    public bool UpdateNetClasses { get; set; } = true;
+
+    /// <summary>Add the differential pairs and pair classes the schematic's directives define. On by default.</summary>
+    public bool UpdateDifferentialPairs { get; set; } = true;
+
+    /// <summary>Add the rules the schematic defines (a Supply Nets rule per power net). On by default.</summary>
+    public bool UpdateRules { get; set; } = true;
 }
 
 /// <summary>
@@ -243,13 +284,14 @@ public sealed class PcbUpdate
         }
 
         // A component class per sheet, named by its room (the top sheet by its document), holding its parts'
-        // designators; a multi-channel sheet also gets a class of its channels. Only for designs of more than one sheet.
-        if (_hierarchy.Sheets.Count > 1)
+        // designators, unless the project turns it off for the sheet's document (ClassGenCCAutoEnabled=0); a
+        // multi-channel sheet also gets a class of its channels.
         {
             var classes = _board.Classes.Where(c => c.Kind is "1").ToDictionary(c => c.Name, StringComparer.Ordinal);
             var newClasses = new HashSet<string>(StringComparer.Ordinal);
             foreach (var component in BoardParts)
             {
+                if (!ProjectFlag(DocumentSection(component.Sheet.FileName), "ClassGenCCAutoEnabled", true)) continue;
                 var name = SheetClassName(component.Sheet);
                 if (!classes.ContainsKey(name) && newClasses.Add(name))
                     _changes.Add(new PcbChange(PcbChangeKind.AddComponentClass, null, null, null, name));
@@ -257,7 +299,157 @@ public sealed class PcbUpdate
                     _changes.Add(new PcbChange(PcbChangeKind.AddClassMember, component, onBoard.GetValueOrDefault(component), null, name));
             }
         }
+
+        BuildNetClasses();
+        BuildDifferentialPairs();
+        BuildSupplyRules();
     }
+
+    // ---- Design intent from the schematic's directives ----
+
+    private ProjectSection? DocumentSection(string fileName) =>
+        _hierarchy.Project?.Documents.FirstOrDefault(d => string.Equals(d.FileName, fileName, StringComparison.OrdinalIgnoreCase))?.Section;
+
+    private static bool ProjectFlag(ProjectSection? section, string key, bool fallback) =>
+        section?.Get(key) is { } value && int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n)
+            ? n != 0 : fallback;
+
+    // The nets that reach the board: those with pins.
+    private IEnumerable<SchematicNet> BoardNets => _netlist.Nets.Where(n => n.Pins.Count > 0);
+
+    private static string Value(NetIntent intent) => intent.RawValue.Trim();
+
+    private static bool Is(NetIntent intent, string name) => string.Equals(intent.RawName.Trim(), name, StringComparison.OrdinalIgnoreCase);
+
+    // A net class per ClassName directive, holding the nets it is on, when the project lets directives make
+    // net classes (Class Generation » Generate Net Classes from directives, NetClassManualEnabled).
+    private void BuildNetClasses()
+    {
+        if (!ProjectFlag(_hierarchy.Project?.GetSection("PrjClassGen"), "NetClassManualEnabled", true)) return;
+        var classes = _board.Classes.Where(c => c.Kind is "0").ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
+        var wanted = BoardNets
+            .SelectMany(n => n.Intents.Where(i => Is(i, "ClassName") && Value(i).Length > 0).Select(i => (Class: Value(i), Net: n.PhysicalName)))
+            .GroupBy(x => x.Class, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase);
+        foreach (var group in wanted)
+        {
+            classes.TryGetValue(group.Key, out var existing);
+            if (existing is null)
+                _changes.Add(new PcbChange(PcbChangeKind.AddNetClass, null, null, null, group.Key));
+            foreach (var net in group.Select(x => x.Net).Distinct(StringComparer.Ordinal).Order(NaturalComparer.Instance))
+                if (existing is null || !existing.Members.Contains(net, StringComparer.Ordinal))
+                    _changes.Add(new PcbChange(PcbChangeKind.AddNetClassMember, null, null, null, existing?.Name ?? group.Key) { Net = net });
+        }
+    }
+
+    // The suffixes that tell a pair's nets apart: _P and _N, and those the project adds ([DiffPairSuffixN]).
+    private List<(string Positive, string Negative)> PairSuffixes()
+    {
+        var suffixes = new List<(string, string)> { ("_P", "_N") };
+        if (_hierarchy.Project is { } project)
+            foreach (var section in project.Sections.Where(s => s.Name.StartsWith("DiffPairSuffix", StringComparison.OrdinalIgnoreCase)))
+                if (section.Get("Positive") is { Length: > 0 } positive && section.Get("Negative") is { Length: > 0 } negative)
+                    suffixes.Add((positive, negative));
+        return suffixes;
+    }
+
+    // A differential pair for each two nets with a DifferentialPair=True directive whose names differ only by a
+    // positive and negative suffix, named without it; and the pair classes their DifferentialPairClassName names.
+    private void BuildDifferentialPairs()
+    {
+        var suffixes = PairSuffixes();
+        var flagged = BoardNets.Where(n => n.Intents.Any(i => Is(i, "DifferentialPair") && string.Equals(Value(i), "True", StringComparison.OrdinalIgnoreCase)))
+            .ToDictionary(n => n.PhysicalName, StringComparer.Ordinal);
+        var pairs = new List<(string Name, string Positive, string Negative, SchematicNet P, SchematicNet N)>();
+        foreach (var (name, net) in flagged)
+            foreach (var (positive, negative) in suffixes)
+                if (name.EndsWith(positive, StringComparison.OrdinalIgnoreCase) && name.Length > positive.Length
+                    && flagged.TryGetValue(name[..^positive.Length] + negative, out var other)
+                    && !pairs.Any(p => p.Positive == name))
+                    pairs.Add((name[..^positive.Length], name, other.PhysicalName, net, other));
+        pairs.Sort((a, b) => NaturalComparer.Instance.Compare(a.Name, b.Name));
+
+        var onBoard = _board.DifferentialPairs.ToList();
+        foreach (var pair in pairs)
+            if (!onBoard.Any(d => string.Equals(d.PositiveNetName, pair.Positive, StringComparison.Ordinal) && string.Equals(d.NegativeNetName, pair.Negative, StringComparison.Ordinal)))
+                _changes.Add(new PcbChange(PcbChangeKind.AddDifferentialPair, null, null, null, pair.Name) { Net = pair.Positive, NegativeNet = pair.Negative });
+
+        var classes = _board.Classes.Where(c => c.Kind is "6").ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
+        var wanted = pairs
+            .SelectMany(p => p.P.Intents.Concat(p.N.Intents).Where(i => Is(i, "DifferentialPairClassName") && Value(i).Length > 0).Select(i => (Class: Value(i), Pair: p.Name)))
+            .GroupBy(x => x.Class, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase);
+        foreach (var group in wanted)
+        {
+            classes.TryGetValue(group.Key, out var existing);
+            if (existing is null)
+                _changes.Add(new PcbChange(PcbChangeKind.AddDifferentialPairClass, null, null, null, group.Key));
+            foreach (var pair in group.Select(x => x.Pair).Distinct(StringComparer.Ordinal).Order(NaturalComparer.Instance))
+                if (existing is null || !existing.Members.Contains(pair, StringComparer.Ordinal))
+                    _changes.Add(new PcbChange(PcbChangeKind.AddDifferentialPairClassMember, null, null, null, existing?.Name ?? group.Key) { Net = pair });
+        }
+    }
+
+    // A Supply Nets rule for each net with a power port, in the order the sheets show their power ports, and for each net a
+    // Supply Nets rule directive is on, with the directive's voltage (0 for a power port alone), as Altium adds them.
+    private void BuildSupplyRules()
+    {
+        var voltages = new Dictionary<string, double>(StringComparer.Ordinal);
+        var order = new List<string>();
+        var netOfPort = new Dictionary<object, SchematicNet>(ReferenceEqualityComparer.Instance);
+        foreach (var net in BoardNets)
+            foreach (var source in net.SourcePrimitives.OfType<SchPowerObject>())
+                netOfPort.TryAdd(source, net);
+        foreach (var sheet in _hierarchy.Sheets)
+            foreach (var port in sheet.Document.PowerObjects)
+                if (netOfPort.TryGetValue(port, out var net) && !voltages.ContainsKey(net.PhysicalName))
+                {
+                    voltages[net.PhysicalName] = 0;
+                    order.Add(net.PhysicalName);
+                }
+        foreach (var net in BoardNets)
+            foreach (var intent in net.Intents.Where(i => Is(i, "Rule")))
+            {
+                var rule = ParseDirectiveRule(Value(intent));
+                if (!rule.TryGetValue("RULEKIND", out var kind) || !string.Equals(kind, "SupplyNets", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!voltages.ContainsKey(net.PhysicalName)) order.Add(net.PhysicalName);
+                voltages[net.PhysicalName] = rule.TryGetValue("VOLTAGE", out var v)
+                    && double.TryParse(v.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var volts) ? volts : 0;
+            }
+
+        var existing = _board.Rules.Where(r => string.Equals(r.RuleKind, "SupplyNets", StringComparison.OrdinalIgnoreCase))
+            .Select(r => NormalizeScope(r.Scope1Expression)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in order)
+        {
+            var scope = $"InNet('{name}')";
+            if (existing.Contains(NormalizeScope(scope))) continue;
+            var rule = new PcbSupplyNetsRule
+            {
+                RuleKind = "SupplyNets",
+                NetScope = "DifferentNets",
+                LayerKind = "SameLayer",
+                Scope1Expression = scope,
+                Scope2Expression = "All",
+                DefinedByLogicalDocument = true,
+                Voltage = voltages[name],
+            };
+            _changes.Add(new PcbChange(PcbChangeKind.AddRule, null, null, null, scope) { Rule = rule });
+        }
+    }
+
+    // A directive's rule: "RULEKIND=SupplyNets¦VOLTAGE=5.000¦...", its fields split on the broken bar Altium uses.
+    private static Dictionary<string, string> ParseDirectiveRule(string value)
+    {
+        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var field in value.Split('\u00A6', '|'))
+        {
+            var eq = field.IndexOf('=');
+            if (eq > 0) fields[field[..eq].Trim()] = field[(eq + 1)..];
+        }
+        return fields;
+    }
+
+    private static string NormalizeScope(string scope) => new(scope.Where(c => !char.IsWhiteSpace(c)).ToArray());
 
     /// <summary>
     /// Makes the changes: removes parts not in the schematic (when asked), replaces changed footprints,
@@ -337,6 +529,19 @@ public sealed class PcbUpdate
 
         if (options.UpdateComponentClasses)
             ApplyClasses();
+        if (options.UpdateNetClasses)
+            ApplyObjectClasses("0", PcbChangeKind.AddNetClass, PcbChangeKind.AddNetClassMember);
+        if (options.UpdateDifferentialPairs)
+        {
+            foreach (var change in _changes.Where(c => c.Kind == PcbChangeKind.AddDifferentialPair))
+            {
+                _board.AddDifferentialPair(new PcbDifferentialPair { Name = change.To!, PositiveNetName = change.Net!, NegativeNetName = change.NegativeNet! });
+                change.IsApplied = true;
+            }
+            ApplyObjectClasses("6", PcbChangeKind.AddDifferentialPairClass, PcbChangeKind.AddDifferentialPairClassMember);
+        }
+        if (options.UpdateRules)
+            ApplyRules();
         _board.ResolveNetNames();
     }
 
@@ -372,6 +577,45 @@ public sealed class PcbUpdate
             for (int i = 0; i < objectClass.Members.Count; i++)
                 if (string.Equals(objectClass.Members[i], from, StringComparison.Ordinal))
                     objectClass.Members[i] = to;
+    }
+
+    // Adds net classes (kind 0) or differential pair classes (kind 6) and their members.
+    private void ApplyObjectClasses(string kind, PcbChangeKind addClass, PcbChangeKind addMember)
+    {
+        foreach (var change in _changes.Where(c => c.Kind == addClass || c.Kind == addMember))
+        {
+            var objectClass = _board.Classes.FirstOrDefault(c => c.Kind == kind && string.Equals(c.Name, change.To, StringComparison.OrdinalIgnoreCase));
+            if (objectClass is null)
+            {
+                objectClass = new PcbObjectClass { Name = change.To!, Kind = kind };
+                _board.AddClass(objectClass);
+            }
+            if (change.Kind == addMember && !objectClass.Members.Contains(change.Net!, StringComparer.Ordinal))
+                objectClass.Members.Add(change.Net!);
+            change.IsApplied = true;
+        }
+    }
+
+    // Adds the rules, each named "Schematic <kind>" (then _1, _2, ...) and given the next priority of its kind, as Altium does.
+    private void ApplyRules()
+    {
+        foreach (var change in _changes.Where(c => c.Kind == PcbChangeKind.AddRule && c.Rule is not null))
+        {
+            var rule = change.Rule!;
+            var names = _board.Rules.Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var stem = rule is PcbSupplyNetsRule ? "Schematic Supply Nets" : "Schematic " + rule.RuleKind;
+            var name = stem;
+            for (var n = 1; names.Contains(name); n++)
+                name = $"{stem}_{n}";
+            rule.Name = name;
+            // Altium puts each rule it adds first, ahead of the rules of its kind already on the board.
+            foreach (var other in _board.Rules.Where(r => string.Equals(r.RuleKind, rule.RuleKind, StringComparison.OrdinalIgnoreCase)))
+                other.Priority++;
+            rule.Priority = 1;
+            if (string.IsNullOrEmpty(rule.UniqueId)) rule.UniqueId = AltiumUniqueId.New();
+            _board.AddRule(rule);
+            change.IsApplied = true;
+        }
     }
 
     private void ApplyClasses()

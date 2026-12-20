@@ -60,7 +60,7 @@ var board = (PcbDocument)await project.OpenPcbAsync(project.PcbDocuments.First()
 
 var update = PcbUpdate.Compare(hierarchy, netlist, board);
 foreach (var change in update.Changes)
-    Console.WriteLine(change);   // Add C21 (CAP 0603_1608), then Add C21 to component class DAC
+    Console.WriteLine(change);   // Add C21 (CAP 0603_1608), Add C21 to component class DAC, then Supply Nets rules
 ```
 
 Make the changes. The footprint finder looks the footprint up by name in the libraries you give it:
@@ -109,6 +109,10 @@ foreach (var pad in c21.Pads.Cast<PcbPad>())
 | `AddNet` | — → net name | Adds the net |
 | `ChangePadNet` | net → net (null: none) | Moves the pad (`change.Pad`) to the pin's net |
 | `AddComponentClass`, `AddClassMember` | — → class name | Adds the class and the part's designator (`UpdateComponentClasses`) |
+| `AddNetClass`, `AddNetClassMember` | — → class name (`Net`) | A `ClassName` directive's net class and its nets (`UpdateNetClasses`) |
+| `AddDifferentialPair` | — → pair name (`Net`, `NegativeNet`) | Adds the pair (`UpdateDifferentialPairs`) |
+| `AddDifferentialPairClass`, `AddDifferentialPairClassMember` | — → class name (`Net`: the pair) | A `DifferentialPairClassName` directive's class (`UpdateDifferentialPairs`) |
+| `AddRule` | — → scope (`Rule`) | Adds a Supply Nets rule (`UpdateRules`) |
 
 `change.Component` is the schematic part (a `PhysicalComponent`) and `change.BoardComponent`
 the board part, set by `Apply` for a placed one. `IsApplied` and `Error` say what happened.
@@ -120,6 +124,32 @@ project's net-naming options: room names, sheet numbers, harness names and which
 a net ([projects and netlists](projects-and-netlists.md#use-physical-designators-for-pins-in-repeated-sheets)).
 So a board Altium updated shows no net changes, even on a 30-sheet design with harnesses and
 strict hierarchy.
+
+What else comes from the sheets, as Altium makes it:
+
+- **Component classes.** One per sheet, named after the sheet (or its room), even in a project of
+  one sheet. A document whose `ClassGenCCAutoEnabled` is `0` in the `.PrjPcb` gets none.
+- **Supply Nets rules.** One per net with a power port, and one per net a `Rule` directive with
+  `RULEKIND=SupplyNets` is on, with the directive's voltage (otherwise 0). They are named
+  `Schematic Supply Nets`, `_1`, `_2`…, and each is put first, ahead of the board's other Supply Nets
+  rules. A rule already scoped `InNet('name')` is left alone.
+- **Net classes.** One per `ClassName` directive, holding the nets it is on, unless
+  `[PrjClassGen] NetClassManualEnabled=0`.
+- **Differential pairs.** Two nets with `DifferentialPair=True` whose names differ by `_P`/`_N`,
+  or by a suffix pair from the project's `[DiffPairSuffixN]` sections, make a pair named without
+  the suffix. A `DifferentialPairClassName` directive puts it in a pair class.
+
+Add a directive to a net in code with a parameter set on its wire:
+
+```csharp
+var directive = new SchParameterSet { Location = new CoordPoint(Coord.FromMils(700), Coord.FromMils(2000)) };
+directive.AddParameter(new SchParameter { Name = "DifferentialPair", Value = "True" });
+directive.AddParameter(new SchParameter { Name = "ClassName", Value = "HS" });
+sheet.AddPrimitive(directive);
+```
+
+On two designs from recent Altium, one of 30 sheets, the update finds nothing to change.
+Boards from older Altium lack the Supply Nets rules, so the update lists them.
 
 ## Choose where new parts go
 
@@ -180,8 +210,13 @@ board.SetComponentParameters(c1, board.GetComponentParameters(c1)
 
 - **No rooms.** Altium can make a room per sheet; `PcbUpdate` makes the component classes but
   not the rooms or their rules.
-- **No net classes, differential pairs or rules from the schematic.** Parameter-set directives
-  and net classes on the sheets aren't carried to the board.
+- **Directives on single nets only.** A `ClassName` or `DifferentialPair` directive on a bus,
+  a harness or a blanket isn't carried to the board, and nor are net classes Altium makes from
+  buses (`NetClassAutoBusEnabled`). Rule directives other than Supply Nets (clearance, width,
+  signal stimulus) aren't made.
+- **Supply Nets rule order.** Altium adds the rules in an order of its own; `PcbUpdate` adds them
+  in the order the sheets show their power ports, so the same rules may get other names and
+  priorities.
 - **Variants aren't applied.** Every part is placed, fitted or not; leave out the parts a variant doesn't fit
   (`hierarchy.ApplyVariant`) yourself.
 - **Footprints from PcbLibs only.** Integrated libraries and vault footprints aren't searched;

@@ -248,7 +248,8 @@ await new RasterRenderer().RenderAsync(reread, "Board.png", new RenderOptions { 
 - No polygon pouring: new or moved pours have no copper until repoured in Altium Designer.
 - No DRC and no connectivity check: clearances, unrouted nets, shorts and rule violations are not
   found. Design rules are stored, not evaluated.
-- No ECO from a schematic: nets, components and pad nets are yours to create.
+- Changes from a schematic aren't automatic: build a board's parts, nets, classes and supply rules from its
+  project with [PcbUpdate](schematic-to-board.md).
 - A part placed on a board cannot be copied (`Copy` throws); place its library footprint again.
 - `board.MechanicalLayers` is read from the board; changes to it are not saved.
 - Board outlines with arcs other than rounded rectangle corners are edited as raw vertex parameters.

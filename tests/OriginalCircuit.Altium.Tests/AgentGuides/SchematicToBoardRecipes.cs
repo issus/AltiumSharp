@@ -64,9 +64,11 @@ public sealed class SchematicToBoardRecipes : AgentGuideTest
 
         var update = PcbUpdate.Compare(hierarchy, netlist, board);
         foreach (var change in update.Changes)
-            Console.WriteLine(change);   // Add C21 (CAP 0603_1608), then Add C21 to component class DAC
+            Console.WriteLine(change);   // Add C21 (CAP 0603_1608), Add C21 to component class DAC, then Supply Nets rules
 
-        Assert.Equal(new[] { "Add C21 (CAP 0603_1608)", "Add C21 to component class DAC" }, update.Changes.Select(c => c.ToString()));
+        Assert.Equal(new[] { "Add C21 (CAP 0603_1608)", "Add C21 to component class DAC" }, update.Changes.Take(2).Select(c => c.ToString()));
+        // The sample board predates the Supply Nets rules Altium now adds for each power net.
+        Assert.All(update.Changes.Skip(2), c => Assert.IsType<PcbSupplyNetsRule>(c.Rule));
 
         var footprints = new PcbFootprintFinder()
             .AddFile(Sample("PCB - CAPACITOR - MLCC - CAP 0603_1608.PcbLib"));
@@ -135,8 +137,45 @@ public sealed class SchematicToBoardRecipes : AgentGuideTest
 
         board.ResolveNetNames();
         Assert.Equal(new[] { "1: 5VDAC", "2: GND" }, placed.Pads.Cast<PcbPad>().Select(p => $"{p.Designator}: {board.GetNetName(p.NetIndex)}").Order());
-        // Only the class membership is left for PcbUpdate.
-        Assert.Equal(new[] { PcbChangeKind.AddClassMember }, PcbUpdate.Compare(hierarchy, netlist, board).Changes.Select(c => c.Kind));
+        // Only the class membership (and the sample board's missing Supply Nets rules) is left for PcbUpdate.
+        Assert.Equal(new[] { PcbChangeKind.AddClassMember },
+            PcbUpdate.Compare(hierarchy, netlist, board).Changes.Where(c => c.Kind != PcbChangeKind.AddRule).Select(c => c.Kind));
+    }
+
+    [Fact]
+    public void Carry_a_directive_to_the_board()
+    {
+        // X1 and X2 on the labelled nets USB_P and USB_N.
+        var sheet = new SchDocument { FileName = "Main.SchDoc" };
+        foreach (var (designator, net, y) in new[] { ("X1", "USB_P", 2000), ("X2", "USB_N", 2500) })
+        {
+            var part = new SchComponent { Name = "PART", UniqueId = "UID" + designator, CurrentPartId = 1, PartCount = 1 };
+            part.AddParameter(new SchParameter { Name = "Designator", Value = designator });
+            part.AddPin(SchPin.Create("1").At(Coord.FromMils(1000), Coord.FromMils(y)).Length(Coord.FromMils(0)).Orient(PinOrientation.Right).Build());
+            sheet.AddComponent(part);
+            sheet.AddPrimitive(SchWire.Create().From(Coord.FromMils(500), Coord.FromMils(y)).To(Coord.FromMils(1000), Coord.FromMils(y)).Build());
+            sheet.AddPrimitive(new SchNetLabel { Text = net, Location = new CoordPoint(Coord.FromMils(500), Coord.FromMils(y)) });
+        }
+
+        // The directive on USB_P's wire, and the same on USB_N's.
+        var directive = new SchParameterSet { Location = new CoordPoint(Coord.FromMils(700), Coord.FromMils(2000)) };
+        directive.AddParameter(new SchParameter { Name = "DifferentialPair", Value = "True" });
+        directive.AddParameter(new SchParameter { Name = "ClassName", Value = "HS" });
+        sheet.AddPrimitive(directive);
+        var negative = new SchParameterSet { Location = new CoordPoint(Coord.FromMils(700), Coord.FromMils(2500)) };
+        foreach (var parameter in directive.Parameters)
+            negative.AddParameter(new SchParameter { Name = parameter.Name, Value = parameter.Value });
+        sheet.AddPrimitive(negative);
+
+        var project = AltiumLibrary.CreateProject();
+        project.AddDocument("Main.SchDoc");
+        var hierarchy = ProjectHierarchy.Build(project, new[] { sheet });
+        var update = PcbUpdate.Compare(hierarchy, ProjectNetlistBuilder.Build(hierarchy), AltiumLibrary.CreateBlankPcbDoc());
+
+        var changes = update.Changes.Select(c => c.ToString()).ToList();
+        Assert.Contains("Add differential pair USB (USB_P, USB_N)", changes);
+        Assert.Contains("Add USB_N to net class HS", changes);
+        Assert.Contains("Add USB_P to net class HS", changes);
     }
 
     [SkippableFact]

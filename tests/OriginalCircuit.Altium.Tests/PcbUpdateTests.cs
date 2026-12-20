@@ -38,14 +38,31 @@ public sealed class PcbUpdateTests : AgentGuideTest
     private static List<string> Records(PcbDocument board) =>
         board.PrimitiveParameters.Select(r => string.Join("|", r.OrderedParameters!.Select(kv => kv.Key + "=" + kv.Value))).ToList();
 
+    // The board was updated by an Altium that did not yet add Supply Nets rules; today's adds one per power net.
+    private static IEnumerable<PcbChange> NotRules(PcbUpdate update) => update.Changes.Where(c => c.Kind != PcbChangeKind.AddRule);
+
     [SkippableFact]
-    public async Task A_board_Altium_updated_has_no_changes()
+    public async Task A_board_Altium_updated_needs_only_the_supply_nets_rules_Altium_now_adds()
     {
         var (hierarchy, netlist) = await Project();
+        var board = await Board();
 
-        var update = PcbUpdate.Compare(hierarchy, netlist, await Board());
+        var update = PcbUpdate.Compare(hierarchy, netlist, board);
 
-        Assert.Empty(update.Changes);
+        // A Supply Nets rule of 0 V for each net with a power port, and nothing else.
+        var powerNets = netlist.Nets.Where(n => n.Pins.Count > 0 && n.SourcePrimitives.OfType<SchPowerObject>().Any()).Select(n => $"InNet('{n.PhysicalName}')");
+        Assert.All(update.Changes, c => Assert.Equal(0, Assert.IsType<PcbSupplyNetsRule>(c.Rule).Voltage));
+        Assert.Equal(powerNets.Order(), update.Changes.Select(c => c.Rule!.Scope1Expression).Order());
+
+        update.Apply();
+        var added = board.Rules.OfType<PcbSupplyNetsRule>().ToList();
+        Assert.Equal(update.Changes.Count, added.Count);
+        // Named in the order they are added, and each put first, as Altium does.
+        Assert.Equal("Schematic Supply Nets", added[0].Name);
+        Assert.Equal("Schematic Supply Nets_1", added[1].Name);
+        Assert.Equal(Enumerable.Range(1, added.Count).Reverse(), added.Select(r => r.Priority));
+        Assert.All(added, r => Assert.True(r.DefinedByLogicalDocument));
+        Assert.Empty(PcbUpdate.Compare(hierarchy, netlist, board).Changes);
     }
 
     [SkippableFact]
@@ -113,7 +130,7 @@ public sealed class PcbUpdateTests : AgentGuideTest
         board.RemoveComponent(Part(board, c1Path));
 
         var update = PcbUpdate.Compare(hierarchy, netlist, board);
-        Assert.Equal(new[] { PcbChangeKind.AddComponent, PcbChangeKind.AddClassMember }, update.Changes.Select(c => c.Kind));
+        Assert.Equal(new[] { PcbChangeKind.AddComponent, PcbChangeKind.AddClassMember }, NotRules(update).Select(c => c.Kind));
         Assert.Equal("CAP 0603_1608", update.Changes[0].To);
         Assert.Equal("C1", update.Changes[0].Component!.Designator);
 
@@ -209,7 +226,7 @@ public sealed class PcbUpdateTests : AgentGuideTest
         var update = PcbUpdate.Compare(hierarchy, netlist, board);
         Assert.Equal(
             new[] { PcbChangeKind.ChangeDesignator, PcbChangeKind.ChangeComment, PcbChangeKind.ChangeParameters, PcbChangeKind.ChangePadNet },
-            update.Changes.Select(c => c.Kind));
+            NotRules(update).Select(c => c.Kind));
         Assert.Equal(("R99", "R1"), (update.Changes[0].From, update.Changes[0].To));
         Assert.Equal(("GND", net), (update.Changes[3].From, update.Changes[3].To));
 
