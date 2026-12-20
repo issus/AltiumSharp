@@ -676,7 +676,7 @@ public sealed class PcbUpdate
     // Puts new parts beside the board, as Altium does: in columns right of the board outline, top down.
     private sealed class SidePlacer
     {
-        private static readonly Coord Gap = Coord.FromMm(2);
+        private static readonly Coord Gap = Coord.FromMm(1);
         private readonly Coord _top, _bottom;
         private Coord _x, _y, _columnWidth;
 
@@ -691,9 +691,22 @@ public sealed class PcbUpdate
             _y = _top;
         }
 
+        // All a placed part shows: pads, silkscreen, bodies and its visible designator and comment.
+        private static CoordRect Extent(PcbComponent part)
+        {
+            var box = CoordRect.Empty;
+            foreach (var primitive in part.Children)
+            {
+                if (primitive is PcbText text && (text.IsHidden || text.IsDesignator && !part.NameOn || text.IsComment && !part.CommentOn))
+                    continue;
+                box = box.Union(primitive.Bounds);
+            }
+            return box.IsEmpty ? part.Bounds : box;
+        }
+
         public void Put(PcbComponent part)
         {
-            var box = part.Bounds;
+            var box = Extent(part);
             if (_y - box.Height < _bottom && _y != _top)
             {
                 _x += _columnWidth + Gap;

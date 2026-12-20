@@ -167,4 +167,24 @@ public sealed class PcbUpdateDirectiveTests
         Assert.Equal(3, mine.Priority);
         Assert.Equal(3.3, mine.Voltage);
     }
+
+    [Fact]
+    public void New_parts_beside_the_board_keep_clear_of_each_others_text()
+    {
+        var (hierarchy, netlist) = Design();
+        var board = AltiumLibrary.CreateBlankPcbDoc();
+        board.SetBoardOutline(new CoordRect(Coord.Zero, Coord.Zero, Coord.FromMm(30), Coord.FromMm(20)), Coord.FromMm(1));
+
+        PcbUpdate.Compare(hierarchy, netlist, board).Apply(new PcbUpdateOptions { FindFootprint = OnePad });
+
+        // Each part with its designator: beside the board and clear of every other.
+        var boxes = board.Components.Cast<PcbComponent>()
+            .Select(part => part.Children.Select(c => c.Bounds).Aggregate((a, b) => a.Union(b)))
+            .ToList();
+        Assert.Equal(5, boxes.Count);
+        Assert.All(boxes, box => Assert.True(box.Min.X > Coord.FromMm(30)));
+        for (var i = 0; i < boxes.Count; i++)
+            for (var j = i + 1; j < boxes.Count; j++)
+                Assert.False(boxes[i].Intersects(boxes[j]), $"parts {i} and {j} overlap");
+    }
 }

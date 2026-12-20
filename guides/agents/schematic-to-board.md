@@ -222,8 +222,8 @@ board.SetComponentParameters(c1, board.GetComponentParameters(c1)
 - **Footprints from PcbLibs only.** Integrated libraries and vault footprints aren't searched;
   a vault part's footprint must be found by your own `FindFootprint`.
 - **Pin and part swapping isn't read back.** A pad matches the pin with its designator.
-- **Placement is plain.** New parts go beside the board, not near the parts they connect to;
-  nothing is routed.
+- **Placement is plain.** New parts go beside the board, clear of each other's silkscreen and
+  designators, not near the parts they connect to; nothing is routed.
 - **Library identifier kind.** Altium writes 4 for some vault parts and keeps the kind a part
   was first placed with; the schematic doesn't record either, so a placed part gets 1 or 2.
 - **Pads with no pin keep their net.** A pad whose designator matches no pin, such as a
