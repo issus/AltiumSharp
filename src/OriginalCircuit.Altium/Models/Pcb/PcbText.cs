@@ -697,38 +697,52 @@ public sealed class PcbText : IPcbText
     /// as the font's own metrics are not known here.</item>
     /// </list>
     /// </summary>
-    public CoordRect Bounds
+    public CoordRect Bounds => BoundsOf(Text);
+
+    /// <summary>
+    /// The text Altium shows on a part whose designator and comment these are: <c>.Designator</c> and <c>.Comment</c>
+    /// (any case) become them, any other text is shown as it is.
+    /// </summary>
+    internal string ShownText(string? designator, string? comment)
     {
-        get
+        var text = (Text ?? string.Empty).Trim();
+        if (text.Equals(".Designator", StringComparison.OrdinalIgnoreCase)) return designator ?? string.Empty;
+        if (text.Equals(".Comment", StringComparison.OrdinalIgnoreCase)) return comment ?? string.Empty;
+        return Text ?? string.Empty;
+    }
+
+    /// <summary>The box the text covers on a part with this designator and comment (see <see cref="ShownText"/>).</summary>
+    internal CoordRect BoundsOn(string? designator, string? comment) => BoundsOf(ShownText(designator, comment));
+
+    private CoordRect BoundsOf(string text)
+    {
+        var (x0, y0, x1, y1) = LocalBounds(text);
+        if (Rotation == 0 && !IsMirrored)
+            return new CoordRect(Location.X + Raw(System.Math.Floor(x0)), Location.Y + Raw(System.Math.Floor(y0)),
+                Location.X + Raw(System.Math.Ceiling(x1)), Location.Y + Raw(System.Math.Ceiling(y1)));
+
+        // The renderers mirror the local box in X, then rotate it about Location.
+        var rad = Rotation * System.Math.PI / 180.0;
+        var cos = System.Math.Cos(rad);
+        var sin = System.Math.Sin(rad);
+        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+        foreach (var (cx0, cy) in new[] { (x0, y0), (x1, y0), (x1, y1), (x0, y1) })
         {
-            var (x0, y0, x1, y1) = LocalBounds();
-            if (Rotation == 0 && !IsMirrored)
-                return new CoordRect(Location.X + Raw(System.Math.Floor(x0)), Location.Y + Raw(System.Math.Floor(y0)),
-                    Location.X + Raw(System.Math.Ceiling(x1)), Location.Y + Raw(System.Math.Ceiling(y1)));
-
-            // The renderers mirror the local box in X, then rotate it about Location.
-            var rad = Rotation * System.Math.PI / 180.0;
-            var cos = System.Math.Cos(rad);
-            var sin = System.Math.Sin(rad);
-            double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
-            foreach (var (cx0, cy) in new[] { (x0, y0), (x1, y0), (x1, y1), (x0, y1) })
-            {
-                var cx = IsMirrored ? -cx0 : cx0;
-                var rx = cx * cos - cy * sin;
-                var ry = cx * sin + cy * cos;
-                minX = System.Math.Min(minX, rx); maxX = System.Math.Max(maxX, rx);
-                minY = System.Math.Min(minY, ry); maxY = System.Math.Max(maxY, ry);
-            }
-            return new CoordRect(
-                Location.X + Raw(System.Math.Floor(minX)), Location.Y + Raw(System.Math.Floor(minY)),
-                Location.X + Raw(System.Math.Ceiling(maxX)), Location.Y + Raw(System.Math.Ceiling(maxY)));
-
-            static Coord Raw(double value) => Coord.FromRaw(checked((int)value));
+            var cx = IsMirrored ? -cx0 : cx0;
+            var rx = cx * cos - cy * sin;
+            var ry = cx * sin + cy * cos;
+            minX = System.Math.Min(minX, rx); maxX = System.Math.Max(maxX, rx);
+            minY = System.Math.Min(minY, ry); maxY = System.Math.Max(maxY, ry);
         }
+        return new CoordRect(
+            Location.X + Raw(System.Math.Floor(minX)), Location.Y + Raw(System.Math.Floor(minY)),
+            Location.X + Raw(System.Math.Ceiling(maxX)), Location.Y + Raw(System.Math.Ceiling(maxY)));
+
+        static Coord Raw(double value) => Coord.FromRaw(checked((int)value));
     }
 
     // The covered box in the text's own frame (raw units, origin at Location, before mirror and rotation).
-    private (double X0, double Y0, double X1, double Y1) LocalBounds()
+    private (double X0, double Y0, double X1, double Y1) LocalBounds(string text)
     {
         if (TextKind == PcbTextKind.BarCode)
         {
@@ -742,14 +756,14 @@ public sealed class PcbText : IPcbText
         double height = Height.ToRaw();
         if (TextKind == PcbTextKind.Stroke && !IsTrueType)
         {
-            var ink = PcbStrokeFontMetrics.MeasureInk(Text, StrokeFont);
+            var ink = PcbStrokeFontMetrics.MeasureInk(text, StrokeFont);
             if (ink is not { } box)
                 return (0, 0, 0, 0);
             double pen = StrokeWidth.ToRaw() / 2.0;
             return (box.MinX * height - pen, box.MinY * height - pen, box.MaxX * height + pen, box.MaxY * height + pen);
         }
 
-        var lines = (Text ?? string.Empty).Replace("\r\n", "\n").Split('\n', '\r');
+        var lines = (text ?? string.Empty).Replace("\r\n", "\n").Split('\n', '\r');
         double longest = lines.Max(l => l.Length);
         return (0, 0, height * longest * 0.6, height * lines.Length);
     }

@@ -1,6 +1,7 @@
 # Changelog
 
 - The Supply Nets rules a board update adds had the net scope `DifferentNets`; Altium now writes `AnyNet`, and replaced each rule on its next update. They are now made as Altium makes them.
+- A placed footprint's designator went above everything in the footprint, measuring a `.Designator` special string as the word rather than the designator it shows; a footprint with one running up its assembly layer had its designator far above the part. Special strings are now measured as shown, here and when spacing new parts beside the board.
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).

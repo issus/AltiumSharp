@@ -170,4 +170,24 @@ public sealed class PcbPlacementTests
         Assert.Throws<InvalidOperationException>(() => placed.Copy());
         Assert.Equal(1, new PcbComponent().Layer);
     }
+
+    [Fact]
+    public void The_designator_goes_just_above_the_part_as_its_special_strings_show()
+    {
+        // A small footprint whose assembly layer has a .Designator special string, turned to run up the part: as the
+        // word it would reach 9 mm up, but it shows the designator, which fits on the part.
+        var footprint = new PcbComponent { Pattern = "SOT" };
+        footprint.AddPad(PcbPad.Create("1").At(Coord.Zero, Coord.Zero).Size(Coord.FromMm(1)).Build());
+        footprint.AddText(new PcbText
+        {
+            Text = ".Designator", Layer = 63, Height = Coord.FromMm(1), StrokeWidth = Coord.FromMm(0.1), Rotation = 90,
+            Location = new CoordPoint(Coord.FromMm(0.5), Coord.FromMm(-1)),
+        });
+        var board = new PcbDocument();
+
+        var part = board.PlaceFootprint(footprint, "IC1", Mm(10, 10));
+
+        var designator = part.Children.OfType<PcbText>().Single(t => t.IsDesignator);
+        Assert.InRange(designator.Location.Y.ToMm(), 10.5, 12);
+    }
 }

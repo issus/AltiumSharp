@@ -843,7 +843,9 @@ public sealed partial class PcbDocument : IPcbDocument
         var part = footprint.Copy();
         var models = part.OwnerLibrary?.Models ?? new List<PcbModel>();
         part.OwnerLibrary = null;
-        var extent = part.Children.Select(c => c.Bounds).Where(b => b.Width > Coord.Zero || b.Height > Coord.Zero).ToList();
+        // Measured as shown: a .Designator special string is as wide as the designator, not the word.
+        var extent = part.Children.Select(c => c is PcbText text ? text.BoundsOn(designator, comment) : c.Bounds)
+            .Where(b => b.Width > Coord.Zero || b.Height > Coord.Zero).ToList();
         var box = extent.Count > 0 ? CoordRect.Union(extent) : new CoordRect(Coord.Zero, Coord.Zero, Coord.Zero, Coord.Zero);
 
         AddComponent(part);

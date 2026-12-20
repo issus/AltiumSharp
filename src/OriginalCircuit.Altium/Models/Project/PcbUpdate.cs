@@ -699,7 +699,7 @@ public sealed class PcbUpdate
             {
                 if (primitive is PcbText text && (text.IsHidden || text.IsDesignator && !part.NameOn || text.IsComment && !part.CommentOn))
                     continue;
-                box = box.Union(primitive.Bounds);
+                box = box.Union(primitive is PcbText shown ? shown.BoundsOn(part.Designator, part.Comment) : primitive.Bounds);
             }
             return box.IsEmpty ? part.Bounds : box;
         }
