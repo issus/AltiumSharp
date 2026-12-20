@@ -60,6 +60,23 @@ public sealed class PcbCopperCheckTests
     }
 
     [Fact]
+    public void A_clearance_rule_s_gap_for_two_kinds_of_object_overrides_its_own()
+    {
+        var board = Board();
+        board.Route(Mm(6.7, 8), "VIN").To(Mm(6.7, 2));                     // 0.323 mm from C1.2: clear of 10 mil
+        board.Route(Mm(18, 8), "GND").To(Mm(22, 8));                      // the tracks are 3 mm from each other
+        var rule = (PcbClearanceRule)board.Rules.Single(r => r.RuleKind == "Clearance");
+        Assert.Empty(board.CheckCopper().Of(PcbCheckKind.Clearance));
+
+        rule.ObjectClearances = "ClearanceObj_Track-ClearanceObj_SMDPad:157480";   // 0.4 mm between tracks and SMD pads
+
+        var close = Assert.Single(board.CheckCopper().Of(PcbCheckKind.Clearance));
+        Assert.Equal(0.4, Math.Round(close.Required!.Value.ToMm(), 3));
+        Assert.Equal(Coord.FromRaw(157480), rule.GapBetween(new PcbTrack(), board.FindPad("C1", "2")!));
+        Assert.Equal(rule.Gap, rule.GapBetween(new PcbTrack(), new PcbTrack()));
+    }
+
+    [Fact]
     public void Tracks_and_vias_are_held_to_their_width_and_via_rules()
     {
         var board = Board();
@@ -134,6 +151,7 @@ public sealed class PcbCopperCheckTests
     [Theory]
     [InlineData("MAX5719 Breakout.PcbDoc")]
     [InlineData("VCOCXO Breakout.PcbDoc")]
+    [InlineData("USB Power Adapter.PcbDoc")]   // its SMD pads are held to 0.15 mm by the rule's matrix, not 0.3 mm
     public async Task A_finished_board_has_nothing_unrouted_shorted_or_too_close(string file)
     {
         var board = (PcbDocument)await AltiumLibrary.OpenPcbDocAsync(Path.Combine(Root, "TestData", file));

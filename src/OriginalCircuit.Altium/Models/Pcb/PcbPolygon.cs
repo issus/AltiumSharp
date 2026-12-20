@@ -211,21 +211,23 @@ public sealed class PcbPolygon
     /// <summary>
     /// Whether the polygon pours over same-net objects (the <c>POUROVER</c> flag).
     /// </summary>
-    public bool PourOver { get; set; }
+    public bool PourOver { get; set; } = true;
 
     // Common primitive prefix + extra typed fields recovered for byte-exact Polygons6 round-trip.
     /// <summary>Selection flag (transient; FALSE on disk).</summary>
     public bool Selection { get; set; }
     /// <summary>Whether the polygon is locked (the <c>LOCKED</c> flag).</summary>
     public bool Locked { get; set; }
-    /// <summary>Pour-over style code (the <c>POUROVERSTYLE</c> key).</summary>
-    public int PourOverStyle { get; set; }
+    /// <summary>Pour-over style code (the <c>POUROVERSTYLE</c> key): 1 (with <see cref="PourOver"/>) pours over all
+    /// copper of the polygon's net, as a new polygon in Altium does; 0 keeps clear of it.</summary>
+    public int PourOverStyle { get; set; } = 1;
     /// <summary>Restore layer token (the <c>RESTORELAYER</c> key); typically <c>UNKNOWN</c>.</summary>
     public string RestoreLayer { get; set; } = "UNKNOWN";
     /// <summary>Restore net token (the <c>RESTORENET</c> key); typically empty.</summary>
     public string RestoreNet { get; set; } = string.Empty;
-    /// <summary>Island-removal area threshold (the <c>AREATHRESHOLD</c> key); decimal for precision.</summary>
-    public decimal AreaThreshold { get; set; }
+    /// <summary>Island-removal area threshold (the <c>AREATHRESHOLD</c> key), in square internal units (10<sup>8</sup> a
+    /// square mil): 2500 square mils for a new polygon, as in Altium. Decimal for precision.</summary>
+    public decimal AreaThreshold { get; set; } = 250_000_000_000m;
     /// <summary>Whether neck width comes from a rule (optional <c>NECKWIDTHFROMRULE</c> key); null when absent.</summary>
     public bool? NeckWidthFromRule { get; set; }
 
@@ -237,17 +239,17 @@ public sealed class PcbPolygon
     /// <summary>
     /// Track size for hatched polygon.
     /// </summary>
-    public Coord TrackSize { get; set; }
+    public Coord TrackSize { get; set; } = Coord.FromMils(8);
 
     /// <summary>
     /// Grid size for hatched polygon.
     /// </summary>
-    public Coord Grid { get; set; }
+    public Coord Grid { get; set; } = Coord.FromMils(20);
 
     /// <summary>
     /// Minimum track width.
     /// </summary>
-    public Coord MinTrack { get; set; }
+    public Coord MinTrack { get; set; } = Coord.FromMils(3);
 
     /// <summary>
     /// Whether to avoid obstacles.
@@ -319,7 +321,7 @@ public sealed class PcbPolygon
     /// <summary>
     /// Neck width threshold.
     /// </summary>
-    public Coord NeckWidthThreshold { get; set; }
+    public Coord NeckWidthThreshold { get; set; } = Coord.FromMils(5);
 
     /// <summary>
     /// Whether to obey polygon cutout. <see langword="null"/> when the source file omitted the
@@ -341,17 +343,17 @@ public sealed class PcbPolygon
     /// <summary>
     /// Whether to remove dead copper.
     /// </summary>
-    public bool RemoveDead { get; set; }
+    public bool RemoveDead { get; set; } = true;
 
     /// <summary>
     /// Whether to remove islands by area.
     /// </summary>
-    public bool RemoveIslandsByArea { get; set; }
+    public bool RemoveIslandsByArea { get; set; } = true;
 
     /// <summary>
     /// Whether to remove narrow necks.
     /// </summary>
-    public bool RemoveNarrowNecks { get; set; }
+    public bool RemoveNarrowNecks { get; set; } = true;
 
     /// <summary>
     /// Whether to use octagons.
@@ -396,7 +398,7 @@ public sealed class PcbPolygon
     /// <summary>
     /// Arc approximation tolerance.
     /// </summary>
-    public Coord ArcApproximation { get; set; }
+    public Coord ArcApproximation { get; set; } = Coord.FromMils(0.5);
 
     /// <summary>
     /// Whether to pour over same-net polygons.

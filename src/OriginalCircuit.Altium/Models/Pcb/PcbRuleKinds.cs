@@ -13,8 +13,67 @@ public class PcbClearanceRule : PcbRule
     public Coord Gap { get; set; }
     public Coord GenericClearance { get; set; }
     public bool IgnorePadToPadClearanceInFootprint { get; set; }
-    /// <summary>Per-object clearance matrix text (empty for the common case).</summary>
+    /// <summary>
+    /// Per-object clearance matrix text (empty for the common case): <c>;</c>-separated entries such as
+    /// <c>ClearanceObj_Track-ClearanceObj_THPad:78740</c>, the gap (in internal units) between two kinds of object
+    /// that differs from <see cref="Gap"/>. See <see cref="GapBetween"/>.
+    /// </summary>
     public string ObjectClearances { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The gap this rule asks between two primitives: its <see cref="ObjectClearances"/> entry for their kinds
+    /// (track, arc, SMD pad, through-hole pad, via, fill, polygon, region, text), as Altium's clearance matrix
+    /// gives it, or else <see cref="Gap"/>.
+    /// </summary>
+    /// <param name="first">A primitive: a track, arc, pad, via, fill, region (a poured one counting as its polygon),
+    /// polygon or text.</param>
+    /// <param name="second">The other.</param>
+    /// <returns>The gap.</returns>
+    public Coord GapBetween(object first, object second) => GapBetween(ObjectKind(first), ObjectKind(second));
+
+    internal Coord GapBetween(string first, string second)
+    {
+        if (string.IsNullOrEmpty(ObjectClearances)) return Gap;
+        var matrix = Matrix();
+        return matrix.TryGetValue((first, second), out var gap) || matrix.TryGetValue((second, first), out gap) ? gap : Gap;
+    }
+
+    // The largest gap this rule asks between any two objects.
+    internal Coord LargestGap => string.IsNullOrEmpty(ObjectClearances) ? Gap : Matrix().Values.Append(Gap).Max();
+
+    private string? _parsedText;
+    private Dictionary<(string, string), Coord> _matrix = new();
+
+    private Dictionary<(string, string), Coord> Matrix()
+    {
+        if (_parsedText == ObjectClearances) return _matrix;
+        var matrix = new Dictionary<(string, string), Coord>();
+        foreach (var entry in ObjectClearances.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var colon = entry.LastIndexOf(':');
+            var dash = colon > 0 ? entry.IndexOf('-', StringComparison.Ordinal) : -1;
+            if (dash <= 0 || dash > colon) continue;
+            if (!int.TryParse(entry[(colon + 1)..], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var raw)) continue;
+            static string Kind(string s) => s.Trim().Replace("ClearanceObj_", "", StringComparison.OrdinalIgnoreCase);
+            matrix[(Kind(entry[..dash]), Kind(entry[(dash + 1)..colon]))] = Coord.FromRaw(raw);
+        }
+        (_parsedText, _matrix) = (ObjectClearances, matrix);
+        return matrix;
+    }
+
+    // The clearance matrix's name for a primitive's kind.
+    internal static string ObjectKind(object primitive) => primitive switch
+    {
+        PcbTrack => "Track",
+        PcbArc => "Arc",
+        PcbVia => "Via",
+        PcbPad pad => pad.HoleSize > Coord.Zero ? "THPad" : "SMDPad",
+        PcbFill => "Fill",
+        PcbRegion { PolygonIndex: not 0xFFFF } or PcbPolygon => "Poly",
+        PcbRegion => "Region",
+        PcbText => "Text",
+        _ => "",
+    };
 
     internal override bool IsModeled => true;
     internal override void ReadBody(Dictionary<string, string> p)

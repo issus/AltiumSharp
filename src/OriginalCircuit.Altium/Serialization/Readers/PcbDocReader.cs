@@ -1259,8 +1259,7 @@ public sealed class PcbDocReader
             Net = p.GetValueOrDefault("NET", string.Empty),
             UniqueId = p.GetValueOrDefault("UNIQUEID"),
         };
-        if (p.TryGetValue("AREATHRESHOLD", out var at) && decimal.TryParse(at, NumberStyles.Float, CultureInfo.InvariantCulture, out var area))
-            poly.AreaThreshold = area;
+        poly.AreaThreshold = p.TryGetValue("AREATHRESHOLD", out var at) && decimal.TryParse(at, NumberStyles.Float, CultureInfo.InvariantCulture, out var area) ? area : 0;
         if (p.ContainsKey("OPTIMALVOIDROTATION"))
             poly.OptimalVoidRotation = B("OPTIMALVOIDROTATION");
         if (p.ContainsKey("OBEYPOLYGONCUTOUT"))

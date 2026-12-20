@@ -2,8 +2,8 @@
 
 How to build or change a `.PcbDoc` in code: start from Altium's blank board, set the outline, add
 nets, copper, text and pours, place footprints from a library, move and rotate parts, remove
-routing, and save. The library writes what you give it; it does not route, pour or check the
-board. Units, layers and namespaces are in [start-here.md](start-here.md).
+routing, and save. Routing, pouring and checking the copper are in [Routing](routing.md). Units,
+layers and namespaces are in [start-here.md](start-here.md).
 
 ## Start a board
 
@@ -144,11 +144,11 @@ foreach (var (x, y) in new[] { (1.0, 1.0), (49.0, 1.0), (49.0, 29.0), (1.0, 29.0
 board.AddPolygon(pour);
 ```
 
-- The library does not pour it: the file holds the outline and settings, with no copper. Repour in
-  Altium Designer (Tools > Polygon Pours > Repour All) to make the copper; the renderers draw no
-  copper for it until then.
+- Until poured it has no copper: `board.Pour(pour)` or `board.PourAll()` pour it as Altium does (see
+  [Routing: pour polygons](routing.md#pour-polygons)), or repour in Altium Designer (Tools > Polygon
+  Pours > Repour All). The renderers draw only poured copper.
 - A pour read from a file keeps the copper Altium made (as regions), but moving anything does not
-  update it.
+  update it: pour again.
 
 ## Place a footprint from a library
 
@@ -246,7 +246,7 @@ await new RasterRenderer().RenderAsync(reread, "Board.png", new RenderOptions { 
 ## Limits
 
 - No autorouter, no interactive routing, no push-and-shove: you place every track and via.
-- No polygon pouring: new or moved pours have no copper until repoured in Altium Designer.
+- Pouring is solid only: a hatched polygon is not poured (see [Routing](routing.md#limits)).
 - The design rule check covers copper only: [`CheckCopper`](routing.md#check-the-copper) finds
   unrouted connections, shorts and clearance, width, via and board-edge errors.
 - Changes from a schematic aren't automatic: build a board's parts, nets, classes and supply rules from its

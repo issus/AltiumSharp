@@ -61,7 +61,7 @@ public static class PcbLayerNames
 }
 
 // What a scope is tested against: one primitive, with what it belongs to.
-internal sealed class PcbScopeSubject
+internal sealed record PcbScopeSubject
 {
     public required string Kind { get; init; }             // Track, Arc, Via, Pad, Fill, Region, Polygon, Text, Component
     public string? Net { get; init; }

@@ -295,7 +295,17 @@ internal static class PcbCopper
             shapes.Add(new CopperShape { Source = f, Layer = f.Layer, Net = NetOf(f.Net, f.NetIndex), Component = Owner(f.ComponentIndex), Areas = [new CopperArea(corners)] }.Measure());
         }
 
-        foreach (var r in board.Regions.Cast<PcbRegion>())
+        shapes.AddRange(RegionShapes(board, index, board.Regions.Cast<PcbRegion>()));
+        return shapes;
+    }
+
+    // The copper of regions: copper regions on copper layers, each a shape (a custom pad shape's being its pad's).
+    public static IEnumerable<CopperShape> RegionShapes(PcbDocument board, PcbRuleIndex index, IEnumerable<PcbRegion> regions)
+    {
+        var isCopper = new HashSet<int>(index.CopperLayers);
+        PcbComponent? Owner(int i) => i >= 0 && i < board.Components.Count ? (PcbComponent)board.Components[i] : null;
+        string? NetOf(string? name, ushort i) => name ?? board.GetNetName(i);
+        foreach (var r in regions)
         {
             if (!isCopper.Contains(r.Layer) || r.IsKeepout || r.Kind != 0 || r.IsBoardCutout == true || r.Outline.Count < 3) continue;
             var pour = r.PolygonIndex != 0xFFFF && r.PolygonIndex < board.Polygons.Count ? (PcbPolygon)board.Polygons[r.PolygonIndex] : null;
@@ -304,9 +314,8 @@ internal static class PcbCopper
             var area = new CopperArea(r.Outline.Select(Pt.Of).ToArray(), r.Holes.Where(h => h.Count >= 3).Select(h => h.Select(Pt.Of).ToArray()).ToArray());
             // Altium flattens a region's arcs (a pour's clearance round a pad) to chords inside them, at its arc resolution.
             var slack = r.ArcApproximation > Coord.Zero ? r.ArcApproximation.ToRaw() : RegionArcResolution;
-            shapes.Add(new CopperShape { Source = source, Layer = r.Layer, Net = net, Component = Owner(r.ComponentIndex), Areas = [area], Slack = slack }.Measure());
+            yield return new CopperShape { Source = source, Layer = r.Layer, Net = net, Component = Owner(r.ComponentIndex), Areas = [area], Slack = slack }.Measure();
         }
-        return shapes;
     }
 
     // The arc's centre line as chords no more than ArcTolerance inside it.

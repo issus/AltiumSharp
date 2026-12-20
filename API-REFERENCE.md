@@ -30,6 +30,7 @@
 - [Routing a Board](#routing-a-board)
   - [Design Rules](#design-rules)
   - [Routing Tracks and Vias](#routing-tracks-and-vias)
+  - [Pouring Polygons](#pouring-polygons)
   - [Checking the Copper](#checking-the-copper)
 - [Modifying Files](#modifying-files)
 - [Rendering](#rendering)
@@ -1187,6 +1188,7 @@ string name = PcbLayerNames.Of(2);                                    // "Mid-La
 | `ScopeMatches(scope, primitive)` | Evaluates `All`, `InNet`, `InNetClass`, `InDifferentialPair(Class)`, `InComponent(Class)`, `HasFootprint`, `InPadClass`, `OnLayer`, `ExistsOnLayer`, `Is*` kinds, `InPoly`, `InNamedPolygon`, `IsKeepOut`, `InAnyComponent` with `AND`/`OR`/`NOT`; other terms throw `NotSupportedException` |
 | `FindRule<TRule>(primitive)` | The rule of a one-object kind (Width, RoutingVias, PolygonConnect, PlaneConnect, ...) that applies; rules with unknown terms are passed over |
 | `FindClearanceRule(a, b)` | The Clearance rule between two primitives |
+| `PcbClearanceRule.GapBetween(a, b)` | The rule's gap for two primitives: its clearance-matrix (`ObjectClearances`) entry for their kinds, or `Gap` |
 | `AddRuleFirst(rule)` | Adds a rule at priority 1 of its kind (others move down), with its kind, a unique name and a fresh id |
 
 ### Routing Tracks and Vias
@@ -1208,6 +1210,27 @@ PcbRoute fromPoint = board.Route(start, "GND", layer: 1);
 | `To(point, bend)` / `To(pad, bend)` | Adds tracks; `PcbBend.Direct`, `HorizontalFirst`, `VerticalFirst`, `DiagonalFirst`, `DiagonalLast` |
 | `Via(toLayer)` | Adds a through via (top to bottom copper) and switches layer |
 | `Tracks`, `Vias` | What the route added to the board |
+
+### Pouring Polygons
+
+```csharp
+var gnd = new PcbPolygon { Name = "GND_Bottom", Layer = 32, Net = "GND" };   // Altium's new-polygon settings
+foreach (var corner in board.GetBoardOutline()) gnd.AddVertex(corner);
+board.AddPolygon(gnd);
+IReadOnlyList<PcbRegion> pieces = board.Pour(gnd);   // its copper, one region a piece
+board.PourAll();                                       // every polygon, in PourIndex order
+board.RemovePour(gnd);                                 // its copper only
+```
+
+| Member | Description |
+|--------|-------------|
+| `Pour(polygon)` | Pours a solid polygon: clear of other nets (Clearance rules), the board edge, keepouts and polygon cutouts; its net's pads and vias joined by the PolygonConnect rule (`Relief`, `Direct`, `NoConnect`); its net's other copper poured over (`PourOverStyle` 1) or avoided (0); then narrow necks, dead copper and small islands removed as the polygon says. Replaces its earlier copper; throws `NotSupportedException` for a hatched polygon |
+| `PourAll()` | Removes every pour's copper, then pours each polygon (not hidden, keepout or outline-only) in `PourIndex` order |
+| `RemovePour(polygon)` | Removes a polygon's copper (regions and their twins); returns how many |
+
+A new `PcbPolygon` has Altium's settings for a new polygon: `PourOver` with `PourOverStyle` 1, `RemoveDead`,
+`RemoveNarrowNecks` below 5 mil, `RemoveIslandsByArea` below 2500 square mils (`AreaThreshold`, in square internal
+units), 0.5 mil `ArcApproximation`.
 
 ### Checking the Copper
 

@@ -67,4 +67,22 @@ public sealed class RoutingRecipes : AgentGuideTest
 
         Assert.Equal(2, result.Of(PcbCheckKind.Unrouted).Count());
     }
+
+    [Fact]
+    public void Pour_polygons()
+    {
+        var board = PcbRouteTests.Board();                     // C1 and J1 on VIN and GND
+        board.SetBoardOutline(new CoordRect(Coord.Zero, Coord.Zero, Coord.FromMm(30), Coord.FromMm(15)));
+
+        var gnd = new PcbPolygon { Name = "GND_Bottom", Layer = 32, Net = "GND" };   // Altium's settings for a new polygon
+        foreach (var corner in board.GetBoardOutline()) gnd.AddVertex(corner);
+        board.AddPolygon(gnd);
+        var pieces = board.Pour(gnd);                                // or board.PourAll()
+        Console.WriteLine($"{pieces.Count} piece(s) of GND copper");
+
+        Assert.Single(pieces);                                  // joined to J1.2, through-hole, by relief spokes
+        var check = board.CheckCopper();
+        Assert.Empty(check.Of(PcbCheckKind.Short));
+        Assert.Empty(check.Of(PcbCheckKind.Clearance));
+    }
 }

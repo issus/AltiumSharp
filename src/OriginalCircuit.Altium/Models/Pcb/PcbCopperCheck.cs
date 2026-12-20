@@ -145,7 +145,7 @@ public sealed partial class PcbDocument
             _parent = Enumerable.Range(0, _sources.Count).ToArray();
 
             var clearances = _index.RulesOf<PcbClearanceRule>("Clearance").Cast<PcbClearanceRule>();
-            var reach = clearances.Select(r => (double)r.Gap.ToRaw()).DefaultIfEmpty(0).Max();
+            var reach = clearances.Select(r => (double)r.LargestGap.ToRaw()).DefaultIfEmpty(0).Max();
             var reported = new HashSet<(object, object)>();
             foreach (var layer in shapes.GroupBy(s => s.Layer))
             {
@@ -227,16 +227,18 @@ public sealed partial class PcbDocument
             }
             if (gap >= reach) return;
             var rule = PcbDocument.ClearanceRuleIn(_index, Subject(a.Source), Subject(b.Source));
-            if (rule is null || gap + a.Slack + b.Slack >= rule.Gap.ToRaw() - Epsilon) return;
+            if (rule is null) return;
+            var required = rule.GapBetween(a.Source, b.Source);
+            if (gap + a.Slack + b.Slack >= required.ToRaw() - Epsilon) return;
             if (rule.IgnorePadToPadClearanceInFootprint && a.Source is PcbPad && b.Source is PcbPad && a.Component is not null && ReferenceEquals(a.Component, b.Component))
                 return;
             if (!reported.Add(pair) || !reported.Add((b.Source, a.Source))) return;
             Add(new PcbCheckFinding(PcbCheckKind.Clearance,
-                $"Clearance {Mm(gap)} < {Mm(rule.Gap.ToRaw())} ({rule.Name}) on the {PcbLayerNames.Of(a.Layer)} between {Net(a.Net)} {Describe(a.Source)} and {Net(b.Net)} {Describe(b.Source)} at {At(at)}",
+                $"Clearance {Mm(gap)} < {Mm(required.ToRaw())} ({rule.Name}) on the {PcbLayerNames.Of(a.Layer)} between {Net(a.Net)} {Describe(a.Source)} and {Net(b.Net)} {Describe(b.Source)} at {At(at)}",
                 a.Source, b.Source, at.ToCoordPoint())
             {
                 Net = a.Net, OtherNet = b.Net, Layer = a.Layer, Rule = rule,
-                Actual = Coord.FromRaw((int)Math.Round(gap)), Required = rule.Gap,
+                Actual = Coord.FromRaw((int)Math.Round(gap)), Required = required,
             });
         }
 

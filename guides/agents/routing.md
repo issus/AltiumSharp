@@ -36,7 +36,8 @@ board.AddRuleFirst(new PcbWidthRule
   (lowest `Priority` number) applies. `AddRuleFirst` gives the new rule priority 1 and moves the
   others of its kind down; it sets `RuleKind` from the type, a unique `Name` and a fresh `UniqueId`.
 - `FindClearanceRule(a, b)` wants one object in each scope (either way round) and checks the rule's
-  `NetScope`: `DifferentNets`, `SameNet` or `AnyNet`.
+  `NetScope`: `DifferentNets`, `SameNet` or `AnyNet`. Its `GapBetween(a, b)` gives the gap for the
+  pair: the rule's clearance-matrix entry for their kinds (track and through-hole pad, say), or `Gap`.
 - `board.ScopeMatches(scope, primitive)` tests a scope. It understands `All`, `InNet`, `InNetClass`,
   `InDifferentialPair`, `InDifferentialPairClass`, `InComponent`, `InComponentClass`, `HasFootprint`,
   `InPadClass`, `OnLayer`, `ExistsOnLayer`, `IsTrack`, `IsArc`, `IsVia`, `IsPad`, `IsFill`,
@@ -79,6 +80,39 @@ Console.WriteLine($"{route.Tracks.Count} tracks at {route.Width.ToMm()} mm; via 
 - Nothing checks the route against other copper as it goes: [check the copper](#check-the-copper)
   when the routing is done.
 
+## Pour polygons
+
+A polygon (`PcbPolygon`) is an outline; its copper is what pouring makes of it. `Pour` pours one as
+Altium does, `PourAll` all of them:
+
+```csharp
+var gnd = new PcbPolygon { Name = "GND_Bottom", Layer = 32, Net = "GND" };   // Altium's settings for a new polygon
+foreach (var corner in board.GetBoardOutline()) gnd.AddVertex(corner);
+board.AddPolygon(gnd);
+var pieces = board.Pour(gnd);                                // or board.PourAll()
+Console.WriteLine($"{pieces.Count} piece(s) of GND copper");
+```
+
+- The copper keeps clear of copper of other nets by the Clearance rules (with their per-object gaps,
+  `PcbClearanceRule.GapBetween`), of the board edge and cut-outs (and any BoardOutlineClearance
+  rule), of keepouts and of polygon cutouts (regions of `Kind` 1) on its layer.
+- Pads and vias of its net are joined as the PolygonConnect rule says: `Relief` (an air gap with
+  spokes; a spoke that would come too near other copper or reach no copper is left out), `Direct` or
+  `NoConnect`. Tracks and other copper of its net are poured over (`PourOver` with `PourOverStyle` 1,
+  as a new polygon has) or kept clear of (`PourOverStyle` 0). Another polygon's copper of the same
+  net is poured over but joins nothing.
+- Then necks narrower than `NeckWidthThreshold` go (`RemoveNarrowNecks`), pieces joined to nothing of
+  its net (`RemoveDead`), and pieces smaller than `AreaThreshold` (`RemoveIslandsByArea`, in square
+  internal units: 10<sup>8</sup> a square mil). A new `PcbPolygon` has Altium's settings: all three
+  on, 5 mil necks, 2500 square mil islands.
+- The copper is stored as Altium stores a pour: a region a piece (`PolygonIndex` the polygon's
+  index, `SubPolyIndex` its number, largest first), each saved with its shape-based twin. Pouring
+  again replaces it; `RemovePour(polygon)` takes it away. `PourAll` pours in `PourIndex` order, each
+  polygon clear of those poured before it.
+- Repouring Altium's boards gives the copper Altium poured to within half a percent of its area.
+  Pour after routing: copper added later does not move a pour (as in Altium), and
+  [the check](#check-the-copper) counts a polygon only by its poured copper.
+
 ## Check the copper
 
 `CheckCopper` finds what Altium's DRC would on the copper, from the board's rules:
@@ -120,6 +154,8 @@ if (!result.IsClean) Console.WriteLine(result);                 // e.g. "2 Unrou
   applied.
 - **The copper check** has no plane layers, keepouts, solder mask or silkscreen checks, and does not
   apply polygon connect styles (a pour's thermal reliefs are taken as poured).
+- **Pours** are solid only: a hatched polygon throws `NotSupportedException`. Plane layers are not
+  poured. Neck removal rounds the pour's outer corners to half the neck width.
 
 
 [Back to the index](README.md)

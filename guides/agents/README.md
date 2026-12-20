@@ -49,6 +49,7 @@ units, layer ids, diagnostics and the mistakes agents make most.
 | Nets, track widths per net, drills and annular rings | [pcb-review](pcb-review.md#nets-pads-tracks-and-vias) |
 | Read the design rules and check vias against them | [pcb-review: Design rules](pcb-review.md#design-rules) |
 | Find unrouted nets, shorts and clearance errors | [routing: Check the copper](routing.md#check-the-copper) |
+| Pour polygons (thermal reliefs, dead copper, islands) | [routing: Pour polygons](routing.md#pour-polygons) |
 | Components off the board or overlapping | [pcb-review](pcb-review.md#components-off-the-board-or-overlapping) |
 | Netlist, pins on a net, unconnected pins, single-pin nets | [projects-and-netlists](projects-and-netlists.md#build-the-netlist) |
 | Match board components to schematic components | [projects-and-netlists](projects-and-netlists.md#match-board-components-to-schematic-components) |
