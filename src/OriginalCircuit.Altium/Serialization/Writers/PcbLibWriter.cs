@@ -633,7 +633,7 @@ public sealed class PcbLibWriter
     // Reassembles a region's nested parameter block in Altium's canonical key order (no leading '|'),
     // from the region's typed fields. Optional keys (KEEPOUTRESTRICTIONS, PADINDEX) are emitted only
     // when present; any forward-compat AdditionalParameters follow.
-    private static string BuildRegionParamText(PcbRegion region, int? padIndex)
+    internal static string BuildRegionParamText(PcbRegion region, int? padIndex)
     {
         var ci = System.Globalization.CultureInfo.InvariantCulture;
         var pairs = new List<KeyValuePair<string, string>>();

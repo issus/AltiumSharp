@@ -72,6 +72,7 @@ public sealed class PcbDocWriter
 
         // Net names set or changed in code become net indexes (and new nets) before anything is written.
         document.ResolveNetNames();
+        SyncRegionTwins(document);
 
         WriteFileHeader(cf, document);
         WriteFileHeaderSix(cf, document);
@@ -643,6 +644,60 @@ public sealed class PcbDocWriter
             writer.Write((byte)6);
             PcbLibWriter.WriteFill(writer, (PcbFill)fill);
         });
+    }
+
+    // Altium stores every region twice: in Regions6 (arcs flattened) and, at the same position, in
+    // ShapeBasedRegions6. A region added in code gets a twin made from it, remade on every write so it follows
+    // the region; a twin whose region was removed goes with it.
+    private static void SyncRegionTwins(PcbDocument document)
+    {
+        // Only while the twins are all regions' twins: a shape-based region put in the list on its own is kept.
+        if (!document.RegionTwinsAligned) return;
+        var linked = new HashSet<PcbShapeBasedRegion>(ReferenceEqualityComparer.Instance);
+        foreach (var region in document.Regions.Cast<PcbRegion>())
+            if (region.ShapeBasedTwin is { } existing) linked.Add(existing);
+        if (document.ShapeBasedRegions.Any(t => !linked.Contains(t))) return;
+        var positions = new Dictionary<PcbPad, int>(ReferenceEqualityComparer.Instance);
+        var index = 0;
+        foreach (var pad in document.Pads) positions[(PcbPad)pad] = ++index;
+        var twins = new List<PcbShapeBasedRegion>(document.Regions.Count);
+        foreach (var region in document.Regions.Cast<PcbRegion>())
+        {
+            if (region.ShapeBasedTwin is not { IsGenerated: false })
+                region.ShapeBasedTwin = MakeTwin(region, PcbLibWriter.CustomShapePadIndex("the board", region, positions));
+            twins.Add(region.ShapeBasedTwin);
+        }
+        document.ShapeBasedRegions.Clear();
+        document.ShapeBasedRegions.AddRange(twins);
+    }
+
+    // The twin Altium writes for a region: the same header and properties, the outline as whole-unit vertices
+    // closed by repeating the first, and the holes as they are.
+    private static PcbShapeBasedRegion MakeTwin(PcbRegion region, int? padIndex)
+    {
+        var flags = PcbBinaryConstants.MergeFlags(region.RawFlags, PcbLibWriter.EncodeFlags(region.IsLocked, region.IsTentingTop,
+            region.IsTentingBottom, region.IsKeepout));
+        var twin = new PcbShapeBasedRegion
+        {
+            TypeByte = 11,
+            Layer = (byte)region.Layer,
+            Flags1 = (byte)(flags & 0xFF),
+            Flags2 = (byte)(flags >> 8),
+            NetIndex = region.NetIndex,
+            PolygonIndex = region.PolygonIndex,
+            ComponentIndex = region.ComponentIndex < 0 ? (ushort)0xFFFF : (ushort)region.ComponentIndex,
+            PropsInnerNulls = 1,
+            IsGenerated = true,
+        };
+        foreach (var pair in PcbLibWriter.BuildRegionParamText(region, padIndex).Split('|'))
+        {
+            var eq = pair.IndexOf('=');
+            twin.Properties.Add(eq < 0 ? new KeyValuePair<string, string?>(pair, null) : new(pair[..eq], pair[(eq + 1)..]));
+        }
+        twin.SetLineOutline(region.Outline);
+        foreach (var hole in region.Holes)
+            twin.Holes.Add(hole.Select(p => ((double)p.X.ToRaw(), (double)p.Y.ToRaw())).ToList());
+        return twin;
     }
 
     private static void WriteRegions(CompoundFileAccessor cf, PcbDocument document)

@@ -121,6 +121,13 @@ public sealed partial class PcbDocument : IPcbDocument
     /// <summary>Shape-based regions (ShapeBasedRegions6) — regions with arc-capable extended vertices.</summary>
     public List<PcbShapeBasedRegion> ShapeBasedRegions { get; } = new();
 
+    /// <summary>
+    /// Whether <see cref="ShapeBasedRegions"/> holds one twin per region, in region order, as every file Altium
+    /// writes does: then a region added in code gets its twin when the board is saved. False for a file read
+    /// with the two lists out of step, which is written back as it was.
+    /// </summary>
+    internal bool RegionTwinsAligned { get; set; } = true;
+
     /// <summary>Shape-based component bodies (ShapeBasedComponentBodies6) — same extended-vertex format.</summary>
     public List<PcbShapeBasedRegion> ShapeBasedComponentBodies { get; } = new();
 
@@ -604,7 +611,12 @@ public sealed partial class PcbDocument : IPcbDocument
 
     /// <summary>Removes a region from the document.</summary>
     /// <returns><see langword="true"/> if the region was found and removed; otherwise <see langword="false"/>.</returns>
-    public bool RemoveRegion(IPcbRegion region) => region is PcbRegion r && _regions.Remove(r);
+    public bool RemoveRegion(IPcbRegion region)
+    {
+        if (region is not PcbRegion r || !_regions.Remove(r)) return false;
+        if (r.ShapeBasedTwin is { } twin) ShapeBasedRegions.Remove(twin);
+        return true;
+    }
 
     /// <summary>Removes a fill from the document.</summary>
     /// <returns><see langword="true"/> if the fill was found and removed; otherwise <see langword="false"/>.</returns>
@@ -616,7 +628,22 @@ public sealed partial class PcbDocument : IPcbDocument
 
     /// <summary>Removes a polygon (copper pour) from the document.</summary>
     /// <returns><see langword="true"/> if the polygon was found and removed; otherwise <see langword="false"/>.</returns>
-    public bool RemovePolygon(PcbPolygon polygon) => _polygons.Remove(polygon);
+    /// <remarks>The copper Altium poured for it goes too, and later polygons' copper is renumbered to match.</remarks>
+    public bool RemovePolygon(PcbPolygon polygon)
+    {
+        var index = _polygons.IndexOf(polygon);
+        if (index < 0) return false;
+        _polygons.RemoveAt(index);
+        foreach (var region in _regions.Where(r => r.PolygonIndex == index).ToList()) RemoveRegion(region);
+        foreach (var region in _regions.Where(r => r.PolygonIndex != 0xFFFF && r.PolygonIndex > index))
+        {
+            region.PolygonIndex--;
+            if (region.ShapeBasedTwin is { } twin) twin.PolygonIndex = region.PolygonIndex;
+        }
+        foreach (var twin in ShapeBasedRegions.Where(t => t.PolygonIndex != 0xFFFF && t.PolygonIndex > index && !_regions.Any(r => r.ShapeBasedTwin == t)))
+            twin.PolygonIndex--;
+        return true;
+    }
 
     /// <summary>
     /// Removes every primitive of type <typeparamref name="T"/> matching <paramref name="predicate"/>
@@ -638,6 +665,14 @@ public sealed partial class PcbDocument : IPcbDocument
             // Components own primitives by position, so remove them one at a time to keep the rest consistent.
             var doomed = _components.Where(c => predicate((T)(object)c)).ToList();
             foreach (var component in doomed) RemoveComponent(component);
+            return doomed.Count;
+        }
+        if (typeof(T) == typeof(PcbPolygon) || typeof(T) == typeof(PcbRegion))
+        {
+            // A polygon takes its poured copper and renumbers the rest; a region takes its shape-based twin.
+            var doomed = GetPrimitiveBackingList<T>().Where(predicate).ToList();
+            foreach (var item in doomed)
+                if (item is PcbPolygon polygon) RemovePolygon(polygon); else RemoveRegion((PcbRegion)(object)item);
             return doomed.Count;
         }
 

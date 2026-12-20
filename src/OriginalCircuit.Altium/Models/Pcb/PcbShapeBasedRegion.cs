@@ -116,7 +116,15 @@ public sealed class PcbShapeBasedRegion : IPrimitive
         Outline.Clear();
         foreach (var p in points)
             Outline.Add(new PcbExtendedVertex { X = p.X.ToRaw(), Y = p.Y.ToRaw() }); // IsRoundRaw = 0 (line segment)
+        // Altium closes a shape-based outline by repeating its first vertex; without it the last edge is lost.
+        if (points.Count > 0 && points[^1] != points[0])
+            Outline.Add(new PcbExtendedVertex { X = points[0].X.ToRaw(), Y = points[0].Y.ToRaw() });
     }
+
+    /// <summary>
+    /// Made by the writer from its region (a region added in code), and so remade from the region on each write.
+    /// </summary>
+    internal bool IsGenerated { get; set; }
 
     /// <summary>
     /// Moves this shape-based region/body by the given offset, shifting every outline and hole vertex

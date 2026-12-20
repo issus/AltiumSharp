@@ -35,7 +35,8 @@ public sealed class PcbDocRegionTwinSyncTests
         };
         region.SetOutline(pts);
 
-        Assert.Equal(pts.Length, twin.Outline.Count);
+        Assert.Equal(pts.Length + 1, twin.Outline.Count);   // closed by repeating the first vertex, as Altium stores it
+        Assert.Equal((twin.Outline[0].X, twin.Outline[0].Y), (twin.Outline[^1].X, twin.Outline[^1].Y));
         for (var i = 0; i < pts.Length; i++)
         {
             Assert.Equal(pts[i].X.ToRaw(), twin.Outline[i].X);
@@ -145,5 +146,76 @@ public sealed class PcbDocRegionTwinSyncTests
             minY = Math.Min(minY, v.Y); maxY = Math.Max(maxY, v.Y);
         }
         return (minX, minY, maxX, maxY);
+    }
+
+    private static PcbDocument Reread(PcbDocument board)
+    {
+        using var stream = new MemoryStream();
+        new PcbDocWriter().Write(board, stream);
+        stream.Position = 0;
+        return new PcbDocReader().Read(stream);
+    }
+
+    [Fact]
+    public void A_region_added_in_code_is_saved_with_the_twin_Altium_writes()
+    {
+        var board = AltiumLibrary.CreateBlankPcbDoc();
+        var copper = PcbRegion.Create().OnLayer(1)
+            .AddPoint(Coord.Zero, Coord.Zero).AddPoint(Coord.FromMm(4), Coord.Zero).AddPoint(Coord.FromMm(4), Coord.FromMm(3))
+            .Build();
+        copper.Holes.Add(new List<CoordPoint> { new(Coord.FromMm(2), Coord.FromMm(0.5)), new(Coord.FromMm(3), Coord.FromMm(0.5)), new(Coord.FromMm(3), Coord.FromMm(1)) });
+        copper.NetIndex = board.GetOrAddNet("GND");
+        board.AddRegion(copper);
+
+        var reread = Reread(board);
+
+        var twin = Assert.Single(reread.ShapeBasedRegions);
+        Assert.Equal((1, reread.Nets.ToList().FindIndex(n => n.Name == "GND")), (twin.Layer, twin.NetIndex));
+        Assert.Equal(4, twin.Outline.Count);                                    // three corners, closed
+        Assert.Equal((twin.Outline[0].X, twin.Outline[0].Y), (twin.Outline[3].X, twin.Outline[3].Y));
+        Assert.Single(twin.Holes);
+        Assert.Equal("TOP", twin.GetProperty("V7_LAYER"));
+        Assert.Same(reread.ShapeBasedRegions[0], ((PcbRegion)reread.Regions[0]).ShapeBasedTwin);   // aligned again
+    }
+
+    [Fact]
+    public void A_removed_region_takes_its_twin_with_it()
+    {
+        var board = AltiumLibrary.CreateBlankPcbDoc();
+        foreach (var layer in new[] { 1, 32 })
+            board.AddRegion(PcbRegion.Create().OnLayer(layer)
+                .AddPoint(Coord.Zero, Coord.Zero).AddPoint(Coord.OneMm, Coord.Zero).AddPoint(Coord.OneMm, Coord.OneMm).Build());
+        var reread = Reread(board);
+
+        reread.RemoveRegion(reread.Regions[0]);
+        var again = Reread(reread);
+
+        Assert.Equal(32, Assert.Single(again.ShapeBasedRegions).Layer);
+    }
+
+    [Fact]
+    public void A_removed_polygon_takes_its_poured_copper_and_renumbers_the_rest()
+    {
+        var board = AltiumLibrary.CreateBlankPcbDoc();
+        PcbRegion Pour(ushort polygon)
+        {
+            var region = PcbRegion.Create().OnLayer(1)
+                .AddPoint(Coord.Zero, Coord.Zero).AddPoint(Coord.OneMm, Coord.Zero).AddPoint(Coord.OneMm, Coord.OneMm).Build();
+            region.PolygonIndex = polygon;
+            return region;
+        }
+        var first = new PcbPolygon { Layer = 1, Net = "GND" };
+        var second = new PcbPolygon { Layer = 1, Net = "VCC" };
+        board.AddPolygon(first);
+        board.AddPolygon(second);
+        board.AddRegion(Pour(0));
+        board.AddRegion(Pour(1));
+        var reread = Reread(board);
+
+        reread.RemovePolygon(reread.Polygons.Cast<PcbPolygon>().First());
+        var again = Reread(reread);
+
+        Assert.Equal(0, ((PcbRegion)Assert.Single(again.Regions)).PolygonIndex);
+        Assert.Equal(0, Assert.Single(again.ShapeBasedRegions).PolygonIndex);
     }
 }

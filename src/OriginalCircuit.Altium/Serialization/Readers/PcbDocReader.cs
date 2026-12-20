@@ -207,7 +207,10 @@ public sealed class PcbDocReader
     private static void LinkShapeBasedTwins(PcbDocument document)
     {
         if (document.Regions.Count != document.ShapeBasedRegions.Count)
+        {
+            document.RegionTwinsAligned = false;
             return;
+        }
         for (var i = 0; i < document.Regions.Count; i++)
             if (document.Regions[i] is PcbRegion region)
                 region.ShapeBasedTwin = document.ShapeBasedRegions[i];

@@ -59,6 +59,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- A region added to a board in code was saved only in Regions6, without the ShapeBasedRegions6 copy Altium writes beside every region; it now gets one. A region outline changed in code lost its closing edge in that copy. Removing a region now removes its copy, and removing a polygon removes the copper poured for it and renumbers later polygons' copper.
 - The Supply Nets rules a board update adds had the net scope `DifferentNets`; Altium now writes `AnyNet`, and replaced each rule on its next update. They are now made as Altium makes them.
 - A placed footprint's designator went above everything in the footprint, measuring a `.Designator` special string as the word rather than the designator it shows; a footprint with one running up its assembly layer had its designator far above the part. Special strings are now measured as shown, here and when spacing new parts beside the board.
 - A DbLib whose connection string is other text (a library not yet set up holds a download note there) failed with the connection string parser's own `ArgumentException`; `DbLibConnectionString` and `DbLibDatabase.OpenSqlServer` now throw a `FormatException` that says what is wrong, without repeating the text.
