@@ -64,6 +64,18 @@ public sealed class DbLibDatabaseTests : IDisposable
         Assert.Throws<NotSupportedException>(() => DbLibConnectionString.ToSqlClient(access));
     }
 
+    [Fact]
+    public void A_library_not_yet_set_up_says_its_connection_string_is_not_one()
+    {
+        // As a downloadable library ships: a note where the connection string goes.
+        const string placeholder = "Download from https://example.com/";
+
+        var ex = Assert.Throws<FormatException>(() => DbLibConnectionString.ToSqlClient(placeholder));
+        Assert.Contains("not a list of Key=Value settings", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(placeholder, ex.Message, StringComparison.Ordinal);
+        Assert.Throws<FormatException>(() => DbLibConnectionString.Provider(placeholder));
+    }
+
     // The test DbLib's Resistors table in SQLite, with its symbol library beside the DbLib.
     private async Task<DbLibDatabase> OpenAsync()
     {

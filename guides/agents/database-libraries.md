@@ -133,7 +133,8 @@ The row's keys are the database's column names, as the DbLib's field maps name t
 - **Lookups by key.** Parts are found by key only. A table's `UserWhere` condition is not
   applied, and there is no query builder; for other searches, stream the table.
 - **SQL Server only.** `OpenSqlServer` translates SQL Server OLE DB strings only. Other
-  providers need a `DbConnection` of your own.
+  providers need a `DbConnection` of your own. A DbLib that hasn't been set up, holding other
+  text where its connection string goes, throws a `FormatException`.
 - **Symbols only.** Placement puts the symbol on the sheet and links its footprints. Putting the
   footprint on a board is a separate step (see [boards](pcb-documents.md)).
 

@@ -11,11 +11,27 @@ namespace OriginalCircuit.Altium.Database;
 public static class DbLibConnectionString
 {
     /// <summary>The OLE DB provider a connection string names (<c>MSOLEDBSQL19</c>, <c>SQLNCLI11.1</c>...), or null.</summary>
+    /// <exception cref="FormatException">The text is not a connection string.</exception>
     public static string? Provider(string oleDbConnectionString)
     {
         ArgumentNullException.ThrowIfNull(oleDbConnectionString);
-        var builder = new DbConnectionStringBuilder { ConnectionString = oleDbConnectionString };
-        return builder.TryGetValue("Provider", out var provider) ? provider?.ToString() : null;
+        return Parse(oleDbConnectionString).TryGetValue("Provider", out var provider) ? provider?.ToString() : null;
+    }
+
+    // The connection string's settings. Its text is left out of the error, as it may hold a password.
+    private static DbConnectionStringBuilder Parse(string connectionString)
+    {
+        try
+        {
+            return new DbConnectionStringBuilder { ConnectionString = connectionString };
+        }
+        catch (ArgumentException ex)
+        {
+            throw new FormatException(
+                "The DbLib's connection string is not a list of Key=Value settings. A library that has not been set up may " +
+                "hold other text there, such as where to download the database; set the connection in Altium Designer, " +
+                "or open the database with a connection of your own.", ex);
+        }
     }
 
     /// <summary>Whether a connection string's OLE DB provider is one of SQL Server's.</summary>
@@ -35,6 +51,7 @@ public static class DbLibConnectionString
     /// </summary>
     /// <exception cref="NotSupportedException">The provider is not SQL Server's (an Access or Excel database, say);
     /// open such a database with a connection of your own (see <see cref="DbLibDatabase(Models.Database.DbLibFile, DbConnection, bool)"/>).</exception>
+    /// <exception cref="FormatException">The text is not a connection string.</exception>
     public static string ToSqlClient(string oleDbConnectionString)
     {
         ArgumentNullException.ThrowIfNull(oleDbConnectionString);
@@ -42,7 +59,7 @@ public static class DbLibConnectionString
             throw new NotSupportedException(
                 $"The DbLib connects through the OLE DB provider '{Provider(oleDbConnectionString)}', which is not SQL Server's; open its database with a connection of your own.");
 
-        var ole = new DbConnectionStringBuilder { ConnectionString = oleDbConnectionString };
+        var ole = Parse(oleDbConnectionString);
         // Encryption as the provider does it unless the string says otherwise: MSOLEDBSQL 19 and later encrypt by
         // default and check the server's certificate; SQLOLEDB, SQL Native Client and MSOLEDBSQL 18 encrypt only
         // when the server asks, as SqlClient's Optional does.

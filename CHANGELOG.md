@@ -57,6 +57,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- A DbLib whose connection string is other text (a library not yet set up holds a download note there) failed with the connection string parser's own `ArgumentException`; `DbLibConnectionString` and `DbLibDatabase.OpenSqlServer` now throw a `FormatException` that says what is wrong, without repeating the text.
 - New parts a board update puts beside the board were spaced by their pads alone, so their silkscreen and designators overlapped the next part. They are now spaced by everything they show.
 - An Un-Routed Net rule lost its `CHECKBADCONNECTIONS` field when a board from recent Altium was saved; `PcbUnRoutedNetRule.CheckBadConnections` reads and keeps it.
 - A net label did not join a power port of the same name on its sheet; Altium puts both on one net.
