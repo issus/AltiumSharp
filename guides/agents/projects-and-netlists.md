@@ -263,13 +263,15 @@ var singlePinNets = netlist.Nets.Where(n => n.Pins.Count == 1 && n.NoErcs.Count 
 ## Create a project file
 
 ```csharp
-var newProject = AltiumLibrary.CreateProject();
-newProject.AddDocument("Sheet1.SchDoc");
-newProject.AddDocument("Board.PcbDoc");
+var newProject = AltiumLibrary.CreateProject();            // with the settings Altium gives a new project
+newProject.AddDocument("Sheet1.SchDoc", sheet.UniqueId);  // listed under the document's own id
+newProject.AddDocument("Board.PcbDoc", board.UniqueId);
 await newProject.SaveAsync("New.PrjPcb");
 ```
 
-Document paths are relative to the project file. Saving keeps every section of a loaded project,
+`CreateProject` starts from a blank project Altium Designer saved: its options, error checks,
+class generation and outputs. Ports don't name nets there (`AllowPortNetNames=0`), as in any new
+Altium project. Document paths are relative to the project file. Saving keeps every section of a loaded project,
 so an opened project can be edited and saved back.
 
 ## Limits

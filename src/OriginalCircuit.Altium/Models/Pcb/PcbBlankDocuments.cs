@@ -8,7 +8,8 @@ namespace OriginalCircuit.Altium.Models.Pcb;
 /// (2 and 4 copper layers, and 6 with the layer stack set to JLCPCB's JLC06161H-3313 and its published thicknesses,
 /// Dk and Df) and embedded in this assembly. Each was saved untouched; only its machine's values were then
 /// replaced: <c>FILENAME</c> emptied, and <c>2DCONFIGFULLFILENAME</c> (the path of the user's view configuration file)
-/// set to <c>(Not Saved)</c>, as Altium writes for the 3D one. Every other stream is Altium's, byte for byte.
+/// set to <c>(Not Saved)</c>, as Altium writes for the 3D one. Every other stream is Altium's, byte for byte; a
+/// board made from one gets a fresh <c>UNIQUEID</c>, as each new document Altium makes does.
 /// </summary>
 internal static class PcbBlankDocuments
 {
@@ -24,6 +25,8 @@ internal static class PcbBlankDocuments
         var name = $"OriginalCircuit.Altium.Templates.Blank{copperLayers}L.PcbDoc";
         using var stream = typeof(PcbBlankDocuments).Assembly.GetManifestResourceStream(name)
             ?? throw new InvalidOperationException($"The embedded blank '{name}' is missing.");
-        return new PcbDocReader().Read(stream);
+        var document = new PcbDocReader().Read(stream);
+        document.UniqueId = AltiumUniqueId.New();   // each new board is a document of its own
+        return document;
     }
 }

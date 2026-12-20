@@ -88,6 +88,10 @@ public sealed class BlankPcbDocTests
 
         Assert.Single(a.Nets);
         Assert.Empty(b.Nets);
+        // Each a document of its own, with its own UniqueID in its board record.
+        Assert.Matches("^[A-Z]{8}$", a.UniqueId);
+        Assert.NotEqual(a.UniqueId, b.UniqueId);
+        Assert.Equal(a.UniqueId, a.BoardParameters!["UNIQUEID"]);
     }
 
     // Saved and read back, the blank keeps its board record, rules and leaders.

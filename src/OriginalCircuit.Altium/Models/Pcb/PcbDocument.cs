@@ -199,6 +199,29 @@ public sealed partial class PcbDocument : IPcbDocument
     }
 
     /// <summary>
+    /// The document's UniqueID, stored in its board record (<c>UNIQUEID</c>): eight letters, fresh for a blank board
+    /// and as read for one read. A project lists it as the document's <c>DocumentUniqueId</c>
+    /// (see <see cref="Models.Project.AltiumProject.AddDocument(string, string?)"/>). Null when the board record has none.
+    /// </summary>
+    public string? UniqueId
+    {
+        get => BoardParametersOrdered?.FirstOrDefault(kv => kv.Key.Equals("UNIQUEID", StringComparison.OrdinalIgnoreCase)).Value
+            ?? (BoardParameters is { } parameters && parameters.TryGetValue("UNIQUEID", out var id) ? id : null);
+        set
+        {
+            ArgumentException.ThrowIfNullOrEmpty(value);
+            BoardParameters ??= new Dictionary<string, string>();
+            BoardParameters["UNIQUEID"] = value;
+            if (BoardParametersOrdered is { } ordered)
+            {
+                var at = ordered.FindIndex(kv => kv.Key.Equals("UNIQUEID", StringComparison.OrdinalIgnoreCase));
+                if (at >= 0) ordered[at] = new KeyValuePair<string, string>(ordered[at].Key, value);
+                else ordered.Add(new KeyValuePair<string, string>("UNIQUEID", value));
+            }
+        }
+    }
+
+    /// <summary>
     /// Sets the board outline to <paramref name="rectangle"/>, its corners rounded to
     /// <paramref name="cornerRadius"/> (arc edges, as Altium draws a rounded board). See
     /// <see cref="SetBoardOutline(IEnumerable{CoordPoint})"/> for what is updated.

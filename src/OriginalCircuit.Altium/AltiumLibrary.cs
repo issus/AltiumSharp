@@ -244,13 +244,17 @@ public static class AltiumLibrary
     }
 
     /// <summary>
-    /// Creates a new empty PCB project with a default <c>[Design]</c> section.
+    /// Creates a new empty PCB project with the settings Altium Designer gives one (File » New » Project): its project
+    /// options, error and connection checks, class generation, comparison and output settings, read from a blank
+    /// project Altium Designer saved. Its outputs print to <c>Microsoft Print to PDF</c>; Altium uses the default
+    /// printer when that one is missing.
     /// </summary>
     public static AltiumProject CreateProject()
     {
-        var project = new AltiumProject();
-        project.Design.Version = "1.0";
-        return project;
+        const string name = "OriginalCircuit.Altium.Templates.Blank.PrjPcb";
+        using var stream = typeof(AltiumLibrary).Assembly.GetManifestResourceStream(name)
+            ?? throw new InvalidOperationException($"The embedded blank '{name}' is missing.");
+        return new PrjPcbReader().Read(stream);
     }
 
     /// <summary>

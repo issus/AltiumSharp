@@ -153,9 +153,15 @@ public sealed class AltiumProject
 
     /// <summary>
     /// Appends a new <c>[DocumentN]</c> section referencing <paramref name="documentPath"/> (relative
-    /// to the project directory) with Altium's default per-document settings, and returns it.
+    /// to the project directory) with Altium's default per-document settings, and returns it. A schematic is
+    /// annotated after the schematics already in the project (<c>AnnotateOrder</c>).
     /// </summary>
-    public ProjectDocument AddDocument(string documentPath)
+    /// <param name="documentPath">The document's path, relative to the project's folder.</param>
+    /// <param name="documentUniqueId">
+    /// The document's own UniqueID (<see cref="Sch.SchDocument.UniqueId"/>, <see cref="Pcb.PcbDocument.UniqueId"/>),
+    /// which Altium lists as its <c>DocumentUniqueId</c>; empty when null.
+    /// </param>
+    public ProjectDocument AddDocument(string documentPath, string? documentUniqueId = null)
     {
         if (string.IsNullOrWhiteSpace(documentPath))
             throw new ArgumentException("Document path must be provided.", nameof(documentPath));
@@ -168,7 +174,10 @@ public sealed class AltiumProject
         section.Add("AnnotationIndexControlEnabled", "0");
         section.Add("AnnotateSuffix", "");
         section.Add("AnnotateScope", "All");
-        section.Add("AnnotateOrder", "-1");
+        var isSchematic = documentPath.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase);
+        section.Add("AnnotateOrder", isSchematic
+            ? Documents.Count(d => d.Kind == ProjectDocumentKind.Schematic).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : "-1");
         section.Add("DoLibraryUpdate", "1");
         section.Add("DoDatabaseUpdate", "1");
         section.Add("ClassGenCCAutoEnabled", "1");
@@ -176,7 +185,7 @@ public sealed class AltiumProject
         section.Add("ClassGenNCAutoScope", "None");
         section.Add("DItemRevisionGUID", "");
         section.Add("GenerateClassCluster", "0");
-        section.Add("DocumentUniqueId", "");
+        section.Add("DocumentUniqueId", documentUniqueId ?? "");
 
         // Insert after the last existing Document section (or after [Preferences]/[Design]) to keep
         // documents grouped, matching how Altium lays the file out.

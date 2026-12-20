@@ -384,6 +384,38 @@ public sealed class ProjectFileTests
     }
 
     [Fact]
+    public void CreateProject_HasTheSettingsAltiumGivesANewProject()
+    {
+        var project = AltiumLibrary.CreateProject();
+
+        // As Altium Designer saved File » New » Project: a UTF-8 file with a BOM and CRLF lines, and every section.
+        var text = Encoding.UTF8.GetString(new PrjPcbWriter().SerializeToBytes(project));
+        Assert.StartsWith("\uFEFF[Design]\r\nVersion=1.0\r\n", text, StringComparison.Ordinal);
+        Assert.Equal(new[] { "Design", "Preferences", "Configuration1" }, project.Sections.Take(3).Select(s => s.Name));
+        Assert.Equal(10, project.Sections.Count(s => s.Name.StartsWith("OutputGroup", StringComparison.Ordinal)));
+        Assert.All(new[] { "Electrical Rules Check", "ERC Connection Matrix", "Annotate", "PrjClassGen", "Comparison Options" },
+            name => Assert.NotNull(project.GetSection(name)));
+        Assert.Equal("0", project.GetSection("Design")!.Get("AllowPortNetNames"));
+        Assert.Equal("1", project.GetSection("PrjClassGen")!.Get("NetClassManualEnabled"));
+        Assert.DoesNotContain("VersaLink", text, StringComparison.Ordinal);   // no one machine's printer
+        Assert.Empty(project.Documents);
+    }
+
+    [Fact]
+    public void AddDocument_ListsDocumentsAfterThePreferencesAndOrdersTheSchematics()
+    {
+        var project = AltiumLibrary.CreateProject();
+        var a = project.AddDocument("A.SchDoc", "AAAAAAAA");
+        var board = project.AddDocument("Board.PcbDoc");
+        var b = project.AddDocument("B.SchDoc");
+
+        Assert.Equal(new[] { "Design", "Preferences", "Document1", "Document2", "Document3", "Configuration1" },
+            project.Sections.Take(6).Select(s => s.Name));
+        Assert.Equal(("0", "-1", "1"), (a.Section.Get("AnnotateOrder"), board.Section.Get("AnnotateOrder"), b.Section.Get("AnnotateOrder")));
+        Assert.Equal(("AAAAAAAA", ""), (a.DocumentUniqueId, b.DocumentUniqueId));
+    }
+
+    [Fact]
     public void AddDocument_AssignsSequentialSectionNames()
     {
         var project = AltiumLibrary.CreateProject();

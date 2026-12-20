@@ -212,14 +212,18 @@ public sealed class ProjectRecipes : AgentGuideTest
     [Fact]
     public async Task Create_a_project_file()
     {
-        var newProject = AltiumLibrary.CreateProject();
-        newProject.AddDocument("Overview.SchDoc");
-        newProject.AddDocument("MAX5719 Breakout.PcbDoc");
+        var sheet = new SchDocument();
+        var board = AltiumLibrary.CreateBlankPcbDoc();
+
+        var newProject = AltiumLibrary.CreateProject();            // with the settings Altium gives a new project
+        newProject.AddDocument("Overview.SchDoc", sheet.UniqueId);  // listed under the document's own id
+        newProject.AddDocument("MAX5719 Breakout.PcbDoc", board.UniqueId);
         await newProject.SaveAsync(Output("New.PrjPcb"));
 
         var reopened = await AltiumLibrary.OpenProjectAsync(Output("New.PrjPcb"));
         Assert.Equal(new[] { "Overview.SchDoc", "MAX5719 Breakout.PcbDoc" }, reopened.Documents.Select(d => d.DocumentPath));
         Assert.Equal(new[] { ProjectDocumentKind.Schematic, ProjectDocumentKind.Pcb }, reopened.Documents.Select(d => d.Kind));
         Assert.Equal(Output("New.PrjPcb"), newProject.FilePath);
+        Assert.Equal(sheet.UniqueId, reopened.Documents[0].DocumentUniqueId);
     }
 }

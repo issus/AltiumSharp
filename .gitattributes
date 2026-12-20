@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Templates Altium Designer saved are kept byte for byte (a project file has CRLF lines)
+src/OriginalCircuit.Altium/Templates/** -text
