@@ -30,6 +30,7 @@
 - [Routing a Board](#routing-a-board)
   - [Design Rules](#design-rules)
   - [Routing Tracks and Vias](#routing-tracks-and-vias)
+  - [Checking the Copper](#checking-the-copper)
 - [Modifying Files](#modifying-files)
 - [Rendering](#rendering)
   - [Raster (PNG and JPEG)](#raster-png-and-jpeg)
@@ -1207,6 +1208,42 @@ PcbRoute fromPoint = board.Route(start, "GND", layer: 1);
 | `To(point, bend)` / `To(pad, bend)` | Adds tracks; `PcbBend.Direct`, `HorizontalFirst`, `VerticalFirst`, `DiagonalFirst`, `DiagonalLast` |
 | `Via(toLayer)` | Adds a through via (top to bottom copper) and switches layer |
 | `Tracks`, `Vias` | What the route added to the board |
+
+### Checking the Copper
+
+```csharp
+PcbCheckResult result = board.CheckCopper();
+bool clean = result.IsClean;                                    // no errors (warnings allowed)
+foreach (var f in result.Of(PcbCheckKind.Clearance))
+    Console.WriteLine($"{f.Message}: {f.Actual?.ToMm()} < {f.Required?.ToMm()} mm ({f.Rule?.Name})");
+```
+
+| `PcbCheckKind` | Found when |
+|----------------|------------|
+| `Unrouted` | Pads of a net that no copper joins (one per missing connection) |
+| `Short` | Copper of two nets touches |
+| `Clearance` | Copper closer than its Clearance rule (with the rule's `NetScope`) |
+| `Width` | A track or arc outside its Width rule's minimum and maximum |
+| `Via` | A via's diameter or hole outside its RoutingVias rule |
+| `BoardEdge` | Copper off the board, across its edge or nearer than a BoardOutlineClearance rule |
+| `NoNet` | Copper with no net touches copper of a net |
+| `Isolated` | Warning: copper of a net reaching none of its pads |
+| `UnpouredPolygon` | Warning: a polygon with no poured copper |
+
+| `PcbCheckResult` member | Description |
+|-------------------------|-------------|
+| `Findings`, `Errors` | Everything found; the findings that are not warnings |
+| `Of(kind)` | The findings of one kind |
+| `IsClean` | True when there are no errors |
+| `Notes` | What was not checked (texts on copper, rules with unsupported scopes) |
+
+| `PcbCheckFinding` member | Description |
+|--------------------------|-------------|
+| `Kind`, `IsWarning`, `Message` | What was found, in Altium's terms |
+| `First`, `Second` | The primitives involved (`Second` null for one-object findings) |
+| `Location`, `Layer` | Where (layer 0 for findings not on one layer) |
+| `Net`, `OtherNet` | Their nets |
+| `Rule`, `Actual`, `Required` | The rule broken and the measured and required values |
 
 ## Modifying Files
 

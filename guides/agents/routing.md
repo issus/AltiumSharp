@@ -76,11 +76,50 @@ Console.WriteLine($"{route.Tracks.Count} tracks at {route.Width.ToMm()} mm; via 
   `board.Route(pad, layer: 32)`. `board.Route(point, net, layer)` starts anywhere.
 - Vias run from the top copper layer to the bottom. Every track and via is added to the board as
   it is drawn; `route.Tracks` and `route.Vias` list them.
-- Nothing checks the route against other copper as it goes.
+- Nothing checks the route against other copper as it goes: [check the copper](#check-the-copper)
+  when the routing is done.
+
+## Check the copper
+
+`CheckCopper` finds what Altium's DRC would on the copper, from the board's rules:
+
+```csharp
+var result = board.CheckCopper();
+foreach (var finding in result.Findings)
+    Console.WriteLine($"{finding.Kind}: {finding.Message}");
+if (!result.IsClean) Console.WriteLine(result);                 // e.g. "2 Unrouted, 1 Clearance"
+```
+
+| Kind | Found when |
+|------|------------|
+| `Unrouted` | Pads of one net no copper joins: one finding for each connection Altium would draw a ratsnest line for, nearest pads first |
+| `Short` | Copper of two nets touches |
+| `Clearance` | Copper of two nets (or as the rule's `NetScope` says) is closer than the Clearance rule for the pair |
+| `Width` | A track or arc is narrower or wider than its Width rule allows |
+| `Via` | A via's diameter or hole is outside its RoutingVias rule |
+| `BoardEdge` | Copper is off the board, crosses its edge or is nearer it than a BoardOutlineClearance rule |
+| `NoNet` | Copper with no net touches copper of a net |
+| `Isolated` (warning) | Copper of a net reaches none of the net's pads |
+| `UnpouredPolygon` (warning) | A polygon has no poured copper, so joins nothing |
+
+- Each finding has the primitives (`First`, `Second`), `Location`, `Net`, `OtherNet`, `Layer`, the
+  `Rule` broken and the `Actual` and `Required` values. `result.Of(kind)` picks one kind;
+  `result.Errors` leaves out the warnings; `IsClean` is true when there are no errors.
+- A polygon joins pads only through its poured copper (the regions Altium stores for it). A board
+  Altium poured is checked as poured.
+- Pads are checked with their shapes on each layer (rectangles, rounded rectangles, octagons,
+  rounds, custom shapes), vias only on the layers they reach. Gaps within a micron or so of a
+  rule pass, as in Altium, where pours and 45-degree corners sit exactly on the gap.
+- `IgnorePadToPadClearanceInFootprint` on a Clearance rule is honoured.
+- `result.Notes` says what was not checked: texts on copper layers, and rules whose scopes use terms
+  `ScopeMatches` does not understand.
 
 ## Limits
 
 - **Rules about one or two objects.** Rules for lengths, fanout and testpoints are read and saved, not
   applied.
+- **The copper check** has no plane layers, keepouts, solder mask or silkscreen checks, and does not
+  apply polygon connect styles (a pour's thermal reliefs are taken as poured).
+
 
 [Back to the index](README.md)

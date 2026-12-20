@@ -54,4 +54,17 @@ public sealed class RoutingRecipes : AgentGuideTest
         Assert.Equal(new CoordPoint(Coord.FromMm(11.5), ic1.Location.Y), route.Tracks[1].End);
         Assert.Equal(32, gnd.Layer);
     }
+
+    [Fact]
+    public void Check_the_copper()
+    {
+        var board = PcbRouteTests.Board();                     // C1 and J1, nothing routed yet
+
+        var result = board.CheckCopper();
+        foreach (var finding in result.Findings)
+            Console.WriteLine($"{finding.Kind}: {finding.Message}");
+        if (!result.IsClean) Console.WriteLine(result);                 // e.g. "2 Unrouted, 1 Clearance"
+
+        Assert.Equal(2, result.Of(PcbCheckKind.Unrouted).Count());
+    }
 }

@@ -247,8 +247,8 @@ await new RasterRenderer().RenderAsync(reread, "Board.png", new RenderOptions { 
 
 - No autorouter, no interactive routing, no push-and-shove: you place every track and via.
 - No polygon pouring: new or moved pours have no copper until repoured in Altium Designer.
-- No DRC and no connectivity check: clearances, unrouted nets, shorts and rule violations are not
-  found. Design rules are stored, not evaluated.
+- The design rule check covers copper only: [`CheckCopper`](routing.md#check-the-copper) finds
+  unrouted connections, shorts and clearance, width, via and board-edge errors.
 - Changes from a schematic aren't automatic: build a board's parts, nets, classes and supply rules from its
   project with [PcbUpdate](schematic-to-board.md).
 - A part placed on a board cannot be copied (`Copy` throws); place its library footprint again.

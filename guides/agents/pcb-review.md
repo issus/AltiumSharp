@@ -2,8 +2,10 @@
 
 How to pull the facts a design review needs out of a board: size, stack-up, parts and their
 placement, nets, drills, track widths, design rules, polygons and silkscreen. The library reads
-these values; it does not run Altium's design rule check, so every check below is a few lines of
-your own code over the model. Read [start-here.md](start-here.md) first.
+these values, and every check below is a few lines of your own code over the model. For unrouted
+nets, shorts, clearances and the width and via rules, `board.CheckCopper()` does Altium's copper
+checks for you: see [Routing: check the copper](routing.md#check-the-copper). Read
+[start-here.md](start-here.md) first.
 
 ## Open the board
 
@@ -120,7 +122,8 @@ foreach (var net in board.Nets.OrderBy(n => n.Name))
 
 - Arcs, fills and regions have `Net` and `NetIndex` too. A net joined only by a polygon pour has no
   tracks; check `board.Polygons` before calling it unrouted.
-- The library does not trace connectivity. "Has tracks" does not mean "fully routed".
+- "Has tracks" does not mean "fully routed": `board.CheckCopper().Of(PcbCheckKind.Unrouted)` lists the
+  connections no copper makes ([check the copper](routing.md#check-the-copper)).
 - Classes (net, component and other classes) are in `board.Classes`, differential pairs in
   `board.DifferentialPairs`.
 
@@ -328,11 +331,9 @@ Console.WriteLine($"{poured} poured copper regions");
 
 ## Limits
 
-- **No design rule check.** The library reads rules; it does not apply them. Clearance between
-  copper of different nets, silk-to-mask, solder-mask slivers, acid traps and similar checks need
-  geometry you write yourself.
-- **No connectivity.** Nets come from the `NetIndex` stored on each primitive. Whether a net's
-  copper actually connects, or is shorted to another, is not computed.
+- **Copper checks only.** `CheckCopper` finds unrouted connections, shorts, clearance, width, via and
+  board-edge errors. Silk-to-mask, solder-mask slivers, acid traps and similar checks need geometry you
+  write yourself.
 - **Mechanical layer kinds only where Altium saved them.** `board.MechanicalLayers` gives each
   layer's kind (courtyard, assembly, 3D body) and its pair, as the board's settings hold them; a
   board whose layers were never given a kind says nothing about which is the courtyard.

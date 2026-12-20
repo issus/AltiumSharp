@@ -1,0 +1,163 @@
+using OriginalCircuit.Altium.Models.Pcb;
+using OriginalCircuit.Eda.Primitives;
+
+namespace OriginalCircuit.Altium.Tests;
+
+/// <summary><see cref="PcbDocument.CheckCopper"/>: unrouted connections, shorts, clearances and the other rules.</summary>
+public sealed class PcbCopperCheckTests
+{
+    private static string Root => Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "..", "..", "..", "..", ".."));
+    private static CoordPoint Mm(double x, double y) => new(Coord.FromMm(x), Coord.FromMm(y));
+
+    // C1 at (5, 5) and J1 at (20, 5) on VIN and GND (see PcbRouteTests), on a 30 x 15 mm board.
+    private static PcbDocument Board()
+    {
+        var board = PcbRouteTests.Board();
+        board.SetBoardOutline(new CoordRect(Coord.Zero, Coord.Zero, Coord.FromMm(30), Coord.FromMm(15)));
+        return board;
+    }
+
+    [Fact]
+    public void Pads_of_a_net_not_yet_joined_are_unrouted_until_routed()
+    {
+        var board = Board();
+        Assert.Equal(new[] { "Unrouted GND: C1.2 to J1.2 (15.470 mm apart)", "Unrouted VIN: C1.1 to J1.1 (14.530 mm apart)" },
+            board.CheckCopper().Findings.Select(f => f.Message).Order());
+
+        board.Route(board.FindPad("C1", "1")!).To(Mm(4.2, 8)).To(board.FindPad("J1", "1")!, PcbBend.HorizontalFirst);
+        board.Route(board.FindPad("C1", "2")!).To(Mm(5.8, 3)).Via(32).To(Mm(21.27, 3)).To(board.FindPad("J1", "2")!);
+
+        var result = board.CheckCopper();
+        Assert.True(result.IsClean, result.ToString());
+        Assert.Empty(result.Findings);
+    }
+
+    // C1.2 (GND) spans x 5.35 to 6.25 mm; a 10 mil track has its edge 0.127 mm from its centre line.
+    [Fact]
+    public void A_track_across_a_pad_of_another_net_is_a_short()
+    {
+        var board = Board();
+        board.Route(Mm(5.8, 8), "VIN").To(Mm(5.8, 2));                     // straight over C1.2
+
+        var shorted = Assert.Single(board.CheckCopper().Of(PcbCheckKind.Short));
+
+        Assert.Equal(("VIN", "GND", 1), (shorted.Net, shorted.OtherNet, shorted.Layer));
+        Assert.StartsWith("Short between VIN and GND on the Top Layer: track touches pad C1.2", shorted.Message);
+    }
+
+    [Fact]
+    public void A_track_nearer_a_pad_of_another_net_than_the_clearance_rule_allows_is_reported()
+    {
+        var board = Board();
+        board.Route(Mm(6.6, 8), "VIN").To(Mm(6.6, 2));                     // its edge at 6.473: 0.223 mm from the pad
+        board.Route(Mm(7.0, 8), "VIN").To(Mm(7.0, 2));                     // 0.623 mm from it
+
+        var close = Assert.Single(board.CheckCopper().Of(PcbCheckKind.Clearance));
+
+        Assert.Equal(("Clearance", 10.0, 0.223), (close.Rule!.Name, close.Required!.Value.ToMils(), Math.Round(close.Actual!.Value.ToMm(), 3)));
+        Assert.Equal(("VIN", "GND"), (close.Net, close.OtherNet));
+        Assert.False(board.CheckCopper().IsClean);
+    }
+
+    [Fact]
+    public void Tracks_and_vias_are_held_to_their_width_and_via_rules()
+    {
+        var board = Board();
+        board.AddTrack(new PcbTrack { Start = Mm(10, 10), End = Mm(15, 10), Width = Coord.FromMm(0.5), Layer = 1, NetIndex = board.GetOrAddNet("VIN") });
+        board.AddVia(new PcbVia { Location = Mm(12, 12), Diameter = Coord.FromMm(0.6), HoleSize = Coord.FromMm(0.3), NetIndex = board.GetOrAddNet("VIN") });
+
+        var result = board.CheckCopper();
+
+        var width = Assert.Single(result.Of(PcbCheckKind.Width));
+        Assert.Equal((0.5, 10.0), (Math.Round(width.Actual!.Value.ToMm(), 3), width.Required!.Value.ToMils()));
+        Assert.StartsWith("Width 0.500 mm is over 0.254 mm (Width): VIN track", width.Message);
+        var via = Assert.Single(result.Of(PcbCheckKind.Via));
+        Assert.StartsWith("Via diameter 0.600 mm under 1.270 mm (RoutingVias)", via.Message);
+
+        board.AddRuleFirst(new PcbWidthRule { Scope1Expression = "InNet('VIN')", MinLimit = Coord.FromMm(0.2), PreferredWidth = Coord.FromMm(0.5), MaxLimit = Coord.FromMm(1) });
+        Assert.Empty(board.CheckCopper().Of(PcbCheckKind.Width));
+    }
+
+    [Fact]
+    public void Copper_must_be_on_the_board_and_clear_of_its_edge_by_any_rule()
+    {
+        var board = Board();
+        board.AddTrack(new PcbTrack { Start = Mm(25, 14.9), End = Mm(28, 14.9), Width = Coord.FromMm(0.25), Layer = 1, NetIndex = board.GetOrAddNet("VIN") });
+        board.AddTrack(new PcbTrack { Start = Mm(25, 18), End = Mm(28, 18), Width = Coord.FromMm(0.25), Layer = 1, NetIndex = board.GetOrAddNet("VIN") });
+        board.AddTrack(new PcbTrack { Start = Mm(25, 13), End = Mm(28, 13), Width = Coord.FromMm(0.25), Layer = 1, NetIndex = board.GetOrAddNet("VIN") });
+
+        var edge = board.CheckCopper().Of(PcbCheckKind.BoardEdge).Select(f => f.Message).ToList();
+        Assert.Equal(2, edge.Count);
+        Assert.Contains(edge, m => m.Contains("crosses the board edge"));
+        Assert.Contains(edge, m => m.Contains("is off the board"));
+
+        board.AddRuleFirst(new PcbClearanceRule { RuleKind = "BoardOutlineClearance", Scope1Expression = "All", Scope2Expression = "All", Gap = Coord.FromMm(2.5) });
+        Assert.Contains(board.CheckCopper().Of(PcbCheckKind.BoardEdge), f => f.Message.Contains("from the board edge, under 2.500 mm"));
+    }
+
+    [Fact]
+    public void A_pour_joins_the_pads_its_copper_reaches_and_an_unpoured_one_is_a_warning()
+    {
+        var board = Board();
+        board.Route(board.FindPad("C1", "1")!).To(Mm(4.2, 8)).To(board.FindPad("J1", "1")!, PcbBend.HorizontalFirst);
+        var pour = new PcbPolygon { Layer = 1, Name = "GND_Top", Net = "GND" };
+        foreach (var (x, y) in new[] { (5.0, 1.0), (22.0, 1.0), (22.0, 4.0), (5.0, 4.0), (5.0, 1.0) })
+            pour.AddVertex(Mm(x, y));
+        board.AddPolygon(pour);
+        Assert.Contains(board.CheckCopper().Findings, f => f.Kind == PcbCheckKind.UnpouredPolygon && f.IsWarning);
+
+        // Its copper, as Altium pours it: reaching both GND pads, kept clear of J1.1 (VIN) and the VIN track.
+        var copper = PcbRegion.Create().OnLayer(1);
+        foreach (var (x, y) in new[] { (5.5, 1.0), (22.0, 1.0), (22.0, 4.6), (20.2, 4.6), (20.2, 3.5), (6.5, 3.5), (6.5, 4.6), (5.5, 4.6) })
+            copper.AddPoint(Coord.FromMm(x), Coord.FromMm(y));
+        var region = copper.Build();
+        region.PolygonIndex = 0;
+        board.AddRegion(region);
+
+        var result = board.CheckCopper();
+        Assert.Empty(result.Of(PcbCheckKind.Unrouted));
+        Assert.Empty(result.Of(PcbCheckKind.UnpouredPolygon));
+        Assert.Empty(result.Of(PcbCheckKind.Short));
+    }
+
+    [Fact]
+    public void Copper_of_a_net_reaching_none_of_its_pads_is_isolated()
+    {
+        var board = Board();
+        board.AddTrack(new PcbTrack { Start = Mm(10, 10), End = Mm(12, 10), Width = Coord.FromMils(10), Layer = 1, NetIndex = board.GetOrAddNet("GND") });
+
+        var isolated = Assert.Single(board.CheckCopper().Of(PcbCheckKind.Isolated));
+        Assert.True(isolated.IsWarning);
+        Assert.Equal("Track of GND reaches none of the net's pads", isolated.Message);
+    }
+
+    [Theory]
+    [InlineData("MAX5719 Breakout.PcbDoc")]
+    [InlineData("VCOCXO Breakout.PcbDoc")]
+    public async Task A_finished_board_has_nothing_unrouted_shorted_or_too_close(string file)
+    {
+        var board = (PcbDocument)await AltiumLibrary.OpenPcbDocAsync(Path.Combine(Root, "TestData", file));
+
+        var result = board.CheckCopper();
+
+        Assert.Empty(result.Of(PcbCheckKind.Unrouted));
+        Assert.Empty(result.Of(PcbCheckKind.Short));
+        Assert.Empty(result.Of(PcbCheckKind.Clearance));
+        Assert.Empty(result.Of(PcbCheckKind.Width));
+        Assert.All(result.Of(PcbCheckKind.BoardEdge), f => Assert.Contains("crosses the board edge", f.Message));   // edge-launch connectors
+    }
+
+    [Fact]
+    public async Task A_blind_via_reaches_only_the_layers_it_spans_in_the_stack()
+    {
+        var path = Path.Combine(Root, "PrivateTestData", "ESC01", "ESC01.PcbDoc");
+        if (!File.Exists(path)) return;   // private board
+        var board = (PcbDocument)await AltiumLibrary.OpenPcbDocAsync(path);
+
+        var result = board.CheckCopper();
+
+        Assert.Empty(result.Of(PcbCheckKind.Short));
+        Assert.Empty(result.Of(PcbCheckKind.Unrouted));
+        Assert.Empty(result.Of(PcbCheckKind.Clearance));
+    }
+}

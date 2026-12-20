@@ -48,6 +48,7 @@ units, layer ids, diagnostics and the mistakes agents make most.
 | Components: side, position, rotation, footprint | [pcb-review: Components](pcb-review.md#components-designator-footprint-side-position) |
 | Nets, track widths per net, drills and annular rings | [pcb-review](pcb-review.md#nets-pads-tracks-and-vias) |
 | Read the design rules and check vias against them | [pcb-review: Design rules](pcb-review.md#design-rules) |
+| Find unrouted nets, shorts and clearance errors | [routing: Check the copper](routing.md#check-the-copper) |
 | Components off the board or overlapping | [pcb-review](pcb-review.md#components-off-the-board-or-overlapping) |
 | Netlist, pins on a net, unconnected pins, single-pin nets | [projects-and-netlists](projects-and-netlists.md#build-the-netlist) |
 | Match board components to schematic components | [projects-and-netlists](projects-and-netlists.md#match-board-components-to-schematic-components) |
