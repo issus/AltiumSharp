@@ -640,5 +640,13 @@ public class ProjectNetlistTests : IDisposable
         update.Apply();
         Assert.Equal(rules.Select(r => r.Scope1Expression).Order(), board.Rules.Where(r => r.DefinedByLogicalDocument).Select(r => r.Scope1Expression).Order());
         Assert.Equal(rules.Select(r => (r.Name, r.Priority)).OrderBy(x => x.Priority), board.Rules.Where(r => r.DefinedByLogicalDocument).Select(r => (r.Name, r.Priority)).OrderBy(x => x.Priority));
+        // Field for field, as Altium wrote them, but for the unique id and the name and priority its own order gives.
+        static string Fields(Models.Pcb.PcbRule rule) => string.Join("|", rule.ToParameters()
+            .Where(kv => kv.Key is not ("UNIQUEID" or "NAME" or "PRIORITY")).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}={kv.Value}"));
+        using var saved = new MemoryStream();
+        new Serialization.Writers.PcbDocWriter().Write(board, saved);
+        saved.Position = 0;
+        var read = new Serialization.Readers.PcbDocReader().Read(saved);
+        Assert.Equal(rules.Select(Fields).Order(), read.Rules.Where(r => r.DefinedByLogicalDocument).Select(Fields).Order());
     }
 }

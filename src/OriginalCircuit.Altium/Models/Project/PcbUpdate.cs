@@ -426,7 +426,7 @@ public sealed class PcbUpdate
             var rule = new PcbSupplyNetsRule
             {
                 RuleKind = "SupplyNets",
-                NetScope = "DifferentNets",
+                NetScope = "AnyNet",
                 LayerKind = "SameLayer",
                 Scope1Expression = scope,
                 Scope2Expression = "All",

@@ -111,7 +111,7 @@ public sealed class PcbUpdateDirectiveTests
         var rules = board.Rules.OfType<PcbSupplyNetsRule>().Where(r => r.DefinedByLogicalDocument).OrderBy(r => r.Priority).ToList();
         Assert.Equal(new[] { "Schematic Supply Nets_2", "Schematic Supply Nets_1", "Schematic Supply Nets" }, rules.Select(r => r.Name));
         Assert.Equal(new[] { 5.0, 0, 0 }, rules.Select(r => r.Voltage));
-        Assert.All(rules, r => Assert.Equal(("All", "DifferentNets", "SameLayer"), (r.Scope2Expression, r.NetScope, r.LayerKind)));
+        Assert.All(rules, r => Assert.Equal(("All", "AnyNet", "SameLayer"), (r.Scope2Expression, r.NetScope, r.LayerKind)));
 
         Assert.Empty(PcbUpdate.Compare(hierarchy, netlist, board).Changes);
     }
