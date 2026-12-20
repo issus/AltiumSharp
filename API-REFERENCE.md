@@ -790,6 +790,9 @@ pcbDoc.BoardParameters = new Dictionary<string, string>
 // Board outline: a 50 x 30 mm rectangle with 2 mm corners (or SetBoardOutline(corners) for any polygon)
 pcbDoc.SetBoardOutline(new CoordRect(Coord.Zero, Coord.Zero, Coord.FromMm(50), Coord.FromMm(30)), Coord.FromMm(2));
 bool inside = pcbDoc.IsOnBoard(new CoordPoint(Coord.FromMm(25), Coord.FromMm(15)));   // outline minus cut-outs
+// Any shape with arcs: each PcbOutlineEdge runs from its start to the next one's, straight or about a centre
+//   pcbDoc.SetBoardOutline(new[] { PcbOutlineEdge.Line(p0), PcbOutlineEdge.Arc(p1, center), PcbOutlineEdge.Line(p2) });
+//   IReadOnlyList<PcbOutlineEdge> edges = pcbDoc.GetBoardOutlineEdges();   // polygon.SetOutline(edges) likewise
 
 // Define nets
 pcbDoc.AddNet(new PcbNet { Name = "VCC" });

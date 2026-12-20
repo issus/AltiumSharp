@@ -40,8 +40,27 @@ bool onBoard = board.IsOnBoard(new CoordPoint(Coord.FromMils(500), Coord.FromMil
 - `GetBoardOutline()` reads the current outline on each call; arcs come back as points.
 - `IsOnBoard(point)` is true inside the outline or on its edge, and false inside a board cut-out
   (a region with `IsBoardCutout`). `PcbGeometry.IsInside(polygon, point)` tests any polygon.
-- A polygon outline has straight edges. For other arcs, edit the vertex keys (`KIND{i}` = 1 with
-  `CX`, `CY`, `R`, `SA`, `EA`) in both parameter views.
+
+For other curves, give the edges: each `PcbOutlineEdge` runs from its start to the next edge's
+start, straight or as an arc about a centre.
+
+```csharp
+CoordPoint Mm(double x, double y) => new(Coord.FromMm(x), Coord.FromMm(y));
+board.SetBoardOutline(new[]
+{
+    PcbOutlineEdge.Line(Mm(0, 0)),
+    PcbOutlineEdge.Line(Mm(40, 0)),
+    PcbOutlineEdge.Arc(Mm(40, 20), center: Mm(30, 20)),             // a half-round tab, anticlockwise to (20, 20)
+    PcbOutlineEdge.Line(Mm(20, 20)),
+    PcbOutlineEdge.Line(Mm(0, 20)),
+});
+foreach (var edge in board.GetBoardOutlineEdges())
+    Console.WriteLine(edge.IsArc ? $"arc from {edge.Start} about {edge.Center}" : $"line from {edge.Start}");
+```
+
+- An arc's two ends must be the same distance from its centre; `clockwise: true` turns it the other
+  way (a notch rather than a tab). `GetBoardOutlineEdges()` reads any board's outline this way.
+- `PcbPolygon.SetOutline(edges)` gives a polygon the same kind of outline; pouring follows its arcs.
 
 ## Nets
 
@@ -253,6 +272,5 @@ await new RasterRenderer().RenderAsync(reread, "Board.png", new RenderOptions { 
   project with [PcbUpdate](schematic-to-board.md).
 - A part placed on a board cannot be copied (`Copy` throws); place its library footprint again.
 - `board.MechanicalLayers` is read from the board; changes to it are not saved.
-- Board outlines with arcs other than rounded rectangle corners are edited as raw vertex parameters.
 
 Back to [the index](README.md).

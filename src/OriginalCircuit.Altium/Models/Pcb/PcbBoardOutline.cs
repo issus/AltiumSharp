@@ -147,6 +147,33 @@ internal static class PcbBoardOutline
         return points;
     }
 
+    /// <summary>The outline's edges as Altium stores them, an arc's direction resolved as <see cref="Parse"/> walks it.</summary>
+    public static List<PcbOutlineEdge> ParseEdges(IReadOnlyDictionary<string, string>? boardParameters)
+    {
+        var edges = new List<PcbOutlineEdge>();
+        if (boardParameters is null) return edges;
+        var vertices = new List<Vertex>();
+        for (int i = 0; boardParameters.TryGetValue($"VX{i}", out var vx) && boardParameters.TryGetValue($"VY{i}", out var vy); i++)
+        {
+            var isArc = boardParameters.TryGetValue($"KIND{i}", out var k) && k.Trim() == "1";
+            vertices.Add(isArc
+                ? new Vertex(Mils(vx), Mils(vy), true, Mils(Get(boardParameters, $"CX{i}")), Mils(Get(boardParameters, $"CY{i}")),
+                    Mils(Get(boardParameters, $"R{i}")), Deg(Get(boardParameters, $"SA{i}")), Deg(Get(boardParameters, $"EA{i}")))
+                : new Vertex(Mils(vx), Mils(vy), false, 0, 0, 0, 0, 0));
+        }
+        if (vertices.Count >= 2 && Math.Abs(vertices[0].XMils - vertices[^1].XMils) < 0.01 && Math.Abs(vertices[0].YMils - vertices[^1].YMils) < 0.01)
+            vertices.RemoveAt(vertices.Count - 1);
+        static CoordPoint P(double x, double y) => new(Coord.FromMils(x), Coord.FromMils(y));
+        for (int i = 0; i < vertices.Count; i++)
+        {
+            var v = vertices[i];
+            edges.Add(v.IsArc
+                ? PcbOutlineEdge.Arc(P(v.XMils, v.YMils), P(v.CxMils, v.CyMils), ResolveArc(v, vertices[(i + 1) % vertices.Count]).clockwise)
+                : PcbOutlineEdge.Line(P(v.XMils, v.YMils)));
+        }
+        return edges;
+    }
+
     // Appends the arc's start point plus intermediate samples (the next vertex contributes the
     // end point on its own iteration), walking the circle in the resolved direction.
     private static void TessellateArc(Vertex v, Vertex next, List<CoordPoint> points)

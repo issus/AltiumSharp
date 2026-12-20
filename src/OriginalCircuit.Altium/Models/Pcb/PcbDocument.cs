@@ -243,6 +243,32 @@ public sealed partial class PcbDocument : IPcbDocument
         WriteBoardOutline(PcbBoardOutline.RoundedRectangle(rectangle, cornerRadius));
     }
 
+    /// <summary>
+    /// Sets the board outline to <paramref name="edges"/>, straight or arcs (see <see cref="PcbOutlineEdge"/>), as
+    /// Altium draws a board shape. See <see cref="SetBoardOutline(IEnumerable{CoordPoint})"/> for what is updated.
+    /// </summary>
+    /// <example><code>
+    /// board.SetBoardOutline(new[]
+    /// {
+    ///     PcbOutlineEdge.Line(Mm(0, 0)), PcbOutlineEdge.Line(Mm(40, 0)),
+    ///     PcbOutlineEdge.Arc(Mm(40, 20), center: Mm(30, 20)),        // a half-round end, anticlockwise to (20, 20)
+    ///     PcbOutlineEdge.Line(Mm(20, 20)), PcbOutlineEdge.Line(Mm(0, 20)),
+    /// });
+    /// </code></example>
+    /// <exception cref="ArgumentException">Fewer than three corners (two with an arc), or an arc whose ends are not the
+    /// same distance from its centre.</exception>
+    public void SetBoardOutline(IEnumerable<PcbOutlineEdge> edges)
+    {
+        ArgumentNullException.ThrowIfNull(edges);
+        WriteBoardOutline(PcbOutlineEdge.ToAltium(edges.ToList()));
+    }
+
+    /// <summary>
+    /// The board outline's edges as stored, with its arcs (<see cref="GetBoardOutline"/> gives it as points). Empty
+    /// when no outline is defined.
+    /// </summary>
+    public IReadOnlyList<PcbOutlineEdge> GetBoardOutlineEdges() => PcbBoardOutline.ParseEdges(BoardParameters);
+
     private void WriteBoardOutline(IReadOnlyList<PcbBoardOutline.Edge> edges)
     {
         var entries = PcbBoardOutline.ToParameters(edges);

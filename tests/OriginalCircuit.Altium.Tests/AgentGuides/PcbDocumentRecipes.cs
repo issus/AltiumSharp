@@ -48,6 +48,27 @@ public sealed class PcbDocumentRecipes : AgentGuideTest
     }
 
     [Fact]
+    public void Board_outline_with_arcs()
+    {
+        var board = AltiumLibrary.CreateBlankPcbDoc();
+
+        CoordPoint Mm(double x, double y) => new(Coord.FromMm(x), Coord.FromMm(y));
+        board.SetBoardOutline(new[]
+        {
+            PcbOutlineEdge.Line(Mm(0, 0)),
+            PcbOutlineEdge.Line(Mm(40, 0)),
+            PcbOutlineEdge.Arc(Mm(40, 20), center: Mm(30, 20)),             // a half-round tab, anticlockwise to (20, 20)
+            PcbOutlineEdge.Line(Mm(20, 20)),
+            PcbOutlineEdge.Line(Mm(0, 20)),
+        });
+        foreach (var edge in board.GetBoardOutlineEdges())
+            Console.WriteLine(edge.IsArc ? $"arc from {edge.Start} about {edge.Center}" : $"line from {edge.Start}");
+
+        Assert.Single(board.GetBoardOutlineEdges(), e => e.IsArc);
+        Assert.True(board.IsOnBoard(Mm(30, 29)));
+    }
+
+    [Fact]
     public async Task Board_outline()
     {
         var board = AltiumLibrary.CreateBlankPcbDoc();

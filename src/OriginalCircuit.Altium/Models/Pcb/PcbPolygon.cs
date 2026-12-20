@@ -417,6 +417,30 @@ public sealed class PcbPolygon
     public void AddVertex(CoordPoint point) => _vertices.Add(point);
 
     /// <summary>
+    /// Sets the polygon's outline to <paramref name="edges"/>, straight or arcs (see <see cref="PcbOutlineEdge"/>):
+    /// both <see cref="Vertices"/> (its corners, closed) and <see cref="OutlineVertices"/> (with the arcs, as saved).
+    /// </summary>
+    /// <exception cref="ArgumentException">Fewer than three corners (two with an arc), or an arc whose ends are not the
+    /// same distance from its centre.</exception>
+    public void SetOutline(IEnumerable<PcbOutlineEdge> edges)
+    {
+        ArgumentNullException.ThrowIfNull(edges);
+        var altium = PcbOutlineEdge.ToAltium(edges.ToList());
+        _vertices.Clear();
+        OutlineVertices.Clear();
+        foreach (var e in altium.Append(PcbBoardOutline.Edge.Line(altium[0].Point)))   // closed: the first corner again
+        {
+            _vertices.Add(e.Point);
+            OutlineVertices.Add(new PcbPolygonVertex
+            {
+                Kind = e.IsArc ? 1 : 0, X = e.Point.X, Y = e.Point.Y,
+                CenterX = e.IsArc ? e.Center.X : Coord.Zero, CenterY = e.IsArc ? e.Center.Y : Coord.Zero,
+                Radius = e.IsArc ? e.Radius : Coord.Zero, StartAngle = e.StartAngle, EndAngle = e.EndAngle,
+            });
+        }
+    }
+
+    /// <summary>
     /// Moves this polygon by the given offset, shifting its location and every outline vertex (both the
     /// simple <see cref="Vertices"/> and the full <see cref="OutlineVertices"/>, including arc centers).
     /// </summary>
