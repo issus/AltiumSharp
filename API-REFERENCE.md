@@ -808,6 +808,12 @@ pcbDoc.FlipComponent(r2);                              // over to the other side
 var myCopy = ((PcbComponent)library["0402"]!).Copy();  // a footprint copy of your own
 var mechanical = pcbDoc.MechanicalLayers;              // names, layer types and component layer pairs (saved)
 pcbDoc.SetLayerName(32, "Bottom");                     // a copper layer of the stack, as the Layer Stack Manager names it
+pcbDoc.SetLayerStack(PcbLayerStackDefinition.Standard(6, boardThickness: Coord.FromMm(1.6)));
+pcbDoc.SetLayerStack(new PcbLayerStackDefinition()      // or layer by layer, top copper to bottom copper
+    .Signal("L1").Prepreg(Coord.FromMm(0.2), "2116", 4.3, lossTangent: 0.02)
+    .Plane("GND", net: "GND").Core(Coord.FromMm(1.1), "FR-4", 4.6)
+    .Plane("PWR", net: "3V3").Prepreg(Coord.FromMm(0.2), "2116", 4.3).Signal("L4"));
+var stack = pcbDoc.GetLayerStack();                     // the board's stack, to change and set back
 var parameters = pcbDoc.GetComponentParameters(r1);   // the parameters the schematic gave the part
 pcbDoc.SetComponentParameters(r1, parameters.Append(new PcbComponentParameter("Value", "10k")));
 

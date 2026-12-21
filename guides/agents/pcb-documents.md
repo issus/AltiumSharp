@@ -18,8 +18,8 @@ board.MechanicalLayers[13].Name = "Fab Notes";
 board.MechanicalLayers[13].Enabled = true;
 ```
 
-- `copperLayers` is 2 (the default), 4 or 6. Layer ids: 1 top, 2-31 mid-layers, 32 bottom (see
-  [start-here.md](start-here.md#pcb-layers)).
+- `copperLayers` is 2 (the default), 4 or 6; for any other stack see [Layer stack](#layer-stack).
+  Layer ids: 1 top, 2-31 mid-layers, 32 bottom, 39-54 planes (see [start-here.md](start-here.md#pcb-layers)).
 - `SetLayerName(layer, name)` renames a copper layer of the stack as Altium's Layer Stack Manager
   does; `board.GetStackup()` lists the stack (names, thickness, layer ids). Changes to
   `board.MechanicalLayers` (names, enabled, layer types, pairs) are saved with the board.
@@ -27,6 +27,52 @@ board.MechanicalLayers[13].Enabled = true;
   renders, but use the blank for a file meant to open in Altium Designer.
 - To edit an existing board, open it instead: `(PcbDocument)await AltiumLibrary.OpenPcbDocAsync(path)`.
 - `board.Rules` holds the design rules (`PcbRule`); `AddRule` / `RemoveRule` change the list.
+
+## Layer stack
+
+`SetLayerStack` gives a board any stack Altium supports: up to 32 signal layers and 16 planes,
+with each copper thickness, dielectric, material, Dk and Df your fabricator quotes. Build it layer by
+layer, top copper to bottom copper, or start from `Standard`:
+
+```csharp
+var board = AltiumLibrary.CreateBlankPcbDoc();
+var stack = new PcbLayerStackDefinition()
+    .Signal("L1-TOP", Coord.FromMm(0.035))
+    .Prepreg(Coord.FromMm(0.21), "2116", dielectricConstant: 4.3, lossTangent: 0.02)
+    .Plane("L2-GND", net: "GND")
+    .Core(Coord.FromMm(0.2), "FR-4", 4.6)
+    .Signal("L3-SIG")
+    .Prepreg(Coord.FromMm(0.55), "7628", 4.4)
+    .Signal("L4-SIG")
+    .Core(Coord.FromMm(0.2), "FR-4", 4.6)
+    .Plane("L5-PWR", net: "3V3", pullback: Coord.FromMils(30))
+    .Prepreg(Coord.FromMm(0.21), "2116", 4.3, 0.02)
+    .Signal("L6-BOT", Coord.FromMm(0.035));
+board.SetLayerStack(stack);
+Console.WriteLine($"{stack.Thickness.ToMm():0.00} mm");
+
+var eightLayers = PcbLayerStackDefinition.Standard(8, boardThickness: Coord.FromMm(1.6));
+var read = board.GetLayerStack()!;               // the stack a board has, to change and set back
+read.Layers[2].Net = "GND";
+board.SetLayerStack(read);
+```
+
+- Layer ids: signal layers get 1 (top), 2, 3... in order and 32 (bottom); planes get 39, 40...
+  (Internal Plane 1, 2...). Set `PcbStackLayer.Layer` to choose one. A stack read from a board
+  keeps its ids, so changing it leaves the board's copper where it is.
+- `Signal`, `Plane`, `Prepreg`, `Core` and `Dielectric` take a name (null gives Altium's: Top
+  Layer, Layer 1..., Bottom Layer, Dielectric 1...), and copper defaults to 1 oz (1.4 mil, as
+  Altium counts it); `PcbLayerStackDefinition.Ounces(2)` gives 2 oz. `TopSolderMask` and
+  `BottomSolderMask` set the masks (0.4 mil, Dk 3.5 by default).
+- `Standard(n)` is the usual symmetric build: prepreg under the outer layers, cores and prepregs
+  alternating inside, the dielectric shared out to reach the board thickness.
+- It throws `InvalidOperationException` if the stack is one Altium cannot hold (two copper layers
+  touching, a plane on the outside, too many layers) or if primitives are on a layer it drops.
+- A plane is solid copper on its net: it joins the vias and through-hole pads of that net that
+  pass through it (as `CheckCopper` sees it), with thermal reliefs or direct connections as the
+  PlaneConnect rule says. Nothing is routed or poured on a plane.
+- Every table Altium keeps for the stack is rewritten as its Layer Stack Manager would write it, its
+  own copy included (via spans that lose a layer are dropped; the through span runs top to bottom).
 
 ## Board outline
 
@@ -278,7 +324,8 @@ await new RasterRenderer().RenderAsync(reread, "Board.png", new RenderOptions { 
 - Changes from a schematic aren't automatic: build a board's parts, nets, classes and supply rules from its
   project with [PcbUpdate](schematic-to-board.md).
 - A part placed on a board cannot be copied (`Copy` throws); place its library footprint again.
-- The layer stack's thicknesses and materials, and its number of layers, are those of the blank;
-  plane layers (39-54) are read but not given nets. Route inner layers as signal layers and pour them.
+- Blind and buried via spans, back-drilling and impedance profiles are not set up: give
+  `SetLayerStack` the layers, then add those in Altium's Layer Stack Manager.
+- Split planes (several nets on one plane) are not drawn: a plane carries one net.
 
 Back to [the index](README.md).

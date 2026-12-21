@@ -54,6 +54,38 @@ public sealed class PcbDocumentRecipes : AgentGuideTest
     }
 
     [Fact]
+    public async Task Layer_stack()
+    {
+        var board = AltiumLibrary.CreateBlankPcbDoc();
+        var stack = new PcbLayerStackDefinition()
+            .Signal("L1-TOP", Coord.FromMm(0.035))
+            .Prepreg(Coord.FromMm(0.21), "2116", dielectricConstant: 4.3, lossTangent: 0.02)
+            .Plane("L2-GND", net: "GND")
+            .Core(Coord.FromMm(0.2), "FR-4", 4.6)
+            .Signal("L3-SIG")
+            .Prepreg(Coord.FromMm(0.55), "7628", 4.4)
+            .Signal("L4-SIG")
+            .Core(Coord.FromMm(0.2), "FR-4", 4.6)
+            .Plane("L5-PWR", net: "3V3", pullback: Coord.FromMils(30))
+            .Prepreg(Coord.FromMm(0.21), "2116", 4.3, 0.02)
+            .Signal("L6-BOT", Coord.FromMm(0.035));
+        board.SetLayerStack(stack);
+        Console.WriteLine($"{stack.Thickness.ToMm():0.00} mm");
+
+        var eightLayers = PcbLayerStackDefinition.Standard(8, boardThickness: Coord.FromMm(1.6));
+        var read = board.GetLayerStack()!;               // the stack a board has, to change and set back
+        read.Layers[2].Net = "GND";
+        board.SetLayerStack(read);
+
+        Assert.Equal(1.60, Math.Round(stack.Thickness.ToMm(), 2));
+        Assert.Equal(8, eightLayers.CopperLayers.Count());
+        var saved = (await SaveAndRead(board)).GetStackup()!;
+        Assert.Equal(new[] { (1, "L1-TOP"), (39, "L2-GND"), (2, "L3-SIG"), (3, "L4-SIG"), (40, "L5-PWR"), (32, "L6-BOT") },
+            saved.CopperLayers.Select(l => (l.Layer!.Value, l.Name)));
+        Assert.Equal(new[] { "GND", "3V3" }, saved.Planes.Select(p => p.Net));
+    }
+
+    [Fact]
     public void Board_outline_with_arcs()
     {
         var board = AltiumLibrary.CreateBlankPcbDoc();

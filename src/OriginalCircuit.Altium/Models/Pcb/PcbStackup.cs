@@ -65,6 +65,15 @@ public sealed class PcbStackupLayer
 
     /// <summary>True when this is a copper layer.</summary>
     public bool IsCopper => Kind == PcbStackupLayerKind.Copper;
+
+    /// <summary>
+    /// True when this is an internal plane: negative copper, solid but for its split lines and the clearances
+    /// around holes, joined to <see cref="Net"/>. Its <see cref="Layer"/> is 39–54 (Internal Plane 1–16).
+    /// </summary>
+    public bool IsPlane => IsCopper && (LayerId >> 16) == 0x101;
+
+    /// <summary>The net an internal plane carries, or <see langword="null"/> for a signal layer or a plane with no net.</summary>
+    public string? Net { get; internal set; }
 }
 
 /// <summary>
@@ -120,16 +129,27 @@ public sealed class PcbStackup
         IsFallback = isFallback;
     }
 
-    // The layer id a copper LAYERID names: 0x01000001 is the Top Layer, 0x0100FFFF the Bottom, 0x01000002.. the mid-layers.
+    // The layer id a copper LAYERID names: 0x01000001 is the Top Layer, 0x0100FFFF the Bottom, 0x01000002.. the
+    // mid-layers; 0x0101nnnn Internal Plane n (layer 38 + n).
     private static int? CopperId(long layerId)
     {
-        if ((layerId >> 16) != 0x100) return null;
         var low = (int)(layerId & 0xFFFF);
-        return low == 0xFFFF ? 32 : low is >= 1 and <= 31 ? low : null;
+        return (layerId >> 16) switch
+        {
+            0x100 => low == 0xFFFF ? 32 : low is >= 1 and <= 31 ? low : null,
+            0x101 => low is >= 1 and <= 16 ? 38 + low : null,
+            _ => null,
+        };
     }
 
-    /// <summary>All copper layers, top to bottom.</summary>
+    /// <summary>All copper layers, signal layers and internal planes, top to bottom.</summary>
     public IEnumerable<PcbStackupLayer> CopperLayers => Layers.Where(l => l.IsCopper);
+
+    /// <summary>The signal layers, top to bottom: the copper layers that are not internal planes.</summary>
+    public IEnumerable<PcbStackupLayer> SignalLayers => Layers.Where(l => l.IsCopper && !l.IsPlane);
+
+    /// <summary>The internal planes, top to bottom.</summary>
+    public IEnumerable<PcbStackupLayer> Planes => Layers.Where(l => l.IsPlane);
 
     /// <summary>The stack entry whose primitive layer id matches <paramref name="layer"/>, or null.</summary>
     public PcbStackupLayer? ForLayer(int layer) => Layers.FirstOrDefault(l => l.Layer == layer);
@@ -198,7 +218,11 @@ public sealed class PcbStackup
         }
 
         if (raw.Count == 0) return null;
-        return new PcbStackup(raw, isFallback: false);
+        var stackup = new PcbStackup(raw, isFallback: false);
+        foreach (var plane in stackup.Planes)
+            if (bp.TryGetValue($"PLANE{plane.Layer - 38}NETNAME", out var net) && net.Trim() is { Length: > 0 } trimmed && trimmed != "(No Net)")
+                plane.Net = trimmed;
+        return stackup;
     }
 
     /// <summary>

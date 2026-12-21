@@ -20,17 +20,18 @@ public sealed partial class PcbDocument
     internal PcbMechanicalLayers? ModifiedMechanicalLayers => _mechanicalLayers is { IsModified: true } m ? m : null;
 
     /// <summary>
-    /// Names copper layer <paramref name="layer"/> (1 top, 2–31 inner, 32 bottom) as Altium's Layer Stack Manager
-    /// does, such as <c>L2-GND</c>: in every layer table the board keeps for it. <see cref="GetStackup"/> and Altium show
-    /// the new name.
+    /// Names copper layer <paramref name="layer"/> (1 top, 2–31 inner, 32 bottom, 39–54 Internal Plane 1–16) as
+    /// Altium's Layer Stack Manager does, such as <c>L2-GND</c>: in every layer table the board keeps for it.
+    /// <see cref="GetStackup"/>, <see cref="GetLayerStack"/> and Altium show the new name.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is not a copper layer.</exception>
     /// <exception cref="ArgumentException">An empty name, or a layer the board's stack does not have.</exception>
     public void SetLayerName(int layer, string name)
     {
-        if (layer is < 1 or > 32) throw new ArgumentOutOfRangeException(nameof(layer), layer, "Copper layers are 1 to 32.");
+        if (layer is < 1 or > 32 and < 39 or > 54)
+            throw new ArgumentOutOfRangeException(nameof(layer), layer, "Copper layers are 1 to 32, internal planes 39 to 54.");
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        var id = (0x01000000L + (layer == 32 ? 0xFFFF : layer)).ToString(CultureInfo.InvariantCulture);
+        var id = (layer > 32 ? 0x01010000L + layer - 38 : 0x01000000L + (layer == 32 ? 0xFFFF : layer)).ToString(CultureInfo.InvariantCulture);
         var parameters = (IEnumerable<KeyValuePair<string, string>>?)BoardParametersOrdered ?? BoardParameters ?? new Dictionary<string, string>();
         var prefixes = parameters
             .Where(kv => kv.Key.EndsWith("LAYERID", StringComparison.OrdinalIgnoreCase) && kv.Value.Trim() == id)
@@ -39,6 +40,16 @@ public sealed partial class PcbDocument
             throw new ArgumentException($"The board's layer stack has no copper layer {layer}.", nameof(layer));
         foreach (var prefix in prefixes) SetBoardParameter(prefix + "NAME", name);
         SetBoardParameter($"LAYER{layer}NAME", name);
+
+        // The Layer Stack Manager's own copy names the layer by the stack row's GUID.
+        var stackPrefix = prefixes.First(p => p.StartsWith("V9_STACK_LAYER", StringComparison.OrdinalIgnoreCase));
+        if (parameters.FirstOrDefault(kv => kv.Key.Equals(stackPrefix + "ID", StringComparison.OrdinalIgnoreCase)).Value is { } guid
+            && parameters.FirstOrDefault(kv => kv.Key.Equals("V9_STACKCUSTOMDATA", StringComparison.OrdinalIgnoreCase)).Value is { } data)
+        {
+            var list = new List<KeyValuePair<string, string>> { new("V9_STACKCUSTOMDATA", data) };
+            PcbLayerStackIO.Rename(list, guid.Trim().Trim('{', '}').ToLowerInvariant(), name);
+            SetBoardParameter("V9_STACKCUSTOMDATA", list[0].Value);
+        }
         _stackupCache = null;
     }
 
@@ -47,11 +58,11 @@ public sealed partial class PcbDocument
     {
         BoardParameters ??= new Dictionary<string, string>();
         var existing = BoardParameters.Keys.FirstOrDefault(k => k.Equals(key, StringComparison.OrdinalIgnoreCase)) ?? key;
-        BoardParameters[existing] = value;
+        BoardParameters[existing] = BoardParameters.TryGetValue(existing, out var old) ? PcbLayerStackIO.WithLineEnd(old, value) : value;
         if (BoardParametersOrdered is { } ordered)
         {
             var at = ordered.FindIndex(kv => kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
-            if (at >= 0) ordered[at] = new KeyValuePair<string, string>(ordered[at].Key, value);
+            if (at >= 0) ordered[at] = new KeyValuePair<string, string>(ordered[at].Key, PcbLayerStackIO.WithLineEnd(ordered[at].Value, value));
             else ordered.Add(new KeyValuePair<string, string>(key, value));
         }
     }

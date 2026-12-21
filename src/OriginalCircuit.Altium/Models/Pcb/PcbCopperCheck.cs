@@ -162,6 +162,7 @@ public sealed partial class PcbDocument
                 }
             }
 
+            Planes();
             Connections();
             Widths();
             Vias();
@@ -240,6 +241,43 @@ public sealed partial class PcbDocument
                 Net = a.Net, OtherNet = b.Net, Layer = a.Layer, Rule = rule,
                 Actual = Coord.FromRaw((int)Math.Round(gap)), Required = required,
             });
+        }
+
+        // An internal plane joins the plated holes of its net that pass through it (vias whose span takes it in,
+        // through-hole pads), unless their PlaneConnect rule says No Connect.
+        private void Planes()
+        {
+            var planes = _index.Planes.Where(p => p.Net is not null).ToArray();
+            if (planes.Length == 0 || board.GetStackup() is not { } stackup) return;
+            var order = stackup.CopperLayers.Select(l => l.Layer).OfType<int>().ToList();
+            foreach (var (layer, net) in planes)
+            {
+                var at = order.IndexOf(layer);
+                var joined = new List<int>();
+                foreach (var source in _sources)
+                {
+                    var through = source switch
+                    {
+                        PcbVia v => v.IsPlated && Spans(order, v.StartLayer, v.EndLayer, at),
+                        PcbPad p => p.Layer == 74 && p.IsPlated && p.HoleSize.ToRaw() > 0,
+                        _ => false,
+                    };
+                    if (!through || !SameNet(NetOfSource(source), net)) continue;
+                    if (PcbDocument.RuleIn<PcbPlaneConnectRule>(_index, source) is { PlaneConnectStyle: var style }
+                        && style.Replace(" ", "", StringComparison.Ordinal).Equals("NoConnect", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    joined.Add(_node[source]);
+                }
+                for (var i = 1; i < joined.Count; i++) _parent[Find(joined[i])] = Find(joined[0]);
+            }
+
+            static bool Spans(List<int> order, int start, int end, int at)
+            {
+                var a = order.IndexOf(start);
+                var b = order.IndexOf(end);
+                if (a < 0 || b < 0) return true;
+                return at > Math.Min(a, b) && at < Math.Max(a, b);
+            }
         }
 
         // Unrouted connections: for each net, its pads grouped by the copper joining them, and the shortest links that

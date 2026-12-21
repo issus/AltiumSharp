@@ -152,10 +152,12 @@ if (!result.IsClean) Console.WriteLine(result);                 // e.g. "2 Unrou
 
 - **Rules about one or two objects.** Rules for lengths, fanout and testpoints are read and saved, not
   applied.
-- **The copper check** has no plane layers, keepouts, solder mask or silkscreen checks, and does not
-  apply polygon connect styles (a pour's thermal reliefs are taken as poured).
-- **Pours** are solid only: a hatched polygon throws `NotSupportedException`. Plane layers are not
-  poured. Neck removal rounds the pour's outer corners to half the neck width.
+- **The copper check** has no keepout, solder mask or silkscreen checks, and does not apply polygon
+  connect styles (a pour's thermal reliefs are taken as poured). A plane joins the vias and
+  through-hole pads of its net (not those its PlaneConnect rule sets to No Connect); clearances to a
+  plane's copper are not checked.
+- **Pours** are solid only: a hatched polygon throws `NotSupportedException`. Planes are not
+  poured: give a plane its net in the [layer stack](pcb-documents.md#layer-stack). Neck removal rounds the pour's outer corners to half the neck width.
 
 
 [Back to the index](README.md)

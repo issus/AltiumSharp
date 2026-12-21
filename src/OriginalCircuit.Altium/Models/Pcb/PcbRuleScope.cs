@@ -391,10 +391,18 @@ internal sealed class PcbRuleIndex
 
     private int[]? _copper;
 
-    // The board's copper layers, top to bottom (top and bottom for a board with no stack).
-    public int[] CopperLayers => _copper ??= _board.GetStackup() is { } s && s.CopperLayers.Any()
-        ? s.CopperLayers.Select(l => l.Layer).OfType<int>().ToArray()
+    // The board's signal layers, top to bottom (top and bottom for a board with no stack). Internal planes are left
+    // out: nothing is routed or poured on them, and their copper is what is not drawn.
+    public int[] CopperLayers => _copper ??= _board.GetStackup() is { } s && s.SignalLayers.Any()
+        ? s.SignalLayers.Select(l => l.Layer).OfType<int>().ToArray()
         : [1, 32];
+
+    private (int Layer, string? Net)[]? _planes;
+
+    // The board's internal planes, top to bottom, with the net each carries.
+    public (int Layer, string? Net)[] Planes => _planes ??= _board.GetStackup() is { } s
+        ? s.Planes.Where(p => p.Layer is not null).Select(p => (p.Layer!.Value, p.Net)).ToArray()
+        : [];
 
     public int[] ViaLayers(PcbVia via)
     {

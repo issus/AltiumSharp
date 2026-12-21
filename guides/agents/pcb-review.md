@@ -60,7 +60,10 @@ else
 ```
 
 - `Kind` is `Copper`, `Dielectric`, `SolderMask`, `Overlay` or `Paste`. A copper layer's `Layer`
-  is its layer id (1, 2, ... 32); `stackup.ForLayer(1)` finds the layer for an id.
+  is its layer id (1, 2, ... 32, or 39-54 for a plane); `stackup.ForLayer(1)` finds the layer for an id.
+  `IsPlane` and `Net` tell an internal plane and its net; `SignalLayers` and `Planes` list each kind.
+- `board.GetLayerStack()` gives the stack in the form `SetLayerStack` takes (prepreg and core apart,
+  Df, plane nets): see [Layer stack](pcb-documents.md#layer-stack).
 - 35 µm of copper is 1 oz. `DielectricConstant` is set for dielectrics that store one.
 - `board.LayerStack` is an older view of the same data (names and copper flags, no
   thicknesses). Use `GetStackup()`.
