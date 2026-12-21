@@ -273,8 +273,8 @@ internal sealed class CompoundFileAccessor : IAsyncDisposable, IDisposable
         var image = _root.BaseStream;
         image.Position = 0;
 
-        await using var fileStream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 4096, useAsync: true);
-        await image.CopyToAsync(fileStream, cancellationToken).ConfigureAwait(false);
+        await SafeFileWriter.WriteAsync(path, (fileStream, ct) => new ValueTask(image.CopyToAsync(fileStream, ct)),
+            overwrite: true, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

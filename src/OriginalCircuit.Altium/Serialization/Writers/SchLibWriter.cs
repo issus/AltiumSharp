@@ -23,9 +23,9 @@ public sealed class SchLibWriter
     /// <remarks>This instance is stateless and thread-safe.</remarks>
     public async ValueTask WriteAsync(SchLibrary library, string path, bool overwrite = false, CancellationToken cancellationToken = default)
     {
-        var mode = overwrite ? FileMode.Create : FileMode.CreateNew;
-        await using var stream = new FileStream(path, mode, FileAccess.Write, FileShare.None, 4096, useAsync: true);
-        await WriteAsync(library, stream, cancellationToken).ConfigureAwait(false);
+        // Written to a temporary file first, so a save that fails leaves any file already at the path untouched.
+        await SafeFileWriter.WriteAsync(path, (stream, ct) => WriteAsync(library, stream, ct), overwrite, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>

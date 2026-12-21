@@ -24,9 +24,9 @@ public sealed class SchDocWriter
     /// <remarks>This instance is stateless and thread-safe.</remarks>
     public async ValueTask WriteAsync(SchDocument document, string path, bool overwrite = false, CancellationToken cancellationToken = default)
     {
-        var mode = overwrite ? FileMode.Create : FileMode.CreateNew;
-        await using var stream = new FileStream(path, mode, FileAccess.Write, FileShare.None, 4096, useAsync: true);
-        await WriteAsync(document, stream, cancellationToken).ConfigureAwait(false);
+        // Written to a temporary file first, so a save that fails leaves any file already at the path untouched.
+        await SafeFileWriter.WriteAsync(path, (stream, ct) => WriteAsync(document, stream, ct), overwrite, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>

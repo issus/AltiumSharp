@@ -162,6 +162,14 @@ public sealed class SchLibReader
         {
             cancellationToken.ThrowIfCancellationRequested();
             var sectionKey = GetSectionKeyFromRefName(componentName);
+            if (accessor.TryGetStorage(sectionKey) is null)
+            {
+                _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning,
+                    $"Symbol '{componentName}' is listed in the library but its storage '{sectionKey}' is not in the file; it was skipped",
+                    sectionKey));
+                continue;
+            }
+
             var component = ReadComponent(accessor, sectionKey, cancellationToken);
             if (component != null)
             {
@@ -506,9 +514,9 @@ public sealed class SchLibReader
         if (_sectionKeys.TryGetValue(refName, out var sectionKey))
             return sectionKey;
 
-        // Fallback: mangle name to fit compound storage limitations
-        var maxLength = Math.Min(refName.Length, 31);
-        return refName.Substring(0, maxLength).Replace('/', '_');
+        // Otherwise the storage has the name Altium gives it: the name cut to 31 characters, '/' and the other
+        // characters a storage name cannot hold written as '_'.
+        return Writers.WriterUtilities.GetSectionKeyFromName(refName);
     }
 
     private SchComponent? ReadComponent(CompoundFileAccessor accessor, string sectionKey, CancellationToken cancellationToken = default)

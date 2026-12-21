@@ -22,14 +22,14 @@ public sealed class PrjPcbWriter
     public async ValueTask WriteAsync(AltiumProject project, string path, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(project);
-        await File.WriteAllBytesAsync(path, SerializeToBytes(project), cancellationToken).ConfigureAwait(false);
+        await SafeFileWriter.WriteAllBytesAsync(path, SerializeToBytes(project), cancellationToken).ConfigureAwait(false);
 
         if (project.Structure != null)
         {
             var structurePath = Path.ChangeExtension(path, ".PrjPcbStructure");
             // The structure file has no BOM; it is written in the encoding it was read in.
             var structureBytes = AltiumEncoding.EncodeText(project.Structure.Serialize(NewLineOf(project)), project.Structure.IsWindows1252);
-            await File.WriteAllBytesAsync(structurePath, structureBytes, cancellationToken).ConfigureAwait(false);
+            await SafeFileWriter.WriteAllBytesAsync(structurePath, structureBytes, cancellationToken).ConfigureAwait(false);
         }
     }
 

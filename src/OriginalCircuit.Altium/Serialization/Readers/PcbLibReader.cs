@@ -256,7 +256,16 @@ public sealed class PcbLibReader
             var sectionKey = GetSectionKeyFromRefName(refName);
             string? storageName = null;
             if (accessor.TryGetStorage(sectionKey) is null)
+            {
                 storageName = FindStorageByAnsiName(accessor, sectionKey);
+                if (storageName is null)
+                {
+                    _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning,
+                        $"Footprint '{refName}' is listed in the library but its storage '{sectionKey}' is not in the file; it was skipped",
+                        sectionKey));
+                    continue;
+                }
+            }
 
             var component = ReadFootprint(accessor, storageName ?? sectionKey, cancellationToken);
             if (component != null)
@@ -552,9 +561,9 @@ public sealed class PcbLibReader
         if (_sectionKeys.TryGetValue(refName, out var sectionKey))
             return sectionKey;
 
-        // Fallback: mangle name to fit compound storage limitations
-        var maxLength = Math.Min(refName.Length, 31);
-        return refName.Substring(0, maxLength).Replace('/', '_');
+        // Otherwise the storage has the name Altium gives it: the name cut to 31 characters, '/' and the other
+        // characters a storage name cannot hold written as '_'.
+        return Writers.WriterUtilities.GetSectionKeyFromName(refName);
     }
 
     // The footprint list stores names in the ANSI code page, so a name with a character outside it

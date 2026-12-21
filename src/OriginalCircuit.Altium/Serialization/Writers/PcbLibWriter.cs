@@ -1,3 +1,4 @@
+using System.Globalization;
 using OriginalCircuit.Altium.Models.Pcb;
 using OriginalCircuit.Eda.Primitives;
 using OriginalCircuit.Altium.Serialization.Binary;
@@ -22,9 +23,16 @@ public sealed class PcbLibWriter
     /// <remarks>This instance is stateless and thread-safe.</remarks>
     public async ValueTask WriteAsync(PcbLibrary library, string path, bool overwrite = false, CancellationToken cancellationToken = default)
     {
-        var mode = overwrite ? FileMode.Create : FileMode.CreateNew;
-        await using var stream = new FileStream(path, mode, FileAccess.Write, FileShare.None, 4096, useAsync: true);
-        await WriteAsync(library, stream, cancellationToken).ConfigureAwait(false);
+        // Written to a temporary file first, so a save that fails leaves any file already at the path untouched; the
+        // header records the path the library is saved to, not that of the temporary file.
+        var fileName = Path.GetFullPath(path);
+        await SafeFileWriter.WriteAsync(path, async (stream, ct) =>
+        {
+            using var ms = new MemoryStream();
+            Write(library, ms, fileName, ct);
+            ms.Position = 0;
+            await ms.CopyToAsync(stream, ct).ConfigureAwait(false);
+        }, overwrite, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -114,22 +122,36 @@ public sealed class PcbLibWriter
                 sectionKeys[kvp.Key] = kvp.Value;
         }
 
-        // Build section keys for components that need them
+        // Build section keys for components that need them. Each footprint's storage must have a name of its own
+        // (compared without case, as storage names are): when the name it would get is taken, by another
+        // footprint or by one of the library's own storages, its end is replaced with a counter (…1, …2), as the
+        // schematic library writer does, and the footprint is listed so it can be found.
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "FileHeader", "SectionKeys", "Library", "FileVersionInfo" };
         var componentsNeedingKeys = new List<IPcbComponent>();
         foreach (var component in library.Components)
         {
-            if (sectionKeys.ContainsKey(component.Name))
+            if (sectionKeys.TryGetValue(component.Name, out var captured) && used.Add(captured))
             {
+                componentsNeedingKeys.Add(component);
+                continue;
+            }
+
+            var basis = GetSectionKeyFromName(component.Name);
+            var sectionKey = basis;
+            for (var n = 1; !used.Add(sectionKey); n++)
+            {
+                var suffix = n.ToString(CultureInfo.InvariantCulture);
+                sectionKey = basis[..Math.Min(basis.Length, 31 - suffix.Length)] + suffix;
+            }
+
+            if (sectionKey != component.Name)
+            {
+                sectionKeys[component.Name] = sectionKey;
                 componentsNeedingKeys.Add(component);
             }
             else
             {
-                var sectionKey = GetSectionKeyFromName(component.Name);
-                if (sectionKey != component.Name)
-                {
-                    sectionKeys[component.Name] = sectionKey;
-                    componentsNeedingKeys.Add(component);
-                }
+                sectionKeys.Remove(component.Name);
             }
         }
 

@@ -1081,8 +1081,7 @@ public sealed partial class PcbDocument : IPcbDocument
     /// <inheritdoc />
     public async ValueTask SaveAsync(string path, OriginalCircuit.Eda.Models.SaveOptions? options = null, CancellationToken cancellationToken = default)
     {
-        await using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 4096, useAsync: true);
-        await SaveAsync(stream, options, cancellationToken).ConfigureAwait(false);
+        await new PcbDocWriter().WriteAsync(this, path, overwrite: true, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
