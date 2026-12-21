@@ -190,6 +190,7 @@ public sealed class PcbUnRoutedNetRule : PcbRule
     public bool? CheckBadConnections { get; set; }
 
     internal override bool IsModeled => true;
+    internal override bool ModelsKey(string key) => key.Equals("CHECKBADCONNECTIONS", StringComparison.OrdinalIgnoreCase);
     internal override void ReadBody(Dictionary<string, string> p) => CheckBadConnections = p.ContainsKey("CHECKBADCONNECTIONS") ? Bv(p, "CHECKBADCONNECTIONS") : null;
     internal override void WriteBody(Action<string, string> add)
     {
@@ -320,6 +321,16 @@ public sealed class PcbMatchedLengthsRule : PcbRule
 }
 
 /// <summary>MinimumSolderMaskSliver rule.</summary>
+/// <summary>MinimumAnnularRing rule: the least copper a pad or via may have round its hole.</summary>
+public sealed class PcbMinimumAnnularRingRule : PcbRule
+{
+    /// <summary>The least annular ring: the copper from the hole's edge to the pad's or via's.</summary>
+    public Coord MinimumRing { get; set; }
+    internal override bool IsModeled => true;
+    internal override void ReadBody(Dictionary<string, string> p) => MinimumRing = MilV(p, "MINIMUMRING");
+    internal override void WriteBody(Action<string, string> add) => add("MINIMUMRING", Mil(MinimumRing));
+}
+
 public sealed class PcbMinimumSolderMaskSliverRule : PcbRule
 {
     public Coord MinSolderMaskWidth { get; set; }
@@ -377,7 +388,54 @@ public sealed class PcbPlaneConnectRule : PcbRule
     }
 }
 
-/// <summary>PolygonConnect rule.</summary>
+/// <summary>
+/// How a pad or via joins a polygon pour of its net: <c>Direct</c> (solid copper), <c>Relief</c> (thermal relief spokes
+/// across an air gap) or <c>NoConnect</c> (kept clear).
+/// </summary>
+public sealed class PcbPolygonConnection
+{
+    /// <summary><c>Direct</c>, <c>Relief</c> or <c>NoConnect</c>.</summary>
+    public string ConnectStyle { get; set; } = "Relief";
+
+    /// <summary>The width of each relief spoke.</summary>
+    public Coord ReliefConductorWidth { get; set; } = Coord.FromMils(10);
+
+    /// <summary>The number of spokes (2 or 4).</summary>
+    public int ReliefEntries { get; set; } = 4;
+
+    /// <summary>The spokes' angle: <c>90 Angle</c> or <c>45 Angle</c>.</summary>
+    public string PolygonReliefAngle { get; set; } = "90 Angle";
+
+    /// <summary>The gap between the pad or via and the pour, which the spokes cross.</summary>
+    public Coord AirGapWidth { get; set; } = Coord.FromMils(10);
+
+    internal void Read(Dictionary<string, string> p, string prefix, PcbPolygonConnection fallback)
+    {
+        ConnectStyle = Sv(p, prefix + "CONNECTSTYLE") ?? fallback.ConnectStyle;
+        ReliefConductorWidth = p.ContainsKey(prefix + "RELIEFCONDUCTORWIDTH") ? MilV(p, prefix + "RELIEFCONDUCTORWIDTH") : fallback.ReliefConductorWidth;
+        ReliefEntries = p.ContainsKey(prefix + "RELIEFENTRIES") ? Iv(p, prefix + "RELIEFENTRIES") : fallback.ReliefEntries;
+        PolygonReliefAngle = Sv(p, prefix + "POLYGONRELIEFANGLE") ?? fallback.PolygonReliefAngle;
+        AirGapWidth = p.ContainsKey(prefix + "AIRGAPWIDTH") ? MilV(p, prefix + "AIRGAPWIDTH") : fallback.AirGapWidth;
+    }
+
+    internal void Write(Action<string, string> add, string prefix)
+    {
+        add(prefix + "CONNECTSTYLE", ConnectStyle); add(prefix + "RELIEFCONDUCTORWIDTH", PcbRule.MilText(ReliefConductorWidth));
+        add(prefix + "RELIEFENTRIES", ReliefEntries.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        add(prefix + "POLYGONRELIEFANGLE", PolygonReliefAngle); add(prefix + "AIRGAPWIDTH", PcbRule.MilText(AirGapWidth));
+    }
+
+    private static string? Sv(Dictionary<string, string> p, string k) => p.TryGetValue(k, out var v) ? v : null;
+    private static int Iv(Dictionary<string, string> p, string k) =>
+        p.TryGetValue(k, out var v) && int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0;
+    private static Coord MilV(Dictionary<string, string> p, string k) => p.TryGetValue(k, out var v) ? PcbRule.MilValue(v) : default;
+}
+
+/// <summary>
+/// PolygonConnect rule: how pads and vias join a polygon pour of their net. In its simple form one style serves all;
+/// in Altium's per-object form (its rule editor's Advanced mode) through-hole pads, SMD pads and vias each have
+/// their own (<see cref="ThroughHolePads"/>, <see cref="SmdPads"/>, <see cref="Vias"/>).
+/// </summary>
 public sealed class PcbPolygonConnectRule : PcbRule
 {
     public string ConnectStyle { get; set; } = "Direct";
@@ -385,17 +443,73 @@ public sealed class PcbPolygonConnectRule : PcbRule
     public int ReliefEntries { get; set; }
     public string PolygonReliefAngle { get; set; } = "90 Angle";
     public Coord AirGapWidth { get; set; }
+
+    /// <summary>Through-hole pads' connection in the per-object form; null in the simple form.</summary>
+    public PcbPolygonConnection? ThroughHolePads { get; set; }
+
+    /// <summary>SMD pads' connection in the per-object form; null in the simple form.</summary>
+    public PcbPolygonConnection? SmdPads { get; set; }
+
+    /// <summary>Vias' connection in the per-object form; null in the simple form.</summary>
+    public PcbPolygonConnection? Vias { get; set; }
+
+    /// <summary>Whether the rule is in Altium's per-object form (a style each for through-hole pads, SMD pads and vias).</summary>
+    public bool IsPerObject => ThroughHolePads is not null || SmdPads is not null || Vias is not null;
+
+    /// <summary>The connection the rule gives <paramref name="primitive"/>: a pad or via.</summary>
+    public PcbPolygonConnection ConnectionFor(object primitive)
+    {
+        var own = primitive switch
+        {
+            PcbVia => Vias,
+            PcbPad pad when pad.HoleSize > Coord.Zero => ThroughHolePads,
+            PcbPad => SmdPads,
+            _ => null,
+        };
+        return own ?? Simple();
+    }
+
+    private PcbPolygonConnection Simple() => new()
+    {
+        ConnectStyle = ConnectStyle, ReliefConductorWidth = ReliefConductorWidth, ReliefEntries = ReliefEntries,
+        PolygonReliefAngle = PolygonReliefAngle, AirGapWidth = AirGapWidth,
+    };
+
+    private static readonly string[] Prefixes = { "THPAD.", "SMDPAD.", "VIA." };
+    private static readonly HashSet<string> Keys = new(StringComparer.OrdinalIgnoreCase)
+        { "CONNECTSTYLE", "RELIEFCONDUCTORWIDTH", "RELIEFENTRIES", "POLYGONRELIEFANGLE", "AIRGAPWIDTH" };
+
     internal override bool IsModeled => true;
+    internal override bool ModelsKey(string key)
+    {
+        foreach (var prefix in Prefixes)
+            if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return Keys.Contains(key[prefix.Length..]);
+        return Keys.Contains(key);
+    }
     internal override void ReadBody(Dictionary<string, string> p)
     {
         ConnectStyle = Sv(p, "CONNECTSTYLE") ?? ConnectStyle; ReliefConductorWidth = MilV(p, "RELIEFCONDUCTORWIDTH");
         ReliefEntries = Iv(p, "RELIEFENTRIES"); PolygonReliefAngle = Sv(p, "POLYGONRELIEFANGLE") ?? PolygonReliefAngle; AirGapWidth = MilV(p, "AIRGAPWIDTH");
+        if (!p.Keys.Any(k => k.StartsWith("THPAD.", StringComparison.OrdinalIgnoreCase) || k.StartsWith("SMDPAD.", StringComparison.OrdinalIgnoreCase)
+                || k.StartsWith("VIA.", StringComparison.OrdinalIgnoreCase)))
+            return;
+        var simple = Simple();
+        (ThroughHolePads = new()).Read(p, "THPAD.", simple);
+        (SmdPads = new()).Read(p, "SMDPAD.", simple);
+        (Vias = new()).Read(p, "VIA.", simple);
     }
     internal override void WriteBody(Action<string, string> add)
     {
-        add("CONNECTSTYLE", ConnectStyle); add("RELIEFCONDUCTORWIDTH", Mil(ReliefConductorWidth));
-        add("RELIEFENTRIES", ReliefEntries.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        add("POLYGONRELIEFANGLE", PolygonReliefAngle); add("AIRGAPWIDTH", Mil(AirGapWidth));
+        if (!IsPerObject)
+        {
+            Simple().Write(add, "");
+            return;
+        }
+        // Altium's per-object form names no style for the rule as a whole.
+        var simple = Simple();
+        (ThroughHolePads ?? simple).Write(add, "THPAD.");
+        (SmdPads ?? simple).Write(add, "SMDPAD.");
+        (Vias ?? simple).Write(add, "VIA.");
     }
 }
 
@@ -552,6 +666,7 @@ public sealed class PcbWidthRule : PcbRule
         foreach (var (key, value) in ordered)
             if (IsLayerWidthKey(key)) LayerWidths.Add(new KeyValuePair<string, Coord>(key, MilOf(value)));
     }
+    internal override bool ModelsKey(string key) => IsLayerWidthKey(key) || ImpedanceKeys.Contains(key);
     internal override void WriteBody(Action<string, string> add)
     {
         add("MAXLIMIT", Mil(MaxLimit)); add("MINLIMIT", Mil(MinLimit)); add("PREFEREDWIDTH", Mil(PreferredWidth));
@@ -597,6 +712,8 @@ public sealed class PcbDiffPairsRoutingRule : PcbRule
         foreach (var (key, value) in ordered)
             if (IsLayerWidthKey(key)) LayerValues.Add(new KeyValuePair<string, Coord>(key, MilOf(value)));
     }
+    internal override bool ModelsKey(string key) => IsLayerWidthKey(key) || ImpedanceKeys.Contains(key)
+        || key.Equals("MAXUNCOUPLEDLENGTH", StringComparison.OrdinalIgnoreCase);
     internal override void WriteBody(Action<string, string> add)
     {
         add("MAXLIMIT", Mil(MaxLimit)); add("MINLIMIT", Mil(MinLimit)); add("MOSTFREQGAP", Mil(MostFreqGap));
@@ -623,6 +740,7 @@ public sealed class PcbRoutingLayersRule : PcbRule
             if (key.EndsWith("_V5", StringComparison.OrdinalIgnoreCase))
                 LayerEnabled.Add(new KeyValuePair<string, bool>(key[..^3], value.Equals("TRUE", StringComparison.OrdinalIgnoreCase)));
     }
+    internal override bool ModelsKey(string key) => key.EndsWith("_V5", StringComparison.OrdinalIgnoreCase);
     internal override void WriteBody(Action<string, string> add)
     {
         foreach (var (layer, enabled) in LayerEnabled)

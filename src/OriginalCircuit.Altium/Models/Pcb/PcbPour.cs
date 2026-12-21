@@ -120,7 +120,7 @@ internal static class PcbPourer
         var cuts = new Paths64();       // where this pour may not go
         var foreign = new Paths64();    // of those, the cuts round copper of other nets and keepouts: spokes and joins stay out too
         var joins = new Paths64();      // copper of its own net it pours over or joins directly
-        var reliefs = new List<(CopperShape Shape, PcbPolygonConnectRule Rule)>();
+        var reliefs = new List<(CopperShape Shape, PcbPolygonConnection Rule)>();
 
         foreach (var shape in shapes)
         {
@@ -136,8 +136,8 @@ internal static class PcbPourer
             if (shape.Source is PcbRegion { PolygonIndex: not 0xFFFF }) continue;
             if (shape.Source is PcbPad or PcbVia)
             {
-                var rule = PcbDocument.PolygonConnectRuleIn(index, index.Subject(shape.Source), subject);
-                switch (rule?.ConnectStyle.ToUpperInvariant())
+                var rule = PcbDocument.PolygonConnectRuleIn(index, index.Subject(shape.Source), subject)?.ConnectionFor(shape.Source);
+                switch (rule?.ConnectStyle.Replace(" ", "", StringComparison.Ordinal).ToUpperInvariant())
                 {
                     case "RELIEF":
                         cuts.AddRange(Grow(shape, rule.AirGapWidth.ToRaw() + tolerance, tolerance));
@@ -281,7 +281,7 @@ internal static class PcbPourer
     }
 
     // Thermal relief spokes from a pad or via across its air gap, a little into the pour.
-    private static IEnumerable<Paths64> Spokes(CopperShape shape, PcbPolygonConnectRule rule, double tolerance)
+    private static IEnumerable<Paths64> Spokes(CopperShape shape, PcbPolygonConnection rule, double tolerance)
     {
         var width = rule.ReliefConductorWidth.ToRaw();
         if (width <= 0 || rule.ReliefEntries <= 0) yield break;

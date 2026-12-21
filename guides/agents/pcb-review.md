@@ -239,7 +239,8 @@ foreach (var rule in board.Rules.Where(r => r.Enabled).OrderBy(r => r.RuleKind).
   including keys no typed property covers. A rule kind without a class is a `PcbRule` (or
   `PcbHeaderOnlyRule`) with only `Parameters`.
 - Other typed rules: `PcbSilkToSolderMaskClearanceRule`, `PcbSilkToSilkClearanceRule`,
-  `PcbMinimumSolderMaskSliverRule`, `PcbPasteMaskExpansionRule`, `PcbPolygonConnectRule`,
+  `PcbMinimumSolderMaskSliverRule`, `PcbMinimumAnnularRingRule`, `PcbPasteMaskExpansionRule`,
+  `PcbPolygonConnectRule` (with Altium's per-object form: `ThroughHolePads`, `SmdPads`, `Vias`),
   `PcbPlaneClearanceRule`, `PcbPlaneConnectRule`, `PcbDiffPairsRoutingRule`,
   `PcbMatchedLengthsRule`, `PcbLengthRule`, `PcbRoutingLayersRule`, `PcbSupplyNetsRule`,
   `PcbUnRoutedNetRule` and more.

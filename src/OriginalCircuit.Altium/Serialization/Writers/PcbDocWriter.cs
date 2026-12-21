@@ -342,11 +342,7 @@ public sealed class PcbDocWriter
             string text;
             if (rule.IsModeled)
             {
-                var pairs = new List<KeyValuePair<string, string>>();
-                void Add(string k, string v) => pairs.Add(new KeyValuePair<string, string>(k, v));
-                rule.WriteCommonHeader(Add);
-                rule.WriteBody(Add);
-                text = BuildUnicodeAwareParamString(pairs);
+                text = BuildUnicodeAwareParamString(rule.ParametersToWrite());
             }
             else
             {

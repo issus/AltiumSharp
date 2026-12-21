@@ -48,6 +48,47 @@ board.AddRuleFirst(new PcbWidthRule
   `'MID1'`) and the board's own stack names (`'Layer 1'`). A via or through-hole pad is on the
   multi-layer: `ExistsOnLayer` finds it on each copper layer it reaches.
 
+## Fab and house rules
+
+A `PcbRuleSet` holds a fabricator's limits and your house rules, built once and applied to any
+board. `ForFab` makes the rules a fabricator's capabilities ask for; the other methods add one rule
+each, for everything or for what a scope takes in.
+
+```csharp
+var fab = new PcbFabCapabilities
+{
+    MinTrackWidth = Coord.FromMm(0.127), PreferredTrackWidth = Coord.FromMm(0.2),
+    MinClearance = Coord.FromMm(0.127),
+    MinViaHole = Coord.FromMm(0.3), MinAnnularRing = Coord.FromMm(0.15),
+    PreferredViaDiameter = Coord.FromMm(0.6), PreferredViaHole = Coord.FromMm(0.3),
+    MinHoleToHole = Coord.FromMm(0.5), MinBoardEdgeClearance = Coord.FromMm(0.3),
+    SolderMaskExpansion = Coord.FromMm(0.05), MinSolderMaskSliver = Coord.FromMm(0.1),
+};
+var house = PcbRuleSet.ForFab(fab)
+    .DirectConnectVias()                                       // no thermals on vias (pours and planes)
+    .TentVias()
+    .PolygonConnect(PcbConnectStyle.Relief, airGap: Coord.FromMm(0.25))
+    .Width(Coord.FromMm(0.3), Coord.FromMm(0.5), Coord.FromMm(3), scope: "InNetClass('Power')", name: "Power")
+    .Clearance(Coord.FromMm(0.5), scope: "InNetClass('HV')", name: "HV");
+board.ApplyRules(house);
+```
+
+- `ApplyRules` replaces the board's rule of the same kind and scopes (it keeps that rule's name,
+  priority and id unless you name it), or adds one. Added rules with a scope go above the board's
+  rules of their kind, in the order you gave them, so they win; added rules for `All` go below, as
+  catch-alls. Each board gets its own copies, so one set serves many boards.
+- Rules: `Clearance`, `BoardOutlineClearance`, `Width`, `Vias`, `HoleSize`, `AnnularRing`,
+  `HoleToHoleClearance`, `SolderMaskExpansion` (with `tented`), `TentVias`, `PasteMaskExpansion`,
+  `MinimumSolderMaskSliver`, `SilkToSolderMaskClearance`, `SilkToSilkClearance`, `PolygonConnect`,
+  `PlaneConnect`, `PlaneClearance` and `DirectConnectVias`; `Add(rule)` adds any `PcbRule`.
+- `ForFab` leaves out what you don't give. A via's smallest diameter is the hole and twice the
+  annular ring when not given; tracks route at the preferred width (10 mil or the narrowest, when not
+  given) up to 3 mm.
+- `PcbRuleSet.From(templateBoard, rule => ...)` copies a board's rules, such as a house template set
+  up in Altium, to apply to new boards. `Include(otherSet)` joins two sets.
+- Altium's per-object PolygonConnect form (its rule editor's Advanced mode) is read and kept:
+  `ThroughHolePads`, `SmdPads` and `Vias` on `PcbPolygonConnectRule`; pours follow each.
+
 ## Route from pad to pad
 
 `Route` starts at a pad, on its net. Each `To` adds tracks on the current layer; `Via` adds a via and
@@ -131,6 +172,9 @@ if (!result.IsClean) Console.WriteLine(result);                 // e.g. "2 Unrou
 | `Clearance` | Copper of two nets (or as the rule's `NetScope` says) is closer than the Clearance rule for the pair |
 | `Width` | A track or arc is narrower or wider than its Width rule allows |
 | `Via` | A via's diameter or hole is outside its RoutingVias rule |
+| `HoleSize` | A pad's or via's hole is smaller or larger than its HoleSize rule allows |
+| `AnnularRing` | A plated hole has less copper round it than its MinimumAnnularRing rule allows |
+| `HoleToHole` | Two holes' edges are nearer than their HoleToHoleClearance rule allows |
 | `BoardEdge` | Copper is off the board, crosses its edge or is nearer it than a BoardOutlineClearance rule |
 | `NoNet` | Copper with no net touches copper of a net |
 | `Isolated` (warning) | Copper of a net reaches none of the net's pads |
@@ -153,7 +197,8 @@ if (!result.IsClean) Console.WriteLine(result);                 // e.g. "2 Unrou
 - **Rules about one or two objects.** Rules for lengths, fanout and testpoints are read and saved, not
   applied.
 - **The copper check** has no keepout, solder mask or silkscreen checks, and does not apply polygon
-  connect styles (a pour's thermal reliefs are taken as poured). A plane joins the vias and
+  connect styles (a pour's thermal reliefs are taken as poured). Annular rings are checked on round
+  holes; slots and percentage HoleSize rules are not. A plane joins the vias and
   through-hole pads of its net (not those its PlaneConnect rule sets to No Connect); clearances to a
   plane's copper are not checked.
 - **Pours** are solid only: a hatched polygon throws `NotSupportedException`. Planes are not

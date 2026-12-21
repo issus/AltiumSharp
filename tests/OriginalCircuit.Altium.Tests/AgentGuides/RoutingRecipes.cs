@@ -31,6 +31,36 @@ public sealed class RoutingRecipes : AgentGuideTest
     }
 
     [Fact]
+    public void Fab_and_house_rules()
+    {
+        var board = AltiumLibrary.CreateBlankPcbDoc(4);
+
+        var fab = new PcbFabCapabilities
+        {
+            MinTrackWidth = Coord.FromMm(0.127), PreferredTrackWidth = Coord.FromMm(0.2),
+            MinClearance = Coord.FromMm(0.127),
+            MinViaHole = Coord.FromMm(0.3), MinAnnularRing = Coord.FromMm(0.15),
+            PreferredViaDiameter = Coord.FromMm(0.6), PreferredViaHole = Coord.FromMm(0.3),
+            MinHoleToHole = Coord.FromMm(0.5), MinBoardEdgeClearance = Coord.FromMm(0.3),
+            SolderMaskExpansion = Coord.FromMm(0.05), MinSolderMaskSliver = Coord.FromMm(0.1),
+        };
+        var house = PcbRuleSet.ForFab(fab)
+            .DirectConnectVias()                                       // no thermals on vias (pours and planes)
+            .TentVias()
+            .PolygonConnect(PcbConnectStyle.Relief, airGap: Coord.FromMm(0.25))
+            .Width(Coord.FromMm(0.3), Coord.FromMm(0.5), Coord.FromMm(3), scope: "InNetClass('Power')", name: "Power")
+            .Clearance(Coord.FromMm(0.5), scope: "InNetClass('HV')", name: "HV");
+        board.ApplyRules(house);
+
+        Assert.Equal(0.2, board.FindRule<PcbWidthRule>(new PcbTrack { Net = "LED", Layer = 1 })!.PreferredWidth.ToMm(), 3);
+        Assert.Equal("Direct", board.FindRule<PcbPolygonConnectRule>(new PcbVia())!.ConnectStyle);
+        Assert.Equal("Relief", board.FindRule<PcbPolygonConnectRule>(new PcbPad())!.ConnectStyle);
+        Assert.Equal(0.6, board.FindRule<PcbRoutingViasRule>(new PcbVia())!.Width.ToMm(), 3);
+        Assert.Equal(new[] { "HV", "Clearance" }, board.Rules.Where(r => r.RuleKind == "Clearance").OrderBy(r => r.Priority).Select(r => r.Name));
+        Assert.Single(board.Rules, r => r.RuleKind == "MinimumAnnularRing");
+    }
+
+    [Fact]
     public void Route_from_pad_to_pad()
     {
         var board = PcbRouteTests.Board();                     // C1 at (5, 5) on VIN and GND; J1 at (20, 5)

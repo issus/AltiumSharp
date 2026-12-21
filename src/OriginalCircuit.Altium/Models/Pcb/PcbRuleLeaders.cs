@@ -8,7 +8,8 @@ namespace OriginalCircuit.Altium.Models.Pcb;
 /// </summary>
 /// <remarks>
 /// Each value is the leader Altium wrote for that kind, read from the six Altium-written documents in <c>TestData</c>
-/// (MAX5719 Breakout, Power Adapter Panel, SPI Isolator Panel, SPI Isolator, USB Power Adapter and VCOCXO Breakout).
+/// (MAX5719 Breakout, Power Adapter Panel, SPI Isolator Panel, SPI Isolator, USB Power Adapter and VCOCXO Breakout),
+/// and for Length, MinimumAnnularRing, RoomDefinition, SignalStimulus and ReturnPath from other boards Altium wrote.
 /// Every kind had the same leader in every document it appears in. A kind not listed here (none of those documents
 /// holds it) has no known leader and is written with 0, as before.
 /// </remarks>
@@ -18,6 +19,7 @@ internal static class PcbRuleLeaders
     {
         ["Clearance"] = 0,
         ["Width"] = 2,
+        ["Length"] = 3,
         ["MatchedLengths"] = 4,
         ["PlaneConnect"] = 6,
         ["RoutingTopology"] = 7,
@@ -30,8 +32,11 @@ internal static class PcbRuleLeaders
         ["PasteMaskExpansion"] = 14,
         ["ShortCircuit"] = 15,
         ["UnRoutedNet"] = 16,
+        ["MinimumAnnularRing"] = 19,
         ["PolygonConnect"] = 20,
+        ["RoomDefinition"] = 22,
         ["ComponentClearance"] = 24,
+        ["SignalStimulus"] = 28,
         ["SupplyNets"] = 41,
         ["HoleSize"] = 42,
         ["FabricationTestpoint"] = 43,
@@ -50,6 +55,7 @@ internal static class PcbRuleLeaders
         ["SilkToBoardRegionClearance"] = 59,
         ["UnpouredPolygon"] = 62,
         ["BoardOutlineClearance"] = 63,
+        ["ReturnPath"] = 66,
     };
 
     /// <summary>The leader Altium writes for <paramref name="ruleKind"/>, if known.</summary>

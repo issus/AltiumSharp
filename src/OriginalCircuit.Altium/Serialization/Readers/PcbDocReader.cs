@@ -555,60 +555,22 @@ public sealed class PcbDocReader
             var parameters = PcbLibReader.ParseParameters(text);
             DecodeUnicodeParameters(parameters);
             var ruleKind = parameters.TryGetValue("RULEKIND", out var rk) ? rk : string.Empty;
-            var rule = CreateRuleForKind(ruleKind);
+            var rule = PcbRule.Create(ruleKind);
             rule.RawLeader = leader;
             rule.Parameters = parameters;
             rule.ReadCommonHeader(parameters);
             if (rule.IsModeled)
             {
                 rule.ReadBody(parameters);
-                rule.ReadOrdered(PcbLibReader.ParseParametersOrdered(text));
+                var ordered = PcbLibReader.ParseParametersOrdered(text);
+                rule.ReadOrdered(ordered);
+                rule.SourceParametersOrdered = ordered;
             }
             else
                 rule.RawParametersOrdered = PcbLibReader.ParseParametersOrdered(text); // kind not yet typed
             document.AddRule(rule);
         }
     }
-
-    // Maps a RULEKIND to its typed rule class. Kinds with dynamic per-layer key blocks (Width,
-    // DiffPairsRouting, RoutingLayers) and any unknown kind fall back to the base PcbRule (replay).
-    private static PcbRule CreateRuleForKind(string kind) => kind switch
-    {
-        "Clearance" or "BoardOutlineClearance" => new PcbClearanceRule(),
-        "ComponentClearance" => new PcbComponentClearanceRule(),
-        "Width" => new PcbWidthRule(),
-        "DiffPairsRouting" => new PcbDiffPairsRoutingRule(),
-        "AssemblyTestpoint" => new PcbAssemblyTestpointRule(),
-        "FabricationTestpoint" => new PcbFabricationTestpointRule(),
-        "AssemblyTestPointUsage" or "SilkToBoardRegionClearance" or "UnpouredPolygon" => new PcbHeaderOnlyRule(),
-        "UnRoutedNet" => new PcbUnRoutedNetRule(),
-        "FabricationTestPointUsage" => new PcbFabricationTestPointUsageRule(),
-        "FanoutControl" => new PcbFanoutControlRule(),
-        "Height" => new PcbHeightRule(),
-        "HoleSize" => new PcbHoleSizeRule(),
-        "HoleToHoleClearance" => new PcbHoleToHoleClearanceRule(),
-        "LayerPairs" => new PcbLayerPairsRule(),
-        "Length" => new PcbLengthRule(),
-        "MatchedLengths" => new PcbMatchedLengthsRule(),
-        "MinimumSolderMaskSliver" => new PcbMinimumSolderMaskSliverRule(),
-        "NetAntennae" => new PcbNetAntennaeRule(),
-        "PasteMaskExpansion" => new PcbPasteMaskExpansionRule(),
-        "PlaneClearance" => new PcbPlaneClearanceRule(),
-        "PlaneConnect" => new PcbPlaneConnectRule(),
-        "PolygonConnect" => new PcbPolygonConnectRule(),
-        "RoutingCorners" => new PcbRoutingCornersRule(),
-        "RoutingLayers" => new PcbRoutingLayersRule(),
-        "RoutingPriority" => new PcbRoutingPriorityRule(),
-        "RoutingTopology" => new PcbRoutingTopologyRule(),
-        "RoutingVias" => new PcbRoutingViasRule(),
-        "ShortCircuit" => new PcbShortCircuitRule(),
-        "SignalStimulus" => new PcbSignalStimulusRule(),
-        "SilkToSilkClearance" => new PcbSilkToSilkClearanceRule(),
-        "SilkToSolderMaskClearance" => new PcbSilkToSolderMaskClearanceRule(),
-        "SolderMaskExpansion" => new PcbSolderMaskExpansionRule(),
-        "SupplyNets" => new PcbSupplyNetsRule(),
-        _ => new PcbRule(),
-    };
 
     private void ReadClasses(CompoundFileAccessor accessor, PcbDocument document)
     {

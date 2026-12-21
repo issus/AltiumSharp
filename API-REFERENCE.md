@@ -1200,6 +1200,37 @@ string name = PcbLayerNames.Of(2);                                    // "Mid-La
 | `FindClearanceRule(a, b)` | The Clearance rule between two primitives |
 | `PcbClearanceRule.GapBetween(a, b)` | The rule's gap for two primitives: its clearance-matrix (`ObjectClearances`) entry for their kinds, or `Gap` |
 | `AddRuleFirst(rule)` | Adds a rule at priority 1 of its kind (others move down), with its kind, a unique name and a fresh id |
+| `ApplyRules(ruleSet)` | Applies a `PcbRuleSet`: replaces the board's rule of the same kind and scopes, or adds one (scoped rules above the board's, `All` rules below) |
+| `PcbRule.Copy()` | A copy of a rule, not on any board, every value and unmodeled key kept |
+
+#### Rule Sets: Fab and House Rules
+
+```csharp
+var house = PcbRuleSet.ForFab(new PcbFabCapabilities
+    {
+        MinTrackWidth = Coord.FromMm(0.127), MinClearance = Coord.FromMm(0.127),
+        MinViaHole = Coord.FromMm(0.3), MinAnnularRing = Coord.FromMm(0.15), MinHoleToHole = Coord.FromMm(0.5),
+    })
+    .DirectConnectVias()                                              // no thermal reliefs on vias
+    .TentVias()
+    .Width(Coord.FromMm(0.3), Coord.FromMm(0.5), Coord.FromMm(3), scope: "InNetClass('Power')", name: "Power");
+board.ApplyRules(house);                                              // the same set on board after board
+var fromTemplate = PcbRuleSet.From(templateBoard, r => r.RuleKind != "RoomDefinition");
+```
+
+| `PcbRuleSet` member | Description |
+|---------------------|-------------|
+| `ForFab(capabilities)` | Clearance, Width, RoutingVias, HoleSize, MinimumAnnularRing, HoleToHoleClearance, BoardOutlineClearance, solder mask and silkscreen rules from a `PcbFabCapabilities` (values left null are left out) |
+| `Clearance`, `BoardOutlineClearance`, `Width`, `Vias`, `HoleSize`, `AnnularRing`, `HoleToHoleClearance` | One rule each, with optional `scope` (and `scope2` for two-object rules) and `name` |
+| `SolderMaskExpansion(expansion, scope, tented)`, `TentVias()`, `PasteMaskExpansion`, `MinimumSolderMaskSliver`, `SilkToSolderMaskClearance`, `SilkToSilkClearance` | Mask, paste and silkscreen rules |
+| `PolygonConnect(style, scope, ...)`, `PlaneConnect(style, scope, ...)`, `PlaneClearance` | `PcbConnectStyle.Direct`, `Relief` or `NoConnect`, with relief spokes, air gap and (planes) expansion |
+| `DirectConnectVias()` | PolygonConnect and PlaneConnect rules for `IsVia`, Direct: no thermals on vias |
+| `Add(rule)`, `Include(set)`, `From(board, filter)` | Any rule; another set's rules; a board's rules |
+| `Rules` | The rules, in the order added |
+
+`PcbPolygonConnectRule` reads and writes Altium's per-object form (`ThroughHolePads`, `SmdPads`, `Vias`, each a
+`PcbPolygonConnection`; `ConnectionFor(primitive)` gives the one that applies), and pours follow it.
+`PcbMinimumAnnularRingRule.MinimumRing` is the least copper round a plated hole.
 
 ### Routing Tracks and Vias
 
@@ -1258,6 +1289,9 @@ foreach (var f in result.Of(PcbCheckKind.Clearance))
 | `Clearance` | Copper closer than its Clearance rule (with the rule's `NetScope`) |
 | `Width` | A track or arc outside its Width rule's minimum and maximum |
 | `Via` | A via's diameter or hole outside its RoutingVias rule |
+| `HoleSize` | A pad's or via's hole outside its HoleSize rule |
+| `AnnularRing` | A plated round hole with less copper round it than its MinimumAnnularRing rule |
+| `HoleToHole` | Two holes' edges nearer than their HoleToHoleClearance rule |
 | `BoardEdge` | Copper off the board, across its edge or nearer than a BoardOutlineClearance rule |
 | `NoNet` | Copper with no net touches copper of a net |
 | `Isolated` | Warning: copper of a net reaching none of its pads |

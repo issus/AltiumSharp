@@ -21,6 +21,15 @@ public enum PcbCheckKind
     /// <summary>A via outside the sizes its RoutingVias rule allows.</summary>
     Via,
 
+    /// <summary>A pad's or via's hole smaller or larger than its HoleSize rule allows.</summary>
+    HoleSize,
+
+    /// <summary>A plated hole with less copper round it than its MinimumAnnularRing rule allows.</summary>
+    AnnularRing,
+
+    /// <summary>Two holes nearer each other than their HoleToHoleClearance rule allows.</summary>
+    HoleToHole,
+
     /// <summary>Copper off the board, or nearer its edge than the BoardOutlineClearance rule allows.</summary>
     BoardEdge,
 
@@ -120,9 +129,11 @@ public sealed partial class PcbDocument
     /// <summary>
     /// Checks the board's copper, as far as Altium's design rule check does for routing: pads of a net whose copper
     /// does not join (unrouted connections), copper of different nets touching (shorts), copper closer than its
-    /// Clearance rule, tracks and arcs outside their Width rule, vias outside their RoutingVias rule, and copper off
-    /// the board or nearer its edge than a BoardOutlineClearance rule. Poured polygons count as their copper; a
-    /// polygon not yet poured is a warning.
+    /// Clearance rule, tracks and arcs outside their Width rule, vias outside their RoutingVias rule, holes outside
+    /// their HoleSize rule, plated holes with less copper round them than their MinimumAnnularRing rule, holes nearer
+    /// each other than their HoleToHoleClearance rule, and copper off the board or nearer its edge than a
+    /// BoardOutlineClearance rule. Poured polygons count as their copper; a polygon not yet poured is a warning. An
+    /// internal plane joins the vias and through-hole pads of its net, unless their PlaneConnect rule says No Connect.
     /// </summary>
     /// <returns>The findings.</returns>
     public PcbCheckResult CheckCopper() => new CopperChecker(this).Run();
@@ -166,6 +177,7 @@ public sealed partial class PcbDocument
             Connections();
             Widths();
             Vias();
+            Holes();
             Edge(shapes);
             Unpoured();
             Note();
@@ -374,6 +386,91 @@ public sealed partial class PcbDocument
             }
         }
 
+        // A drilled hole: a via's or a pad's, with its centre, radius and the copper round it (null for none).
+        private sealed record Hole(object Source, Pt Centre, double Radius, Coord Size, Coord? Ring, string? Net);
+
+        private List<Hole> DrilledHoles()
+        {
+            var holes = new List<Hole>();
+            foreach (var via in board.Vias.Cast<PcbVia>().Where(v => v.HoleSize > Coord.Zero))
+                holes.Add(new Hole(via, Pt.Of(via.Location), via.HoleSize.ToRaw() / 2.0, via.HoleSize,
+                    Coord.FromRaw((via.Diameter.ToRaw() - via.HoleSize.ToRaw()) / 2), via.Net ?? board.GetNetName(via.NetIndex)));
+            foreach (var pad in board.Pads.Cast<PcbPad>().Where(p => p.HoleSize > Coord.Zero))
+            {
+                Coord? ring = null;
+                if (pad.IsPlated && pad.HoleType == PadHoleType.Round)
+                {
+                    var sizes = new[] { pad.SizeTop, pad.SizeMiddle, pad.SizeBottom };
+                    var narrowest = sizes.Min(s => Math.Min(s.X.ToRaw(), s.Y.ToRaw()));
+                    var offset = pad.OffsetXFromHoleCenter.Concat(pad.OffsetYFromHoleCenter).Select(o => Math.Abs(o)).DefaultIfEmpty(0).Max();
+                    if (narrowest > pad.HoleSize.ToRaw()) ring = Coord.FromRaw((narrowest - pad.HoleSize.ToRaw()) / 2 - offset);
+                }
+                holes.Add(new Hole(pad, Pt.Of(pad.Location), pad.HoleSize.ToRaw() / 2.0, pad.HoleSize, ring, pad.Net ?? board.GetNetName(pad.NetIndex)));
+            }
+            return holes;
+        }
+
+        // Hole sizes, the copper round plated holes, and the gaps between holes, as their rules allow.
+        private void Holes()
+        {
+            var holes = DrilledHoles();
+            foreach (var hole in holes)
+            {
+                var what = Describe(hole.Source);
+                if (PcbDocument.RuleIn<PcbHoleSizeRule>(_index, hole.Source) is { AbsoluteValues: true } size)
+                {
+                    var limit = size.MinLimit > Coord.Zero && hole.Size < size.MinLimit ? size.MinLimit
+                        : size.MaxLimit > Coord.Zero && hole.Size > size.MaxLimit ? size.MaxLimit : (Coord?)null;
+                    if (limit is { } l)
+                        Add(new PcbCheckFinding(PcbCheckKind.HoleSize,
+                            $"Hole {Mm(hole.Size.ToRaw())} is {(hole.Size < l ? "under" : "over")} {Mm(l.ToRaw())} ({size.Name}): {Net(hole.Net)} {what} at {At(hole.Centre)}",
+                            hole.Source, null, hole.Centre.ToCoordPoint()) { Net = hole.Net, Rule = size, Actual = hole.Size, Required = l });
+                }
+                if (hole.Ring is { } ring && PcbDocument.RuleIn<PcbMinimumAnnularRingRule>(_index, hole.Source) is { } annular
+                    && ring.ToRaw() < annular.MinimumRing.ToRaw() - Epsilon)
+                    Add(new PcbCheckFinding(PcbCheckKind.AnnularRing,
+                        $"Annular ring {Mm(ring.ToRaw())} is under {Mm(annular.MinimumRing.ToRaw())} ({annular.Name}): {Net(hole.Net)} {what} at {At(hole.Centre)}",
+                        hole.Source, null, hole.Centre.ToCoordPoint()) { Net = hole.Net, Rule = annular, Actual = ring, Required = annular.MinimumRing });
+            }
+
+            var rules = _index.RulesOf<PcbHoleToHoleClearanceRule>();
+            if (rules.Count == 0) return;
+            var reach = rules.Cast<PcbHoleToHoleClearanceRule>().Max(r => (double)r.Gap.ToRaw());
+            var sorted = holes.OrderBy(h => h.Centre.X - h.Radius).ToArray();
+            for (var i = 0; i < sorted.Length; i++)
+            {
+                var a = sorted[i];
+                for (var j = i + 1; j < sorted.Length && sorted[j].Centre.X - sorted[j].Radius <= a.Centre.X + a.Radius + reach; j++)
+                {
+                    var b = sorted[j];
+                    var gap = Math.Sqrt((a.Centre.X - b.Centre.X) * (a.Centre.X - b.Centre.X) + (a.Centre.Y - b.Centre.Y) * (a.Centre.Y - b.Centre.Y)) - a.Radius - b.Radius;
+                    if (gap >= reach) continue;
+                    var rule = HoleToHoleRule(a.Source, b.Source);
+                    if (rule is null || gap >= rule.Gap.ToRaw() - Epsilon) continue;
+                    var at = new Pt((a.Centre.X + b.Centre.X) / 2, (a.Centre.Y + b.Centre.Y) / 2);
+                    Add(new PcbCheckFinding(PcbCheckKind.HoleToHole,
+                        $"Hole to hole {Mm(Math.Max(gap, 0))} < {Mm(rule.Gap.ToRaw())} ({rule.Name}): {Describe(a.Source)} and {Describe(b.Source)} at {At(at)}",
+                        a.Source, b.Source, at.ToCoordPoint())
+                    {
+                        Net = a.Net, OtherNet = b.Net, Rule = rule, Actual = Coord.FromRaw((int)Math.Round(Math.Max(gap, 0))), Required = rule.Gap,
+                    });
+                }
+            }
+        }
+
+        private PcbHoleToHoleClearanceRule? HoleToHoleRule(object first, object second)
+        {
+            var (a, b) = (Subject(first), Subject(second));
+            foreach (var rule in _index.RulesOf<PcbHoleToHoleClearanceRule>())
+            {
+                var s1 = PcbScope.Parse(rule.Scope1Expression);
+                var s2 = PcbScope.Parse(rule.Scope2Expression);
+                if ((s1.Matches(a, _index) == true && s2.Matches(b, _index) == true) || (s1.Matches(b, _index) == true && s2.Matches(a, _index) == true))
+                    return (PcbHoleToHoleClearanceRule)rule;
+            }
+            return null;
+        }
+
         // Copper must lie on the board, clear of its edge and cut-outs by any BoardOutlineClearance rule.
         private void Edge(List<CopperShape> shapes)
         {
@@ -426,7 +523,7 @@ public sealed partial class PcbDocument
             var copper = _index.CopperLayers;
             var texts = board.Texts.Cast<PcbText>().Count(t => copper.Contains(t.Layer));
             if (texts > 0) _notes.Add($"{texts} text{(texts == 1 ? "" : "s")} on copper layers not checked.");
-            foreach (var rule in board.Rules.Where(r => r.Enabled && r.RuleKind is "Clearance" or "BoardOutlineClearance" or "Width" or "RoutingVias"))
+            foreach (var rule in board.Rules.Where(r => r.Enabled && r.RuleKind is "Clearance" or "BoardOutlineClearance" or "Width" or "RoutingVias" or "HoleSize" or "MinimumAnnularRing" or "HoleToHoleClearance" or "PlaneConnect"))
                 if ((PcbScope.Parse(rule.Scope1Expression).Unsupported ?? PcbScope.Parse(rule.Scope2Expression).Unsupported) is { } term)
                     _notes.Add($"Rule {rule.Name} ({rule.RuleKind}) not applied: its scope uses {term}.");
         }

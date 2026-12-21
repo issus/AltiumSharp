@@ -65,8 +65,104 @@ public class PcbRule
     /// </summary>
     internal List<KeyValuePair<string, string>>? RawParametersOrdered { get; set; }
 
+    /// <summary>
+    /// The ordered parameters a typed rule was read with: the keys its class does not model (such as
+    /// <c>SOLDERMASKEXPANSIONMODE</c>, added by later Altium versions) are written back from it, where they were.
+    /// </summary>
+    internal List<KeyValuePair<string, string>>? SourceParametersOrdered { get; set; }
+
     /// <summary>True when this rule is a fully typed per-kind subclass (no ordered-param replay needed).</summary>
     internal virtual bool IsModeled => false;
+
+    /// <summary>
+    /// Whether <paramref name="key"/> is one this kind models though it may not write it (a key written only in one
+    /// form of the rule), so it is not carried over from <see cref="SourceParametersOrdered"/>.
+    /// </summary>
+    internal virtual bool ModelsKey(string key) => false;
+
+    /// <summary>
+    /// A typed rule's parameters as written: the common header and the kind's own keys, with the keys it was read with
+    /// and does not model put back where they were.
+    /// </summary>
+    internal List<KeyValuePair<string, string>> ParametersToWrite()
+    {
+        var pairs = new List<KeyValuePair<string, string>>();
+        void Add(string k, string v) => pairs.Add(new KeyValuePair<string, string>(k, v));
+        WriteCommonHeader(Add);
+        WriteBody(Add);
+        if (SourceParametersOrdered is not { Count: > 0 } source) return pairs;
+        var at = 0;
+        foreach (var (key, value) in source)
+        {
+            var found = pairs.FindIndex(p => p.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
+            if (found >= 0) { at = found + 1; continue; }
+            if (ModelsKey(key)) continue;
+            pairs.Insert(at++, new KeyValuePair<string, string>(key, value));
+        }
+        return pairs;
+    }
+
+    /// <summary>
+    /// A copy of this rule (its kind's class, every value, the keys it does not model), not on any board: the same
+    /// name, scopes and priority, and a new unique id once a board takes it.
+    /// </summary>
+    public PcbRule Copy()
+    {
+        var ordered = IsModeled ? ParametersToWrite() : (RawParametersOrdered ?? ToParameters().ToList()).ToList();
+        var copy = Create(RuleKind);
+        copy.Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in ordered) copy.Parameters[key] = value;
+        copy.ReadCommonHeader(copy.Parameters);
+        if (copy.IsModeled)
+        {
+            copy.ReadBody(copy.Parameters);
+            copy.ReadOrdered(ordered);
+            copy.SourceParametersOrdered = ordered;
+        }
+        else copy.RawParametersOrdered = ordered;
+        copy.RawLeader = RawLeader;
+        return copy;
+    }
+
+    /// <summary>A rule of the class that models <paramref name="kind"/> (a plain <see cref="PcbRule"/> for a kind not modeled).</summary>
+    internal static PcbRule Create(string kind) => kind switch
+    {
+        "Clearance" or "BoardOutlineClearance" => new PcbClearanceRule(),
+        "ComponentClearance" => new PcbComponentClearanceRule(),
+        "Width" => new PcbWidthRule(),
+        "DiffPairsRouting" => new PcbDiffPairsRoutingRule(),
+        "AssemblyTestpoint" => new PcbAssemblyTestpointRule(),
+        "FabricationTestpoint" => new PcbFabricationTestpointRule(),
+        "AssemblyTestPointUsage" or "SilkToBoardRegionClearance" or "UnpouredPolygon" => new PcbHeaderOnlyRule(),
+        "UnRoutedNet" => new PcbUnRoutedNetRule(),
+        "FabricationTestPointUsage" => new PcbFabricationTestPointUsageRule(),
+        "FanoutControl" => new PcbFanoutControlRule(),
+        "Height" => new PcbHeightRule(),
+        "HoleSize" => new PcbHoleSizeRule(),
+        "HoleToHoleClearance" => new PcbHoleToHoleClearanceRule(),
+        "LayerPairs" => new PcbLayerPairsRule(),
+        "Length" => new PcbLengthRule(),
+        "MatchedLengths" => new PcbMatchedLengthsRule(),
+        "MinimumAnnularRing" => new PcbMinimumAnnularRingRule(),
+        "MinimumSolderMaskSliver" => new PcbMinimumSolderMaskSliverRule(),
+        "NetAntennae" => new PcbNetAntennaeRule(),
+        "PasteMaskExpansion" => new PcbPasteMaskExpansionRule(),
+        "PlaneClearance" => new PcbPlaneClearanceRule(),
+        "PlaneConnect" => new PcbPlaneConnectRule(),
+        "PolygonConnect" => new PcbPolygonConnectRule(),
+        "RoutingCorners" => new PcbRoutingCornersRule(),
+        "RoutingLayers" => new PcbRoutingLayersRule(),
+        "RoutingPriority" => new PcbRoutingPriorityRule(),
+        "RoutingTopology" => new PcbRoutingTopologyRule(),
+        "RoutingVias" => new PcbRoutingViasRule(),
+        "ShortCircuit" => new PcbShortCircuitRule(),
+        "SignalStimulus" => new PcbSignalStimulusRule(),
+        "SilkToSilkClearance" => new PcbSilkToSilkClearanceRule(),
+        "SilkToSolderMaskClearance" => new PcbSilkToSolderMaskClearanceRule(),
+        "SolderMaskExpansion" => new PcbSolderMaskExpansionRule(),
+        "SupplyNets" => new PcbSupplyNetsRule(),
+        _ => new PcbRule(),
+    };
 
     /// <summary>Reads the kind-specific constraint keys from the parsed parameter dictionary.</summary>
     internal virtual void ReadBody(Dictionary<string, string> p) { }
@@ -164,6 +260,10 @@ public class PcbRule
         foreach (var sfx in LayerWidthSuffixes) if (key.EndsWith(sfx, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
     }
+    private protected static readonly HashSet<string> ImpedanceKeys = new(StringComparer.OrdinalIgnoreCase)
+        { "IMPEDANCEPROFILEDRIVEN", "IMPEDANCEPROFILEID", "IMPEDANCEPROFILEVALUE", "MINIMP", "MAXIMP", "FAVIMP" };
+    internal static string MilText(Coord c) => Mil(c);
+    internal static Coord MilValue(string v) => MilOf(v);
     private protected static string F3(double v) => v.ToString("F3", CultureInfo.InvariantCulture);
     private protected static string F6(double v) => v.ToString("F6", CultureInfo.InvariantCulture);
     // VOLTAGE format: a Delphi sign column (space for >=0, "-" for <0) + magnitude to 4 significant

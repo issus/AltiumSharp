@@ -104,7 +104,7 @@ public sealed partial class PcbDocument
         _rules.Add(rule);
     }
 
-    private static string? KindOf(PcbRule rule) => rule switch
+    internal static string? KindOf(PcbRule rule) => rule switch
     {
         PcbClearanceRule => "Clearance",
         PcbComponentClearanceRule => "ComponentClearance",
@@ -113,6 +113,20 @@ public sealed partial class PcbDocument
         PcbUnRoutedNetRule => "UnRoutedNet",
         PcbHoleSizeRule => "HoleSize",
         PcbHoleToHoleClearanceRule => "HoleToHoleClearance",
+        PcbMinimumAnnularRingRule => "MinimumAnnularRing",
+        PcbMinimumSolderMaskSliverRule => "MinimumSolderMaskSliver",
+        PcbSilkToSolderMaskClearanceRule => "SilkToSolderMaskClearance",
+        PcbSilkToSilkClearanceRule => "SilkToSilkClearance",
+        PcbHeightRule => "Height",
+        PcbLayerPairsRule => "LayerPairs",
+        PcbLengthRule => "Length",
+        PcbMatchedLengthsRule => "MatchedLengths",
+        PcbNetAntennaeRule => "NetAntennae",
+        PcbFanoutControlRule => "FanoutControl",
+        PcbAssemblyTestpointRule => "AssemblyTestpoint",
+        PcbFabricationTestpointRule => "FabricationTestpoint",
+        PcbFabricationTestPointUsageRule => "FabricationTestPointUsage",
+        PcbSignalStimulusRule => "SignalStimulus",
         PcbPlaneClearanceRule => "PlaneClearance",
         PcbPlaneConnectRule => "PlaneConnect",
         PcbPolygonConnectRule => "PolygonConnect",
