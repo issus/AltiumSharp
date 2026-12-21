@@ -92,14 +92,19 @@ public sealed class DbLibComponent
             else if (Numbered(property, "Footprint Path") is { } p) footprintPaths[p] = value;
         }
 
-        // Mapped columns first, in the library's order, then the table's other columns in its order.
+        // Mapped columns first, in the library's order, then the table's other columns in its order. A library can
+        // mark several columns as keys (FieldType=0); Altium looks parts up by, and places them with, the first.
+        var keyTaken = false;
         foreach (var map in maps)
         {
             if (!columns.Exists(c => Is(c.Key, map.FieldName)))
                 continue;
             mapped.Add(map.FieldName);
-            if (map.IsKey)
+            if (map.IsKey && !keyTaken)
+            {
                 part.Key = ValueOf(map.FieldName);
+                keyTaken = true;
+            }
             if (map.PropertyName is { } property)
                 Apply(map.FieldName, property, isProperty: true, visible: false);
             else

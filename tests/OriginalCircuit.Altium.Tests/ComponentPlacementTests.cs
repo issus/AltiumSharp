@@ -323,6 +323,20 @@ public sealed class ComponentPlacementTests
     }
 
     [Fact]
+    public void A_part_takes_its_key_from_the_first_of_several_key_columns()
+    {
+        // Many libraries mark parameter columns as keys too; the part is still keyed by the first one.
+        var text = DbLibText
+            .Replace("FieldNameOnly=Value|FieldType=1", "FieldNameOnly=Value|FieldType=0");
+        var library = DbLibFile.Parse(text, "/libraries/Parts.DbLib");
+        var part = DbLibComponent.FromRow(library, "Resistors", Row());
+
+        Assert.Equal("Part Number", library.KeyField("Resistors"));
+        Assert.Equal("RC0402FR-0710KL", part.Key);
+        Assert.Equal("RC0402FR-0710KL", new SchDocument().PlaceComponent(part, Symbol(), Mils(0, 0)).DesignItemId);
+    }
+
+    [Fact]
     public void Database_values_are_formatted_as_Altium_shows_them()
     {
         var culture = CultureInfo.CurrentCulture;
