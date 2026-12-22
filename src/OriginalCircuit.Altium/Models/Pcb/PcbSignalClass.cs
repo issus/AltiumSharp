@@ -32,6 +32,9 @@ public sealed class PcbSignalClass
     /// <summary>Whether this is a super-class (default true).</summary>
     public bool SuperClass { get; set; } = true;
 
+    /// <summary>The xSignals in the class, by name, in order (<c>M0</c>, <c>M1</c>...).</summary>
+    public List<string> Members { get; } = new();
+
     /// <summary>Selected flag (transient; FALSE on disk).</summary>
     public bool Selected { get; set; }
 
