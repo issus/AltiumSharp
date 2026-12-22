@@ -74,6 +74,14 @@ public sealed class ByteFidelityCorpusTests
                 catch (Exception ex) { failures.Add($"{Path.GetFileName(file)} (saved): EXCEPTION {ex.GetType().Name}: {ex.Message}"); continue; }
             }
 
+            if (ext == "PcbDoc" && Path.GetFileName(file).StartsWith("Coherent Digitiser - ", StringComparison.Ordinal))
+            {
+                // Boards this library saved before it kept the storages that copy or number a board's objects in step
+                // (see PcbDocStoredIndexTests): a save puts those right, and what it writes must then stay as it is.
+                orig = rt;
+                rt = roundTrip(orig);
+            }
+
             var o = Collect(orig);
             var r = Collect(rt);
             foreach (var key in o.Keys.Union(r.Keys))

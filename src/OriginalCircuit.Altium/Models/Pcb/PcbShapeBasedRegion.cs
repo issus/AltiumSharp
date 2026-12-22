@@ -121,6 +121,28 @@ public sealed class PcbShapeBasedRegion : IPrimitive
             Outline.Add(new PcbExtendedVertex { X = points[0].X.ToRaw(), Y = points[0].Y.ToRaw() });
     }
 
+    /// <summary>Replaces the properties with those of a property block (<c>KEY=VALUE</c> joined with <c>|</c>).</summary>
+    internal void SetProperties(string text)
+    {
+        Properties.Clear();
+        foreach (var pair in text.Split('|'))
+        {
+            var eq = pair.IndexOf('=');
+            Properties.Add(eq < 0 ? new KeyValuePair<string, string?>(pair, null) : new(pair[..eq], pair[(eq + 1)..]));
+        }
+    }
+
+    /// <summary>Sets the <c>PADINDEX</c> of a custom pad's shape, which has one; removes it when the pad is gone.</summary>
+    internal void SetPadIndex(int? padIndex)
+    {
+        var i = FindProperty("PADINDEX");
+        if (i < 0) return;
+        if (padIndex is { } index)
+            Properties[i] = new(Properties[i].Key, index.ToString(CultureInfo.InvariantCulture));
+        else
+            Properties.RemoveAt(i);
+    }
+
     /// <summary>
     /// Made by the writer from its region (a region added in code), and so remade from the region on each write.
     /// </summary>

@@ -74,6 +74,8 @@ public sealed class PcbDocWriter
         document.ResolveNetNames();
         document.RefreshConnections();
         SyncRegionTwins(document);
+        SyncBodyTwins(document);
+        PcbStoredIndexes.AssignTemplates(document);
 
         WriteFileHeader(cf, document);
         WriteFileHeaderSix(cf, document);
@@ -679,8 +681,11 @@ public sealed class PcbDocWriter
         var twins = new List<PcbShapeBasedRegion>(document.Regions.Count);
         foreach (var region in document.Regions.Cast<PcbRegion>())
         {
+            var padIndex = PcbLibWriter.CustomShapePadIndex("the board", region, positions);
             if (region.ShapeBasedTwin is not { IsGenerated: false })
-                region.ShapeBasedTwin = MakeTwin(region, PcbLibWriter.CustomShapePadIndex("the board", region, positions));
+                region.ShapeBasedTwin = MakeTwin(region, padIndex);
+            else
+                region.ShapeBasedTwin.SetPadIndex(padIndex);
             twins.Add(region.ShapeBasedTwin);
         }
         document.ShapeBasedRegions.Clear();
@@ -705,15 +710,46 @@ public sealed class PcbDocWriter
             PropsInnerNulls = 1,
             IsGenerated = true,
         };
-        foreach (var pair in PcbLibWriter.BuildRegionParamText(region, padIndex).Split('|'))
-        {
-            var eq = pair.IndexOf('=');
-            twin.Properties.Add(eq < 0 ? new KeyValuePair<string, string?>(pair, null) : new(pair[..eq], pair[(eq + 1)..]));
-        }
+        twin.SetProperties(PcbLibWriter.BuildRegionParamText(region, padIndex));
         twin.SetLineOutline(region.Outline);
         foreach (var hole in region.Holes)
             twin.Holes.Add(hole.Select(p => ((double)p.X.ToRaw(), (double)p.Y.ToRaw())).ToList());
         return twin;
+    }
+
+    // The same for 3D bodies: ShapeBasedComponentBodies6 holds a copy of each body, with the same properties.
+    private static void SyncBodyTwins(PcbDocument document)
+    {
+        if (!document.BodyTwinsAligned) return;
+        var linked = new HashSet<PcbShapeBasedRegion>(ReferenceEqualityComparer.Instance);
+        foreach (var body in document.ComponentBodies.Cast<PcbComponentBody>())
+            if (body.ShapeBasedTwin is { } existing) linked.Add(existing);
+        if (document.ShapeBasedComponentBodies.Any(t => !linked.Contains(t))) return;
+        var twins = new List<PcbShapeBasedRegion>(document.ComponentBodies.Count);
+        foreach (var body in document.ComponentBodies.Cast<PcbComponentBody>())
+        {
+            if (body.ShapeBasedTwin is not { IsGenerated: false })
+            {
+                var flags = PcbLibWriter.EncodeFlags(body.IsLocked, body.IsTentingTop, body.IsTentingBottom, body.IsKeepout);
+                body.ShapeBasedTwin = new PcbShapeBasedRegion
+                {
+                    TypeByte = 12,
+                    Layer = PcbLibWriter.LayerNameToByte(body.LayerName),
+                    Flags1 = (byte)(flags & 0xFF),
+                    Flags2 = (byte)(flags >> 8),
+                    NetIndex = body.NetIndex,
+                    PropsInnerNulls = 1,
+                    IsGenerated = true,
+                };
+                body.ShapeBasedTwin.SetLineOutline(body.Outline);
+            }
+            body.ShapeBasedTwin.SetLayer(PcbLibWriter.LayerNameToByte(body.LayerName));
+            body.ShapeBasedTwin.ComponentIndex = body.ComponentIndex < 0 ? (ushort)0xFFFF : (ushort)body.ComponentIndex;
+            body.ShapeBasedTwin.SetProperties(PcbLibWriter.BuildComponentBodyParamText(body));
+            twins.Add(body.ShapeBasedTwin);
+        }
+        document.ShapeBasedComponentBodies.Clear();
+        document.ShapeBasedComponentBodies.AddRange(twins);
     }
 
     private static void WriteRegions(CompoundFileAccessor cf, PcbDocument document)
@@ -817,7 +853,7 @@ public sealed class PcbDocWriter
 
     private static void WriteNamedParameterStorages(CompoundFileAccessor cf, PcbDocument document)
     {
-        foreach (var entry in document.NamedParameterStorages)
+        foreach (var entry in PcbStoredIndexes.ParameterStoragesToWrite(document))
         {
             // Header is captured verbatim (a record count for some storages, a dirty/modified flag for
             // others). Data is one length-prefixed C-string parameter block per record (empty when none).
@@ -1309,7 +1345,7 @@ public sealed class PcbDocWriter
         // Group entries by storage name
         var storageGroups = new Dictionary<string, List<(string StreamName, byte[] Data)>>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var kvp in document.AdditionalStreams)
+        foreach (var kvp in PcbStoredIndexes.StreamsToWrite(document))
         {
             var slashIndex = kvp.Key.IndexOf('/');
             if (slashIndex > 0)

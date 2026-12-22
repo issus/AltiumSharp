@@ -195,6 +195,14 @@ public sealed class PcbDocReader
         // Link each region to its arc-exact shape-based twin so a geometry edit to one copy mirrors onto
         // the other (the two stores otherwise diverge into two outlines for one region).
         LinkShapeBasedTwins(document);
+        LinkBodyTwins(document);
+
+        // The same for the storages that name vias, pads and DRC markers' objects by index.
+        if (!PcbStoredIndexes.Attach(document))
+            _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning,
+                "The board's second copy of its vias, or its list of pad and via templates, does not match the board; "
+                + "Altium shows the vias of the copy. Saving the board writes both again and leaves out its DRC markers, "
+                + "which may name the wrong objects.", "ViaInstancing"));
 
         // The ratsnest read is right for the copper as read; it is laid out again only for nets that change.
         document.RecordConnectionBaseline();
@@ -218,6 +226,33 @@ public sealed class PcbDocReader
         for (var i = 0; i < document.Regions.Count; i++)
             if (document.Regions[i] is PcbRegion region)
                 region.ShapeBasedTwin = document.ShapeBasedRegions[i];
+    }
+
+    // ComponentBodies6 and ShapeBasedComponentBodies6 are parallel in the same way. In a file with fewer copies than
+    // bodies (bodies added by a program that wrote no copy), each copy in turn is the next body's with its layer,
+    // component and model, and the bodies passed over have none.
+    private static void LinkBodyTwins(PcbDocument document)
+    {
+        var bodies = document.ComponentBodies.Cast<PcbComponentBody>().ToList();
+        var twins = document.ShapeBasedComponentBodies;
+        if (twins.Count == 0)
+        {
+            document.BodyTwinsAligned = bodies.Count == 0;
+            return;
+        }
+        var links = new List<(PcbComponentBody Body, PcbShapeBasedRegion Twin)>();
+        foreach (var body in bodies)
+        {
+            if (links.Count == twins.Count) break;
+            var twin = twins[links.Count];
+            if (bodies.Count == twins.Count
+                || (twin.ComponentIndex == (body.ComponentIndex < 0 ? 0xFFFF : body.ComponentIndex) && twin.Layer == body.Layer
+                    && string.Equals(twin.GetProperty("MODELID") ?? "", body.ModelId ?? "", StringComparison.OrdinalIgnoreCase)))
+                links.Add((body, twin));
+        }
+        document.BodyTwinsAligned = links.Count == twins.Count;
+        if (!document.BodyTwinsAligned) return;
+        foreach (var (body, twin) in links) body.ShapeBasedTwin = twin;
     }
 
     private static void ReadFileHeaderSix(CompoundFileAccessor accessor, PcbDocument document)

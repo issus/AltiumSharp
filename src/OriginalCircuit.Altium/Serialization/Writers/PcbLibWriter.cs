@@ -465,7 +465,7 @@ public sealed class PcbLibWriter
 
     // A pad's stack: the record the writer produces for it, leaving out its designator and net string, its
     // net and component indexes, whether it is locked, where it is (location, rotation) and its identity GUIDs.
-    private static string PadStackKey(PcbPad pad)
+    internal static string PadStackKey(PcbPad pad)
     {
         var blocks = WrittenBlocks(w => WritePad(w, pad));   // designator, 2, net string, 4, main, size/shape
         var main = blocks[4];
@@ -476,13 +476,16 @@ public sealed class PcbLibWriter
     }
 
     // A via's stack: its record without its net and component indexes, lock flag, location and identity GUIDs.
-    private static string ViaStackKey(PcbVia via)
+    internal static string ViaStackKey(PcbVia via)
     {
         var record = WrittenBlocks(w => WriteVia(w, via))[0];
         MaskInstanceData(record);
         Array.Clear(record, 259, 32);                         // uid, sig
         return Convert.ToHexString(record);
     }
+
+    /// <summary>A via's record as it is written, without its length prefix.</summary>
+    internal static byte[] ViaRecord(PcbVia via) => WrittenBlocks(w => WriteVia(w, via))[0];
 
     // Clears a pad or via record's lock flag, net/polygon/component indexes and location (offsets 3-20).
     private static void MaskInstanceData(byte[] record)
@@ -694,7 +697,7 @@ public sealed class PcbLibWriter
     // Reassembles a component-body nested parameter block in Altium's canonical key order (no leading
     // '|'), from typed fields. Reproduces the duplicate ARCRESOLUTION key, the MODEL.* placement block,
     // and the model-type-dependent tail (MODELSOURCE for linked models, EXTRUDED.MIN/MAXZ for extruded).
-    private static string BuildComponentBodyParamText(PcbComponentBody body)
+    internal static string BuildComponentBodyParamText(PcbComponentBody body)
     {
         var ci = System.Globalization.CultureInfo.InvariantCulture;
         var pairs = new List<KeyValuePair<string, string>>();

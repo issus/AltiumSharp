@@ -55,7 +55,7 @@ internal static class PcbIdentityReconciler
     };
 
     // UniqueID / Extended PRIMITIVEOBJECTID token -> the collection whose nth element the ordinal addresses.
-    private static IReadOnlyList<object>? ObjectIdCollection(PcbDocument d, string objectId) => objectId switch
+    internal static IReadOnlyList<object>? ObjectIdCollection(PcbDocument d, string objectId) => objectId switch
     {
         "Arc" => d.Arcs,
         "Pad" => d.Pads,

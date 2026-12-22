@@ -157,9 +157,10 @@ public sealed class PcbUpdateTests : AgentGuideTest
         Assert.Equal(original.GetComponentParameters(old).Select(p => (p.Name.ToUpperInvariant(), p.Value)),
             read.GetComponentParameters(c1).Select(p => (p.Name.ToUpperInvariant(), p.Value)));
         Assert.Contains("C1", read.Classes.Single(c => c.Name == "DAC").Members);
-        Assert.Equal(old.Children.Count(), c1.Children.Count() + 1);   // all but the board's own courtyard shape
+        Assert.Equal(Kinds(old), Kinds(c1));   // with the second copy of its 3D body
         Assert.Empty(PcbUpdate.Compare(hierarchy, netlist, read).Changes);
 
+        static List<string> Kinds(PcbComponent part) => part.Children.Select(c => c.GetType().Name).Order().ToList();
         static List<string> Pads(PcbDocument board, PcbComponent part) => part.Pads.Cast<PcbPad>()
             .Select(p => $"{p.Designator} {p.Location} {board.GetNetName(p.NetIndex)}").Order(StringComparer.Ordinal).ToList();
     }

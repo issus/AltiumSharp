@@ -131,6 +131,25 @@ public sealed partial class PcbDocument : IPcbDocument
     /// <summary>Shape-based component bodies (ShapeBasedComponentBodies6) — same extended-vertex format.</summary>
     public List<PcbShapeBasedRegion> ShapeBasedComponentBodies { get; } = new();
 
+    /// <summary>
+    /// Whether <see cref="ShapeBasedComponentBodies"/> holds only the second copies of <see cref="ComponentBodies"/>,
+    /// in their order: then a body added in code gets its copy when the board is saved. False for a file read with
+    /// copies that match no body, which are written back as they were.
+    /// </summary>
+    internal bool BodyTwinsAligned { get; set; } = true;
+
+    /// <summary>
+    /// Whether the storages that name objects by index (see <see cref="Serialization.PcbStoredIndexes"/>) described
+    /// the board when it was read; when not, the DRC markers, which cannot be matched to their objects, are left out.
+    /// </summary>
+    internal bool StoredIndexesUpToDate { get; set; } = true;
+
+    /// <summary>The DRC marker storages kept in <see cref="AdditionalStreams"/>, by name, tied to their objects.</summary>
+    internal Dictionary<string, Serialization.PcbStoredIndexes.MarkerStream> MarkerStreams { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The objects each DRC marker or waiver in <see cref="NamedParameterStorages"/> names.</summary>
+    internal Dictionary<PcbParameterRecord, List<(string Key, object Target)>> MarkerRecords { get; } = new(ReferenceEqualityComparer.Instance);
+
     /// <summary>Per-component user parameter groups (PrimitiveParameters), as typed param records.</summary>
     public List<PcbParameterRecord> PrimitiveParameters { get; } = new();
     /// <summary>The PrimitiveParameters storage header: the number of parameter groups.</summary>
@@ -650,7 +669,12 @@ public sealed partial class PcbDocument : IPcbDocument
 
     /// <summary>Removes a component body from the document.</summary>
     /// <returns><see langword="true"/> if the body was found and removed; otherwise <see langword="false"/>.</returns>
-    public bool RemoveComponentBody(IPcbComponentBody body) => body is PcbComponentBody b && _componentBodies.Remove(b);
+    public bool RemoveComponentBody(IPcbComponentBody body)
+    {
+        if (body is not PcbComponentBody b || !_componentBodies.Remove(b)) return false;
+        if (b.ShapeBasedTwin is { } twin) ShapeBasedComponentBodies.Remove(twin);
+        return true;
+    }
 
     /// <summary>Removes a polygon (copper pour) from the document.</summary>
     /// <returns><see langword="true"/> if the polygon was found and removed; otherwise <see langword="false"/>.</returns>

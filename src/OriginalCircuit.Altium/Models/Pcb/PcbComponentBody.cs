@@ -430,7 +430,14 @@ public sealed class PcbComponentBody : IPcbComponentBody
         ArgumentNullException.ThrowIfNull(points);
         _outline.Clear();
         _outline.AddRange(points);
+        ShapeBasedTwin?.SetLineOutline(_outline);
     }
+
+    /// <summary>
+    /// The second copy Altium keeps of this body, at its position in <c>ShapeBasedComponentBodies6</c>. Linked when a
+    /// board is read, and made by the writer for a body added in code.
+    /// </summary>
+    internal PcbShapeBasedRegion? ShapeBasedTwin { get; set; }
 
     /// <summary>
     /// Moves this body by the given offset, shifting every outline vertex and the linked 3D-model
@@ -438,11 +445,17 @@ public sealed class PcbComponentBody : IPcbComponentBody
     /// </summary>
     /// <param name="dx">The X offset.</param>
     /// <param name="dy">The Y offset.</param>
-    public void Translate(Coord dx, Coord dy)
+    public void Translate(Coord dx, Coord dy) => Translate(dx, dy, propagateTwin: true);
+
+    // Component moves translate the shape-based twin as its own owned primitive, so they call this with
+    // propagateTwin:false to avoid moving the twin twice; standalone callers propagate.
+    internal void Translate(Coord dx, Coord dy, bool propagateTwin)
     {
         for (var i = 0; i < _outline.Count; i++)
             _outline[i] = _outline[i].Offset(dx, dy);
         Model2DLocation = Model2DLocation.Offset(dx, dy);
+        if (propagateTwin)
+            ShapeBasedTwin?.Translate(dx, dy);
     }
 
     // Mirrors left-right about the vertical line x = axis (a component flip; see PcbComponent.Flip).
@@ -472,12 +485,17 @@ public sealed class PcbComponentBody : IPcbComponentBody
     /// </remarks>
     /// <param name="degrees">The rotation angle in degrees (counter-clockwise).</param>
     /// <param name="pivot">The point to rotate about.</param>
-    public void Rotate(double degrees, CoordPoint pivot)
+    public void Rotate(double degrees, CoordPoint pivot) => Rotate(degrees, pivot, propagateTwin: true);
+
+    // As for Translate: component rotations turn the twin as its own owned primitive.
+    internal void Rotate(double degrees, CoordPoint pivot, bool propagateTwin)
     {
         for (var i = 0; i < _outline.Count; i++)
             _outline[i] = _outline[i].RotateAround(pivot, degrees);
         Model2DLocation = Model2DLocation.RotateAround(pivot, degrees);
         Model2DRotation = PcbRotation.Normalize360(Model2DRotation + degrees);
+        if (propagateTwin)
+            ShapeBasedTwin?.Rotate(degrees, pivot);
     }
 
     /// <summary>
