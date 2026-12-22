@@ -996,6 +996,15 @@ public sealed partial class PcbDocument : IPcbDocument
         return (ushort)index;
     }
 
+    // The index of the net of that name, or 0xFFFF (no net) when the board has none.
+    internal ushort NetIndexOf(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return 0xFFFF;
+        var index = _nets.FindIndex(n => string.Equals(n.Name, name, StringComparison.Ordinal));
+        if (index < 0) index = _nets.FindIndex(n => string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase));
+        return index < 0 ? (ushort)0xFFFF : (ushort)index;
+    }
+
     /// <summary>The name of the net at <paramref name="netIndex"/>, or null for no net (0xFFFF) or an index past the net list.</summary>
     public string? GetNetName(int netIndex) => netIndex >= 0 && netIndex < _nets.Count ? _nets[netIndex].Name : null;
 

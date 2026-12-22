@@ -72,6 +72,7 @@ public sealed class PcbDocWriter
 
         // Net names set or changed in code become net indexes (and new nets) before anything is written.
         document.ResolveNetNames();
+        document.RefreshConnections();
         SyncRegionTwins(document);
 
         WriteFileHeader(cf, document);
@@ -107,6 +108,7 @@ public sealed class PcbDocWriter
         WriteDifferentialPairs(cf, document);
         WriteRooms(cf, document);
         WriteWideStrings(cf, document);
+        WriteConnections(cf, document);
         // The optional feature storages Dimensions6, Coordinates6, FromTos6, Embeddeds6, Textures,
         // ModelsNoEmbed and PadViaLibraryLinks are not yet modeled. They are captured verbatim on read
         // (they are no longer in the reader's KnownStorageNames, so the AdditionalStreams catch-all
@@ -1276,6 +1278,25 @@ public sealed class PcbDocWriter
         }
 
         dataStream.SetData(ms.ToArray());
+    }
+
+    // Connections6: the ratsnest, each connection line a length-prefixed record on the net of its name.
+    private static void WriteConnections(CompoundFileAccessor cf, PcbDocument document)
+    {
+        var connections = document.Connections;
+        if (connections.Count == 0 && !document.PresentStorages.Contains("Connections6"))
+            return;
+        var storage = cf.RootStorage.AddStorage("Connections6");
+        PcbLibWriter.WriteStorageHeader(storage, connections.Count);
+        using var ms = new MemoryStream();
+        foreach (var connection in connections)
+        {
+            var netIndex = connection.Net is { } net && document.NetIndexOf(net) is var i && i != 0xFFFF ? i : connection.NetIndex;
+            var record = connection.ToRecord(netIndex);
+            ms.Write(BitConverter.GetBytes(record.Length));
+            ms.Write(record);
+        }
+        storage.AddStream("Data").SetData(ms.ToArray());
     }
 
     private static void WriteAdditionalStreams(CompoundFileAccessor cf, PcbDocument document)

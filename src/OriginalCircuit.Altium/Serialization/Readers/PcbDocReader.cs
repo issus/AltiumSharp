@@ -98,7 +98,7 @@ public sealed class PcbDocReader
         "ExtendedPrimitiveInformation", "Models",
         "Design Rule Checker Options6", "Advanced Placer Options6", "Pin Swap Options6",
         "SimbeorCacheSection", "TMatchedNetLengthsViolation", "CustomShapes",
-        "WaivedViolations", "PinPairsSection"
+        "WaivedViolations", "PinPairsSection", "Connections6"
     };
 
     /// <summary>
@@ -172,6 +172,7 @@ public sealed class PcbDocReader
 
         // Name each primitive's net from its stored net index.
         document.NameNetsFromIndexes();
+        ReadConnections(accessor, document);
 
         // Read parameter-block storages
         cancellationToken.ThrowIfCancellationRequested();
@@ -194,6 +195,9 @@ public sealed class PcbDocReader
         // Link each region to its arc-exact shape-based twin so a geometry edit to one copy mirrors onto
         // the other (the two stores otherwise diverge into two outlines for one region).
         LinkShapeBasedTwins(document);
+
+        // The ratsnest read is right for the copper as read; it is laid out again only for nets that change.
+        document.RecordConnectionBaseline();
 
         document.Diagnostics = _diagnostics;
         return document;
@@ -247,6 +251,29 @@ public sealed class PcbDocReader
         reader.ReadExact(guidBytes);
         var guidText = AltiumEncoding.Windows1252.GetString(guidBytes);
         document.FileGuid = Guid.TryParse(guidText, out var g) ? g : null;
+    }
+
+    // Connections6: the ratsnest, one length-prefixed record per connection line.
+    private void ReadConnections(CompoundFileAccessor accessor, PcbDocument document)
+    {
+        if (accessor.TryGetStorage("Connections6") is not { } storage || !storage.TryGetStream("Data", out var stream))
+            return;
+        var data = stream.GetData();
+        var at = 0;
+        while (at + 4 <= data.Length)
+        {
+            var length = BitConverter.ToInt32(data, at) & BinaryFormatReader.BlockSizeMask;
+            at += 4;
+            if (length <= 0 || at + length > data.Length)
+            {
+                _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning, $"Connections6 has a record running past its end at byte {at - 4}; the connections after it were left out."));
+                break;
+            }
+            var record = data.AsSpan(at, length).ToArray();
+            at += length;
+            if (PcbConnection.FromRecord(record, document.GetNetName) is { } connection)
+                document.AddConnectionAsRead(connection);
+        }
     }
 
     private void ReadAdditionalStreams(CompoundFileAccessor accessor, PcbDocument document)

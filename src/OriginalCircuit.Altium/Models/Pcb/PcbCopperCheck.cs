@@ -255,41 +255,11 @@ public sealed partial class PcbDocument
             });
         }
 
-        // An internal plane joins the plated holes of its net that pass through it (vias whose span takes it in,
-        // through-hole pads), unless their PlaneConnect rule says No Connect.
+        // An internal plane joins the plated holes of its net that pass through it.
         private void Planes()
         {
-            var planes = _index.Planes.Where(p => p.Net is not null).ToArray();
-            if (planes.Length == 0 || board.GetStackup() is not { } stackup) return;
-            var order = stackup.CopperLayers.Select(l => l.Layer).OfType<int>().ToList();
-            foreach (var (layer, net) in planes)
-            {
-                var at = order.IndexOf(layer);
-                var joined = new List<int>();
-                foreach (var source in _sources)
-                {
-                    var through = source switch
-                    {
-                        PcbVia v => v.IsPlated && Spans(order, v.StartLayer, v.EndLayer, at),
-                        PcbPad p => p.Layer == 74 && p.IsPlated && p.HoleSize.ToRaw() > 0,
-                        _ => false,
-                    };
-                    if (!through || !SameNet(NetOfSource(source), net)) continue;
-                    if (PcbDocument.RuleIn<PcbPlaneConnectRule>(_index, source) is { PlaneConnectStyle: var style }
-                        && style.Replace(" ", "", StringComparison.Ordinal).Equals("NoConnect", StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    joined.Add(_node[source]);
-                }
-                for (var i = 1; i < joined.Count; i++) _parent[Find(joined[i])] = Find(joined[0]);
-            }
-
-            static bool Spans(List<int> order, int start, int end, int at)
-            {
-                var a = order.IndexOf(start);
-                var b = order.IndexOf(end);
-                if (a < 0 || b < 0) return true;
-                return at > Math.Min(a, b) && at < Math.Max(a, b);
-            }
+            foreach (var joined in PcbRatsnest.PlaneJoins(board, _index, _sources, NetOfSource))
+                for (var i = 1; i < joined.Count; i++) _parent[Find(_node[joined[i]])] = Find(_node[joined[0]]);
         }
 
         // Unrouted connections: for each net, its pads grouped by the copper joining them, and the shortest links that
@@ -301,31 +271,14 @@ public sealed partial class PcbDocument
             {
                 var pads = net.Where(x => x.Source is PcbPad).ToList();
                 var groups = pads.GroupBy(x => Find(x.Id)).Select(g => g.Select(x => (PcbPad)x.Source).ToList()).ToList();
-                // Join the groups nearest first (Kruskal over pad-to-pad distances).
-                var joined = Enumerable.Range(0, groups.Count).ToArray();
-                int Root(int i) => joined[i] == i ? i : joined[i] = Root(joined[i]);
-                var links = new List<(double D, int G1, int G2, PcbPad P1, PcbPad P2)>();
-                for (var g1 = 0; g1 < groups.Count; g1++)
-                    for (var g2 = g1 + 1; g2 < groups.Count; g2++)
-                    {
-                        var best = (D: double.MaxValue, P1: groups[g1][0], P2: groups[g2][0]);
-                        foreach (var p1 in groups[g1])
-                            foreach (var p2 in groups[g2])
-                            {
-                                var d = Distance(p1.Location, p2.Location);
-                                if (d < best.D) best = (d, p1, p2);
-                            }
-                        links.Add((best.D, g1, g2, best.P1, best.P2));
-                    }
-                foreach (var link in links.OrderBy(l => l.D))
+                // Join the groups nearest first (Kruskal over pad-to-pad distances), as the board's ratsnest does.
+                foreach (var (p1, p2, distance) in PcbRatsnest.Links(groups))
                 {
-                    if (Root(link.G1) == Root(link.G2)) continue;
-                    joined[Root(link.G1)] = Root(link.G2);
-                    var middle = new CoordPoint(Coord.FromRaw((link.P1.Location.X.ToRaw() + link.P2.Location.X.ToRaw()) / 2),
-                        Coord.FromRaw((link.P1.Location.Y.ToRaw() + link.P2.Location.Y.ToRaw()) / 2));
+                    var middle = new CoordPoint(Coord.FromRaw((p1.Location.X.ToRaw() + p2.Location.X.ToRaw()) / 2),
+                        Coord.FromRaw((p1.Location.Y.ToRaw() + p2.Location.Y.ToRaw()) / 2));
                     Add(new PcbCheckFinding(PcbCheckKind.Unrouted,
-                        $"Unrouted {net.Key}: {board.PadName(link.P1)} to {board.PadName(link.P2)} ({Mm(link.D)} apart)",
-                        link.P1, link.P2, middle) { Net = net.Key, OtherNet = net.Key });
+                        $"Unrouted {net.Key}: {board.PadName(p1)} to {board.PadName(p2)} ({Mm(distance)} apart)",
+                        p1, p2, middle) { Net = net.Key, OtherNet = net.Key });
                 }
 
                 var padRoots = pads.Select(x => Find(x.Id)).ToHashSet();
@@ -339,17 +292,7 @@ public sealed partial class PcbDocument
             }
         }
 
-        private string? NetOfSource(object source) => source switch
-        {
-            PcbPad p => p.Net ?? board.GetNetName(p.NetIndex),
-            PcbTrack t => t.Net ?? board.GetNetName(t.NetIndex),
-            PcbArc a => a.Net ?? board.GetNetName(a.NetIndex),
-            PcbVia v => v.Net ?? board.GetNetName(v.NetIndex),
-            PcbFill f => f.Net ?? board.GetNetName(f.NetIndex),
-            PcbRegion r when r.PolygonIndex != 0xFFFF && r.PolygonIndex < board.Polygons.Count => ((PcbPolygon)board.Polygons[r.PolygonIndex]).Net,
-            PcbRegion r => r.Net ?? board.GetNetName(r.NetIndex),
-            _ => null,
-        };
+        private string? NetOfSource(object source) => PcbRatsnest.NetOf(board, source);
 
         private void Widths()
         {
