@@ -15,10 +15,18 @@ public sealed partial class PcbDocument
 
     IReadOnlyList<IPcbZone> IPcbDocument.Zones => _polygons.Where(p => !p.IsKeepout).ToList();
 
-    IReadOnlyList<IPcbNetClass> IPcbDocument.NetClasses => _classes.Where(c => c.Kind == PcbRuleIndex.NetClass)
-        .Select(c => new NetClassView(c.Name, c.SuperClass ? _nets.Select(n => n.Name).ToList() : c.Members)).ToList();
-
-    private sealed record NetClassView(string Name, IReadOnlyList<string> NetNames) : IPcbNetClass;
+    // Altium's other kinds of class (layers, polygons, xSignals) group things the shared board has no classes of. A
+    // superclass, "All ...", has every object of its kind and lists none.
+    IReadOnlyList<PcbClass> IPcbDocument.Classes => _classes.Select(c => c.Kind switch
+    {
+        PcbRuleIndex.NetClass => new PcbClass(PcbClassKind.Net, c.Name, c.SuperClass ? _nets.Select(n => n.Name).ToList() : c.Members),
+        PcbRuleIndex.ComponentClass => new PcbClass(PcbClassKind.Component, c.Name, c.SuperClass ? _components.Select(p => p.Designator).OfType<string>().ToList() : c.Members),
+        PcbRuleIndex.PadClass => new PcbClass(PcbClassKind.Pad, c.Name, c.SuperClass
+            ? _pads.Select(p => p.ComponentIndex >= 0 && p.ComponentIndex < _components.Count ? $"{_components[p.ComponentIndex].Designator}-{p.Designator}" : p.Designator ?? "").ToList()
+            : c.Members),
+        PcbRuleIndex.PairClass => new PcbClass(PcbClassKind.DifferentialPair, c.Name, c.SuperClass ? _differentialPairs.Select(p => p.Name).ToList() : c.Members),
+        _ => null,
+    }).OfType<PcbClass>().ToList();
 
     IReadOnlyList<PcbLayerInfo> IPcbDocument.Layers
     {

@@ -42,9 +42,9 @@ public sealed class PcbSharedBoardTests
         Assert.Equal(74, board.Layers.Single(l => l.Kind == PcbLayerKind.AllCopper).Id);
         Assert.Equal(["USB_P", "USB_N"], board.Nets.Select(n => n.Name));
         Assert.Equal(("USB", "USB_P", "USB_N"), board.DifferentialPairs.Select(p => (p.Name, p.PositiveNetName, p.NegativeNetName)).Single());
-        Assert.Equal(["USB_P"], board.NetClasses.Single(c => c.Name == "Fast").NetNames);
-        Assert.Equal(["USB_P", "USB_N"], board.NetClasses.Single(c => c.Name == "Everything").NetNames);
-        Assert.DoesNotContain(board.NetClasses, c => c.Name == "Parts");
+        Assert.Equal(["USB_P"], board.Classes.Single(c => c.Name == "Fast").Members);
+        Assert.Equal(["USB_P", "USB_N"], board.Classes.Single(c => c.Name == "Everything").Members);
+        Assert.Equal(PcbClassKind.Component, board.Classes.Single(c => c.Name == "Parts").Kind);
         Assert.Equal(5, board.Outline!.Edges.Count);
         Assert.Equal((P(30, 20), false), (board.Outline.Edges[2].Center!.Value, board.Outline.Edges[2].Clockwise));
         Assert.Empty(board.Outline.Cutouts);
@@ -95,6 +95,31 @@ public sealed class PcbSharedBoardTests
         Assert.Equal((false, true, false), (board.Keepouts[1].BlocksTracks, board.Keepouts[1].BlocksVias, board.Keepouts[1].BlocksPours));
         Assert.Equal([1], board.Keepouts[1].Layers);
         Assert.InRange(board.Keepouts[1].Outline.Max(p => p.Y).ToMm(), 5.24, 5.26);
+    }
+
+    [Fact]
+    public void Copper_and_holes_are_plain_geometry()
+    {
+        var altium = AltiumLibrary.CreateBlankPcbDoc();
+        IPcbDocument board = altium;
+        board.CreateTrack(P(0, 0), P(5, 0), Mm(0.2), 1, "A");
+        board.CreateVia(P(5, 0), Mm(0.6), Mm(0.3), 1, 32, "A");
+        altium.AddPad(new PcbPad
+        {
+            Location = P(10, 10), Layer = 74, SizeTop = P(3, 1.5), SizeMiddle = P(3, 1.5), SizeBottom = P(3, 1.5), HoleSize = Mm(0.8),
+            HoleType = PadHoleType.Slot, HoleSlotLength = Mm(2).ToRaw(), Rotation = 90, IsPlated = true, Net = "B", NetIndex = altium.GetOrAddNet("B"),
+        });
+        altium.AddTrack(new PcbTrack { Start = P(1, 5), End = P(4, 5), Width = Mm(0.5), Layer = 1, IsKeepout = true });
+
+        var copper = board.GetCopper();
+        var holes = board.GetHoles();
+
+        Assert.Equal([PcbScopeTest.Track], copper.Where(c => c.Source is PcbTrack).Select(c => c.Kind));
+        Assert.Equal(board.Layers.Count(l => l.Kind == PcbLayerKind.Signal), copper.Count(c => c.Kind == PcbScopeTest.Via));
+        Assert.All(copper.Where(c => c.Kind == PcbScopeTest.ThroughHolePad), c => Assert.Equal(("B", Mm(0.75)), (c.NetName, c.Radius)));
+        var slot = Assert.Single(holes, h => h.Source is PcbPad);
+        Assert.Equal((10.0, 9.4, 10.6), (Math.Round(slot.Start.X.ToMm(), 3), Math.Round(slot.Start.Y.ToMm(), 3), Math.Round(slot.End.Y.ToMm(), 3)));
+        Assert.Equal(Mm(0.3), Assert.Single(holes, h => h.Source is PcbVia).Diameter);
     }
 
     [Fact]
