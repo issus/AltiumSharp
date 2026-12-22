@@ -510,6 +510,8 @@ public sealed class PcbComponent : IPcbComponent
     /// <inheritdoc />
     public IReadOnlyList<IPcbPad> Pads => _pads;
 
+    CoordPoint IPcbComponent.Location => new(X, Y);
+
     /// <inheritdoc />
     public IReadOnlyList<IPcbTrack> Tracks => _tracks;
 

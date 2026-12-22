@@ -38,6 +38,10 @@ public class PcbClearanceRule : PcbRule
         return matrix.TryGetValue((first, second), out var gap) || matrix.TryGetValue((second, first), out gap) ? gap : Gap;
     }
 
+    // The kinds of object the matrix gives a gap of their own.
+    internal IEnumerable<(string First, string Second, Coord Gap)> KindGaps() =>
+        string.IsNullOrEmpty(ObjectClearances) ? [] : Matrix().Select(e => (e.Key.Item1, e.Key.Item2, e.Value));
+
     // The largest gap this rule asks between any two objects.
     internal Coord LargestGap => string.IsNullOrEmpty(ObjectClearances) ? Gap : Matrix().Values.Append(Gap).Max();
 

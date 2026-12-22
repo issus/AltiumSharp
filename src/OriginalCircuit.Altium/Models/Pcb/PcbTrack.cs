@@ -32,6 +32,8 @@ public sealed class PcbTrack : IPcbTrack
     /// <summary>The net name as the board was read or last saved, to tell a changed <see cref="Net"/>.</summary>
     internal string? NetAsRead { get; set; }
 
+    string? IPcbTrack.NetName { get => Net; set => Net = value; }
+
     /// <summary>
     /// Whether this track is locked from editing.
     /// </summary>

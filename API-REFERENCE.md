@@ -102,6 +102,7 @@ using OriginalCircuit.Altium.Models.Project;         // AltiumProject, ProjectHi
 using OriginalCircuit.Altium.Models.Database;        // DbLibFile, DbLibComponent
 using OriginalCircuit.Altium.Connectivity;           // ProjectNetlistBuilder, netlists
 using OriginalCircuit.Eda.Primitives;                // Coord, CoordPoint, CoordRect
+using OriginalCircuit.Eda.Models.Pcb;                // IPcbDocument, PcbOutlineEdge, PcbDesignRule
 using OriginalCircuit.Eda.Enums;                     // PinOrientation, TextJustification, DiagnosticSeverity, ...
 using OriginalCircuit.Altium.Extensions;             // .Mils(), .Mm() extension methods
 using OriginalCircuit.Altium.Serialization.Writers;  // PcbLibWriter, SchLibWriter, etc.

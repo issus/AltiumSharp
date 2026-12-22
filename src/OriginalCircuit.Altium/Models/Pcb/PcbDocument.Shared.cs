@@ -1,0 +1,161 @@
+using OriginalCircuit.Eda.Enums;
+using OriginalCircuit.Eda.Models.Pcb;
+using OriginalCircuit.Eda.Primitives;
+
+namespace OriginalCircuit.Altium.Models.Pcb;
+
+// The board as the format-neutral IPcbDocument describes it.
+public sealed partial class PcbDocument
+{
+    private const int MultiLayer = 74, KeepOutLayer = 56;
+
+    IReadOnlyList<IPcbNet> IPcbDocument.Nets => _nets;
+
+    IReadOnlyList<IPcbDifferentialPair> IPcbDocument.DifferentialPairs => _differentialPairs;
+
+    IReadOnlyList<IPcbZone> IPcbDocument.Zones => _polygons.Where(p => !p.IsKeepout).ToList();
+
+    IReadOnlyList<IPcbNetClass> IPcbDocument.NetClasses => _classes.Where(c => c.Kind == PcbRuleIndex.NetClass)
+        .Select(c => new NetClassView(c.Name, c.SuperClass ? _nets.Select(n => n.Name).ToList() : c.Members)).ToList();
+
+    private sealed record NetClassView(string Name, IReadOnlyList<string> NetNames) : IPcbNetClass;
+
+    IReadOnlyList<PcbLayerInfo> IPcbDocument.Layers
+    {
+        get
+        {
+            var layers = new List<PcbLayerInfo>();
+            if (GetStackup() is { } stackup && stackup.CopperLayers.Any(l => l.Layer is not null))
+            {
+                foreach (var l in stackup.CopperLayers)
+                    if (l.Layer is { } id)
+                        layers.Add(new PcbLayerInfo(id, l.Name, l.IsPlane ? PcbLayerKind.Plane : PcbLayerKind.Signal, SideOf(id)) { PlaneNet = l.IsPlane ? l.Net : null });
+            }
+            else
+            {
+                layers.Add(new PcbLayerInfo(1, PcbLayerNames.Of(1), PcbLayerKind.Signal, PcbSide.Top));
+                layers.Add(new PcbLayerInfo(32, PcbLayerNames.Of(32), PcbLayerKind.Signal, PcbSide.Bottom));
+            }
+            foreach (var (id, kind) in new[]
+                     {
+                         (33, PcbLayerKind.Silkscreen), (34, PcbLayerKind.Silkscreen), (35, PcbLayerKind.SolderPaste), (36, PcbLayerKind.SolderPaste),
+                         (37, PcbLayerKind.SolderMask), (38, PcbLayerKind.SolderMask), (KeepOutLayer, PcbLayerKind.Keepout), (MultiLayer, PcbLayerKind.AllCopper),
+                     })
+                layers.Add(new PcbLayerInfo(id, PcbLayerNames.Of(id), kind, SideOf(id)));
+            foreach (var m in MechanicalLayers.Layers.Where(m => m.Enabled))
+            {
+                var kind = m.Kind switch
+                {
+                    PcbMechanicalLayerKind.CourtyardTop or PcbMechanicalLayerKind.CourtyardBottom => PcbLayerKind.Courtyard,
+                    PcbMechanicalLayerKind.AssemblyTop or PcbMechanicalLayerKind.AssemblyBottom => PcbLayerKind.Assembly,
+                    PcbMechanicalLayerKind.Board or PcbMechanicalLayerKind.BoardShape => PcbLayerKind.BoardOutline,
+                    _ => PcbLayerKind.Other,
+                };
+                var side = PcbMechanicalLayerKinds.IsTopKind(m.Kind) ? PcbSide.Top
+                    : PcbMechanicalLayerKinds.PairTypeOf(m.Kind) is not null ? PcbSide.Bottom : PcbSide.None;
+                layers.Add(new PcbLayerInfo(m.LayerId, m.Name, kind, side));
+            }
+            return layers;
+        }
+    }
+
+    private static PcbSide SideOf(int layer) => layer switch
+    {
+        1 or 33 or 35 or 37 => PcbSide.Top,
+        32 or 34 or 36 or 38 => PcbSide.Bottom,
+        _ => PcbSide.None,
+    };
+
+    IReadOnlyList<PcbStackLayerInfo> IPcbDocument.Stackup => GetStackup() is not { IsFallback: false } stackup ? []
+        : stackup.Layers.Select(l => new PcbStackLayerInfo(l.Name, l.Kind switch
+        {
+            PcbStackupLayerKind.Copper => PcbStackMaterialKind.Copper,
+            PcbStackupLayerKind.Dielectric => PcbStackMaterialKind.Dielectric,
+            PcbStackupLayerKind.SolderMask => PcbStackMaterialKind.SolderMask,
+            _ => PcbStackMaterialKind.SurfacePrint,
+        }, Coord.FromMm(l.ThicknessMm))
+        {
+            Layer = l.Layer,
+            Material = string.IsNullOrWhiteSpace(l.Material) ? null : l.Material,
+            DielectricConstant = l.DielectricConstant > 0 ? l.DielectricConstant : null,
+        }).ToList();
+
+    PcbOutline? IPcbDocument.Outline
+    {
+        get
+        {
+            var edges = GetBoardOutlineEdges();
+            return edges.Count == 0 ? null : new PcbOutline(edges, _regions.Where(r => r.IsBoardCutout == true && r.Outline.Count >= 3)
+                .Select(r => (IReadOnlyList<PcbOutlineEdge>)r.Outline.Select(PcbOutlineEdge.Line).ToList()).ToList());
+        }
+    }
+
+    private sealed record Keepout(IReadOnlyList<CoordPoint> Outline, IReadOnlyList<int> Layers, bool BlocksTracks, bool BlocksVias, bool BlocksPours) : IPcbKeepout;
+
+    IReadOnlyList<IPcbKeepout> IPcbDocument.Keepouts
+    {
+        get
+        {
+            var copper = new PcbRuleIndex(this).CopperLayers;
+            var keepouts = new List<IPcbKeepout>();
+
+            // On the Keep-Out Layer an object closes every copper layer; elsewhere one marked as a keepout closes its own.
+            // Its restrictions are bits: 1 vias, 2 tracks, 4 poured copper (8 and 16 are pads); none given closes to all.
+            void Add(IEnumerable<IReadOnlyList<CoordPoint>> outlines, int layer, bool isKeepout, int? restrictions)
+            {
+                var layers = layer is KeepOutLayer or MultiLayer ? copper : [layer];
+                if (layer != KeepOutLayer && !isKeepout || !layers.All(copper.Contains)) return;
+                var bits = restrictions is null or 0 ? 31 : restrictions.Value;
+                foreach (var outline in outlines)
+                    keepouts.Add(new Keepout(outline, layers, (bits & 2) != 0, (bits & 1) != 0, (bits & 4) != 0));
+            }
+            static IEnumerable<IReadOnlyList<CoordPoint>> Around((Pt, Pt)[] lines, Coord width, object source) =>
+                PcbPourer.Grow(new CopperShape { Source = source, Layer = 0, Lines = lines, Radius = Math.Max(width.ToRaw(), 2) / 2.0 }, 0, PcbCopper.ArcTolerance)
+                    .Select(path => (IReadOnlyList<CoordPoint>)path.Select(p => new Pt(p.X, p.Y).ToCoordPoint()).ToList());
+
+            foreach (var t in _tracks) Add(Around([(Pt.Of(t.Start), Pt.Of(t.End))], t.Width, t), t.Layer, t.IsKeepout, t.KeepoutRestrictions);
+            foreach (var a in _arcs) Add(Around(PcbCopper.ArcLines(a), a.Width, a), a.Layer, a.IsKeepout, a.KeepoutRestrictions);
+            foreach (var f in _fills)
+            {
+                var c = (Pt.Of(f.Corner1) + Pt.Of(f.Corner2)) * 0.5;
+                var h = (Pt.Of(f.Corner2) - Pt.Of(f.Corner1)) * 0.5;
+                Add([new[] { new Pt(-h.X, -h.Y), new Pt(h.X, -h.Y), new Pt(h.X, h.Y), new Pt(-h.X, h.Y) }.Select(q => (c + q.Rotate(f.Rotation)).ToCoordPoint()).ToList()],
+                    f.Layer, f.IsKeepout, f.KeepoutRestrictions);
+            }
+            foreach (var r in _regions.Where(r => r.IsBoardCutout != true && r.Outline.Count >= 3))
+                Add([r.Outline], r.Layer, r.IsKeepout, r.KeepoutRestrictions);
+            return keepouts;
+        }
+    }
+
+    IPcbTrack IPcbDocument.CreateTrack(CoordPoint start, CoordPoint end, Coord width, int layer, string? netName)
+    {
+        var track = new PcbTrack { Start = start, End = end, Width = width, Layer = layer, Net = netName, NetIndex = NetIndexFor(netName) };
+        AddTrack(track);
+        return track;
+    }
+
+    IPcbArc IPcbDocument.CreateArc(CoordPoint center, Coord radius, double startAngle, double endAngle, Coord width, int layer, string? netName)
+    {
+        var arc = new PcbArc
+        {
+            Center = center, Radius = radius, StartAngle = startAngle, EndAngle = endAngle, Width = width, Layer = layer,
+            Net = netName, NetIndex = NetIndexFor(netName),
+        };
+        AddArc(arc);
+        return arc;
+    }
+
+    IPcbVia IPcbDocument.CreateVia(CoordPoint location, Coord diameter, Coord holeSize, int startLayer, int endLayer, string? netName)
+    {
+        var via = new PcbVia
+        {
+            Location = location, Diameter = diameter, HoleSize = holeSize, StartLayer = startLayer, EndLayer = endLayer,
+            Net = netName, NetIndex = NetIndexFor(netName),
+        };
+        AddVia(via);
+        return via;
+    }
+
+    private ushort NetIndexFor(string? netName) => netName is null ? (ushort)0xFFFF : GetOrAddNet(netName);
+}

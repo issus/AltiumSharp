@@ -40,6 +40,8 @@ public sealed class PcbArc : IPcbArc
     /// <summary>The net name as the board was read or last saved, to tell a changed <see cref="Net"/>.</summary>
     internal string? NetAsRead { get; set; }
 
+    string? IPcbArc.NetName { get => Net; set => Net = value; }
+
     /// <summary>
     /// Component index this arc belongs to.
     /// </summary>

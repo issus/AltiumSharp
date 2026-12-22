@@ -47,6 +47,8 @@ public sealed class PcbRegion : IPcbRegion
     /// <summary>The net name as the board was read or last saved, to tell a changed <see cref="Net"/>.</summary>
     internal string? NetAsRead { get; set; }
 
+    string? IPcbRegion.NetName { get => Net; set => Net = value; }
+
     /// <summary>
     /// Unique identifier for this region.
     /// </summary>

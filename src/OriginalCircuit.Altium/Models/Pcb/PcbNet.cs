@@ -16,7 +16,7 @@ public sealed class PcbNetLayerWidth
 /// Represents a PCB net (the <c>Nets6</c> storage). Fully typed so it round-trips byte-for-byte and is
 /// authored from scratch without replaying the raw parameter block.
 /// </summary>
-public sealed class PcbNet
+public sealed class PcbNet : IPcbNet
 {
     // Common primitive parameter prefix (shared with Classes6 and other parameter-block records).
     /// <summary>Selection flag (transient; FALSE on disk).</summary>

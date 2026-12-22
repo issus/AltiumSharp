@@ -279,7 +279,7 @@ public sealed partial class PcbDocument : IPcbDocument
     public void SetBoardOutline(IEnumerable<PcbOutlineEdge> edges)
     {
         ArgumentNullException.ThrowIfNull(edges);
-        WriteBoardOutline(PcbOutlineEdge.ToAltium(edges.ToList()));
+        WriteBoardOutline(PcbOutlineEdges.ToAltium(edges.ToList()));
     }
 
     /// <summary>

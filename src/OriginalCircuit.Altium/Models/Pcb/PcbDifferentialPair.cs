@@ -4,7 +4,7 @@ namespace OriginalCircuit.Altium.Models.Pcb;
 /// Represents a PCB differential pair from the DifferentialPairs6 storage (links a positive and negative
 /// net). Fully typed so it round-trips byte-for-byte without replaying the raw parameter block.
 /// </summary>
-public sealed class PcbDifferentialPair
+public sealed class PcbDifferentialPair : IPcbDifferentialPair
 {
     // Common primitive parameter prefix.
     /// <summary>Selection flag (transient; FALSE on disk).</summary>

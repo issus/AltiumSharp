@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
+using OriginalCircuit.Eda.Enums;
+using OriginalCircuit.Eda.Models.Pcb;
 
 namespace OriginalCircuit.Altium.Models.Pcb;
 
@@ -89,22 +91,28 @@ internal abstract class PcbScope
     // The first term this library does not know, if any.
     public abstract string? Unsupported { get; }
 
+    // The scope in the format-neutral form.
+    public abstract PcbRuleScope ToShared(PcbRuleIndex index);
+
     private sealed class Const(bool value) : PcbScope
     {
         public override bool? Matches(PcbScopeSubject s, PcbRuleIndex i) => value;
         public override string? Unsupported => null;
+        public override PcbRuleScope ToShared(PcbRuleIndex i) => value ? new PcbRuleScope.All() : new PcbRuleScope.Not(new PcbRuleScope.All());
     }
 
     private sealed class Unknown(string term) : PcbScope
     {
         public override bool? Matches(PcbScopeSubject s, PcbRuleIndex i) => null;
         public override string? Unsupported => term;
+        public override PcbRuleScope ToShared(PcbRuleIndex i) => new PcbRuleScope.Unknown(term);
     }
 
     private sealed class Not(PcbScope inner) : PcbScope
     {
         public override bool? Matches(PcbScopeSubject s, PcbRuleIndex i) => inner.Matches(s, i) is { } v ? !v : null;
         public override string? Unsupported => inner.Unsupported;
+        public override PcbRuleScope ToShared(PcbRuleIndex i) => new PcbRuleScope.Not(inner.ToShared(i));
     }
 
     private sealed class And(PcbScope left, PcbScope right) : PcbScope
@@ -117,6 +125,7 @@ internal abstract class PcbScope
             return r == false ? false : l is null || r is null ? null : true;
         }
         public override string? Unsupported => left.Unsupported ?? right.Unsupported;
+        public override PcbRuleScope ToShared(PcbRuleIndex i) => new PcbRuleScope.And(left.ToShared(i), right.ToShared(i));
     }
 
     private sealed class Or(PcbScope left, PcbScope right) : PcbScope
@@ -129,6 +138,7 @@ internal abstract class PcbScope
             return r == true ? true : l is null || r is null ? null : false;
         }
         public override string? Unsupported => left.Unsupported ?? right.Unsupported;
+        public override PcbRuleScope ToShared(PcbRuleIndex i) => new PcbRuleScope.Or(left.ToShared(i), right.ToShared(i));
     }
 
     private sealed class Term(string name, string? argument) : PcbScope
@@ -167,6 +177,43 @@ internal abstract class PcbScope
             "isthrupad" or "isthruholepad" => s.Kind == "Pad" && s.Pad is { } p && p.HoleSize.ToRaw() > 0,
             _ => null,
         };
+
+        public override PcbRuleScope ToShared(PcbRuleIndex i)
+        {
+            if (name == "all") return new PcbRuleScope.All();
+            PcbScopeTest? test = name switch
+            {
+                "innet" => PcbScopeTest.Net,
+                "innetclass" => PcbScopeTest.NetClass,
+                "indifferentialpair" => PcbScopeTest.DifferentialPair,
+                "indifferentialpairclass" => PcbScopeTest.DifferentialPairClass,
+                "incomponent" => PcbScopeTest.Component,
+                "incomponentclass" => PcbScopeTest.ComponentClass,
+                "hasfootprint" => PcbScopeTest.Footprint,
+                "inanycomponent" => PcbScopeTest.AnyComponent,
+                "inpadclass" => PcbScopeTest.PadClass,
+                "onlayer" => PcbScopeTest.Layer,
+                "existsonlayer" => PcbScopeTest.ExistsOnLayer,
+                "inpoly" or "inpolygon" or "innamedpolygon" or "ispolygon" or "ispoly" => PcbScopeTest.Zone,
+                "iskeepout" => PcbScopeTest.Keepout,
+                "istrack" => PcbScopeTest.Track,
+                "isarc" => PcbScopeTest.Arc,
+                "isvia" => PcbScopeTest.Via,
+                "ispad" => PcbScopeTest.Pad,
+                "issmdpad" => PcbScopeTest.SmdPad,
+                "isthrupad" or "isthruholepad" => PcbScopeTest.ThroughHolePad,
+                "isfill" => PcbScopeTest.Fill,
+                "isregion" => PcbScopeTest.Region,
+                "istext" => PcbScopeTest.Text,
+                "iscomponent" => PcbScopeTest.IsComponent,
+                _ => null,
+            };
+            if (test is not { } kind) return new PcbRuleScope.Unknown(argument is null ? name : $"{name}('{argument}')");
+            return new PcbRuleScope.Test(kind, argument)
+            {
+                Layers = kind is PcbScopeTest.Layer or PcbScopeTest.ExistsOnLayer ? i.LayersNamed(argument!) : [],
+            };
+        }
 
         public static readonly HashSet<string> Known = new(StringComparer.Ordinal)
         {
@@ -342,6 +389,8 @@ internal sealed class PcbRuleIndex
     public string? PairOf(string net) => _pairOfNet.GetValueOrDefault(net);
 
     public bool LayerNamed(string name, int layer) => _layersByName.TryGetValue(PcbLayerNames.Fold(name), out var set) && set.Contains(layer);
+
+    public int[] LayersNamed(string name) => _layersByName.TryGetValue(PcbLayerNames.Fold(name), out var set) ? set.Order().ToArray() : [];
 
     // The enabled rules of a type, most important (lowest priority number) first.
     public List<PcbRule> RulesOf<TRule>(string? kind = null) where TRule : PcbRule

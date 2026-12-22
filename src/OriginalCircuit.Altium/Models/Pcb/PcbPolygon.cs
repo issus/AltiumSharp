@@ -21,7 +21,7 @@ public sealed class PcbPolygonVertex
 /// <summary>
 /// Represents a PCB polygon copper pour.
 /// </summary>
-public sealed class PcbPolygon
+public sealed class PcbPolygon : IPcbZone
 {
     private readonly List<CoordPoint> _vertices = new();
 
@@ -414,6 +414,11 @@ public sealed class PcbPolygon
     /// <summary>
     /// Adds a vertex to the polygon outline.
     /// </summary>
+    string? IPcbZone.NetName => string.IsNullOrEmpty(Net) ? null : Net;
+    IReadOnlyList<int> IPcbZone.Layers => [Layer];
+    IReadOnlyList<PcbOutlineEdge> IPcbZone.Outline => PcbBoardOutline.EdgesOf(this);
+    int IPcbZone.PourOrder => PourIndex;
+
     public void AddVertex(CoordPoint point) => _vertices.Add(point);
 
     /// <summary>
@@ -425,7 +430,7 @@ public sealed class PcbPolygon
     public void SetOutline(IEnumerable<PcbOutlineEdge> edges)
     {
         ArgumentNullException.ThrowIfNull(edges);
-        var altium = PcbOutlineEdge.ToAltium(edges.ToList());
+        var altium = PcbOutlineEdges.ToAltium(edges.ToList());
         _vertices.Clear();
         OutlineVertices.Clear();
         foreach (var e in altium.Append(PcbBoardOutline.Edge.Line(altium[0].Point)))   // closed: the first corner again

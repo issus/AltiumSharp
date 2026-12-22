@@ -159,6 +159,8 @@ public sealed class PcbPad : IPcbPad
     /// <summary>The net name as the board was read or last saved, to tell a changed <see cref="Net"/>.</summary>
     internal string? NetAsRead { get; set; }
 
+    string? IPcbPad.NetName { get => Net; set => Net = value; }
+
     /// <summary>
     /// Corner radius for rounded rectangle shape (0-100%).
     /// </summary>

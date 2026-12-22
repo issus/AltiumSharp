@@ -43,6 +43,8 @@ public sealed class PcbVia : IPcbVia
     /// <summary>The net name as the board was read or last saved, to tell a changed <see cref="Net"/>.</summary>
     internal string? NetAsRead { get; set; }
 
+    string? IPcbVia.NetName { get => Net; set => Net = value; }
+
     /// <summary>
     /// Whether this via is tented (covered with solder mask).
     /// </summary>

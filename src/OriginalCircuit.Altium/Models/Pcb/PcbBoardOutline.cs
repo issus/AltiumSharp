@@ -1,4 +1,5 @@
 using System.Globalization;
+using OriginalCircuit.Eda.Models.Pcb;
 using OriginalCircuit.Eda.Primitives;
 
 namespace OriginalCircuit.Altium.Models.Pcb;
@@ -161,6 +162,21 @@ internal static class PcbBoardOutline
                     Mils(Get(boardParameters, $"R{i}")), Deg(Get(boardParameters, $"SA{i}")), Deg(Get(boardParameters, $"EA{i}")))
                 : new Vertex(Mils(vx), Mils(vy), false, 0, 0, 0, 0, 0));
         }
+        return ToEdges(vertices);
+    }
+
+    /// <summary>A polygon's outline as edges, resolved in the same way.</summary>
+    public static List<PcbOutlineEdge> EdgesOf(PcbPolygon polygon)
+    {
+        if (polygon.OutlineVertices.Count == 0) return polygon.Vertices.Select(PcbOutlineEdge.Line).ToList();
+        return ToEdges(polygon.OutlineVertices.Select(v => v.Kind == 1
+            ? new Vertex(v.X.ToMils(), v.Y.ToMils(), true, v.CenterX.ToMils(), v.CenterY.ToMils(), v.Radius.ToMils(), v.StartAngle, v.EndAngle)
+            : new Vertex(v.X.ToMils(), v.Y.ToMils(), false, 0, 0, 0, 0, 0)).ToList());
+    }
+
+    private static List<PcbOutlineEdge> ToEdges(List<Vertex> vertices)
+    {
+        var edges = new List<PcbOutlineEdge>();
         if (vertices.Count >= 2 && Math.Abs(vertices[0].XMils - vertices[^1].XMils) < 0.01 && Math.Abs(vertices[0].YMils - vertices[^1].YMils) < 0.01)
             vertices.RemoveAt(vertices.Count - 1);
         static CoordPoint P(double x, double y) => new(Coord.FromMils(x), Coord.FromMils(y));
