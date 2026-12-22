@@ -124,6 +124,38 @@ public sealed class PcbDocRegionTwinSyncTests
         Assert.Equal(Bbox(newPts), BboxShape(rtTwin));
     }
 
+    [Theory]
+    [InlineData(255)]
+    [InlineData(256)]
+    [InlineData(257)]
+    [InlineData(512)]
+    public void An_outline_whose_count_starts_with_a_zero_byte_reads_back(int points)
+    {
+        // 256 and 512 points put a zero byte where a null may end the properties.
+        var circle = Enumerable.Range(0, points).Select(i => new CoordPoint(
+            Coord.FromMm(20 + 10 * Math.Cos(2 * Math.PI * i / points)), Coord.FromMm(20 + 10 * Math.Sin(2 * Math.PI * i / points)))).ToList();
+        var region = PcbRegion.Create().AddPoint(Coord.Zero, Coord.Zero).AddPoint(Coord.OneMm, Coord.OneMm).Build();
+        region.Layer = 1;
+        region.SetOutline(circle);
+        region.Holes.Add([new CoordPoint(Coord.FromMm(19), Coord.FromMm(19)), new CoordPoint(Coord.FromMm(21), Coord.FromMm(19)), new CoordPoint(Coord.FromMm(20), Coord.FromMm(21))]);
+        var after = PcbRegion.Create().AddPoint(Coord.Zero, Coord.Zero).AddPoint(Coord.OneMm, Coord.Zero).AddPoint(Coord.OneMm, Coord.OneMm).Build();
+        after.Layer = 1;
+        var board = new PcbDocument();
+        board.AddRegion(region);
+        board.AddRegion(after);
+
+        using var ms = new MemoryStream();
+        new PcbDocWriter().Write(board, ms);
+        ms.Position = 0;
+        var read = new PcbDocReader().Read(ms);
+
+        Assert.Empty(read.Diagnostics);
+        Assert.Equal(2, read.ShapeBasedRegions.Count);
+        Assert.Equal(points + 1, read.ShapeBasedRegions[0].Outline.Count);
+        Assert.Single(read.ShapeBasedRegions[0].Holes);
+        Assert.Equal(4, read.ShapeBasedRegions[1].Outline.Count);
+    }
+
     private static (long, long, long, long) Bbox(IReadOnlyList<CoordPoint> pts)
     {
         long minX = long.MaxValue, minY = long.MaxValue, maxX = long.MinValue, maxY = long.MinValue;

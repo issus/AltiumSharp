@@ -1088,17 +1088,32 @@ public sealed class PcbDocReader
             while (pos < data.Length && data[pos] == typeByte)
                 target.Add(ParseShapeBasedRegion(data, ref pos));
         }
-        catch (Exception ex) when (ex is IndexOutOfRangeException or ArgumentOutOfRangeException)
+        catch (Exception ex) when (ex is IndexOutOfRangeException or ArgumentException)
         {
             _diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning,
                 $"Failed to fully parse {storageName}: {ex.Message}", storageName));
         }
     }
 
+    // Whether an outline's count at a position, with the vertices and holes after it, ends at the record's end.
+    private static bool OutlineEndsAt(byte[] data, int pos, int holeCount, long end)
+    {
+        long at = pos;
+        if (at + 4 > data.Length) return false;
+        at += 4 + (BitConverter.ToUInt32(data, (int)at) + 1L) * 37;
+        for (var h = 0; h < holeCount; h++)
+        {
+            if (at + 4 > data.Length) return false;
+            at += 4 + BitConverter.ToUInt32(data, (int)at) * 16L;
+        }
+        return at == end;
+    }
+
     private static PcbShapeBasedRegion ParseShapeBasedRegion(byte[] data, ref int pos)
     {
         var r = new PcbShapeBasedRegion { TypeByte = data[pos] };
         pos += 1;                                                       // type byte (0x0B / 0x0C)
+        var end = pos + 4L + BitConverter.ToUInt32(data, pos);          // where the record ends
         pos += 4;                                                       // SubRecord-1 length (derived on write = body length)
         r.Layer = data[pos]; pos += 1;
         r.Flags1 = data[pos]; pos += 1;
@@ -1121,7 +1136,9 @@ public sealed class PcbDocReader
                     ? new KeyValuePair<string, string?>(seg, null)
                     : new KeyValuePair<string, string?>(seg[..eq], seg[(eq + 1)..]));
             }
-        if (pos < data.Length && data[pos] == 0) { r.PropsHasTrailingNull = true; pos += 1; }
+        // A null may follow the properties. A zero byte is not one when it is the low byte of the outline's count (256
+        // points, or another multiple): then the outline and holes read from it end where the record does.
+        if (pos < data.Length && data[pos] == 0 && !OutlineEndsAt(data, pos, holeCount, end)) { r.PropsHasTrailingNull = true; pos += 1; }
         var outlineCount = BitConverter.ToUInt32(data, pos); pos += 4;
         for (var i = 0; i <= outlineCount; i++)   // disk count is N, but N+1 vertices are stored
         {
