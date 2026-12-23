@@ -155,4 +155,44 @@ public sealed class PcbSharedBoardTests
         Assert.Equal("SupplyNets", Assert.IsType<PcbRuleConstraint.Other>(rules[3].Constraint).Kind);
         Assert.IsType<PcbRuleScope.Unknown>(rules[3].Scope);
     }
+
+    [Fact]
+    public void Impedance_profiles_give_the_track_and_the_delay_on_each_layer()
+    {
+        var altium = AltiumLibrary.CreateBlankPcbDoc();
+        const string single = "{0F3BAB65-C2B0-41D4-9F05-CB8FC0031BA5}", pair = "{3756FF80-2F10-4774-8EC9-58997EFD6CFF}";
+        altium.BoardParameters ??= [];
+        void Profile(int i, string id, string name, string ohms, string isPair)
+        {
+            altium.BoardParameters[$"V9_IMPEDANCEPROFILE{i}_ID"] = id;
+            altium.BoardParameters[$"V9_IMPEDANCEPROFILE{i}_NAME"] = name;
+            altium.BoardParameters[$"V9_IMPEDANCEPROFILE{i}_IMPEDANCE"] = ohms;
+            altium.BoardParameters[$"V9_IMPEDANCEPROFILE{i}_ISDIFFPAIR"] = isPair;
+        }
+        void Track(int i, string id, string layer, string enabled, string width, string gap, string speed)
+        {
+            altium.BoardParameters[$"V9_TRACEIMPEDANCE{i}_PROFILE_ID"] = id;
+            altium.BoardParameters[$"V9_TRACEIMPEDANCE{i}_LAYER_V7ID"] = layer;
+            altium.BoardParameters[$"V9_TRACEIMPEDANCE{i}_ENABLED"] = enabled;
+            altium.BoardParameters[$"V9_TRACEIMPEDANCE{i}_TRACE_WIDTH"] = width;
+            altium.BoardParameters[$"V9_TRACEIMPEDANCE{i}_DIFF_PAIR_GAP"] = gap;
+            altium.BoardParameters[$"V9_TRACEIMPEDANCE{i}_PROPAGATION_SPEED"] = speed;
+        }
+        Profile(0, single, "SE-50R", "50.000000", "FALSE");
+        Profile(1, pair, "D-90R", "90.000000", "TRUE");
+        Track(0, single, "16777217", "TRUE", "5.9055mil", "5mil", "0.154060");
+        Track(1, single, "16777218", "FALSE", "3.5164mil", "5mil", "0.000000");
+        Track(2, pair, "16842751", "TRUE", "4.6545mil", "3.937mil", "0.144775");
+        foreach (var r in altium.Rules.ToList()) altium.RemoveRule(r);
+        altium.AddRule(new PcbWidthRule { Name = "W", MinLimit = Mm(0.1), PreferredWidth = Mm(0.1), MaxLimit = Mm(0.1), HasImpedanceProfile = true, ImpedanceProfileDriven = true, ImpedanceProfileId = single, ImpedanceProfileValue = 50 });
+
+        IPcbDocument board = altium;
+
+        Assert.Equal([("SE-50R", 50.0, false), ("D-90R", 90.0, true)], board.ImpedanceProfiles.Select(p => (p.Name, p.Impedance, p.IsDifferential)));
+        var (layer, top) = Assert.Single(board.ImpedanceProfiles[0].ByLayer);
+        Assert.Equal((1, Coord.FromMils(5.9055), null), (layer, top.Width, top.Gap));
+        Assert.Equal(6.0654, top.Delay!.Value, 4);   // as Altium's own report of delays has it
+        Assert.Equal(Coord.FromMils(3.937), board.ImpedanceProfiles[1].ByLayer[32].Gap);
+        Assert.Equal("SE-50R", Assert.IsType<PcbRuleConstraint.TrackWidth>(Assert.Single(board.DesignRules).Constraint).Profile);
+    }
 }

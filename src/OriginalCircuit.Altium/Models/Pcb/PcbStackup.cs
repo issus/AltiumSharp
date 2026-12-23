@@ -131,7 +131,7 @@ public sealed class PcbStackup
 
     // The layer id a copper LAYERID names: 0x01000001 is the Top Layer, 0x0100FFFF the Bottom, 0x01000002.. the
     // mid-layers; 0x0101nnnn Internal Plane n (layer 38 + n).
-    private static int? CopperId(long layerId)
+    internal static int? CopperId(long layerId)
     {
         var low = (int)(layerId & 0xFFFF);
         return (layerId >> 16) switch

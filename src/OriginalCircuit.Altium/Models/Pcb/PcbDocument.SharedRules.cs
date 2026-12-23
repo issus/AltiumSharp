@@ -21,7 +21,7 @@ public sealed partial class PcbDocument
         }
     }
 
-    private static PcbRuleConstraint ConstraintOf(PcbRule rule, PcbRuleIndex index)
+    private PcbRuleConstraint ConstraintOf(PcbRule rule, PcbRuleIndex index)
     {
         switch (rule)
         {
@@ -41,6 +41,7 @@ public sealed partial class PcbDocument
                 {
                     ByLayer = ByLayer(w.LayerWidths, "WIDTH", index),
                     Impedance = w is { ImpedanceProfileDriven: true, ImpedanceProfileValue: > 0 } ? w.ImpedanceProfileValue : null,
+                    Profile = w.ImpedanceProfileDriven ? ProfileName(w.ImpedanceProfileId) : null,
                 };
             case PcbDiffPairsRoutingRule d:
                 return new PcbRuleConstraint.PairGap(new PcbValueRange(d.MinLimit, d.MostFreqGap, d.MaxLimit))
@@ -49,6 +50,7 @@ public sealed partial class PcbDocument
                     WidthByLayer = ByLayer(d.LayerValues, "WIDTH", index),
                     MaxUncoupledLength = d.HasMaxUncoupledLength ? d.MaxUncoupledLength : null,
                     Impedance = d is { ImpedanceProfileDriven: true, ImpedanceProfileValue: > 0 } ? d.ImpedanceProfileValue : null,
+                    Profile = d.ImpedanceProfileDriven ? ProfileName(d.ImpedanceProfileId) : null,
                 };
             case PcbRoutingViasRule v:
                 return new PcbRuleConstraint.ViaSize(new PcbValueRange(v.MinWidth, v.Width, v.MaxWidth), new PcbValueRange(v.MinHoleWidth, v.HoleWidth, v.MaxHoleWidth));
@@ -67,7 +69,8 @@ public sealed partial class PcbDocument
             case PcbMatchedLengthsRule m:
                 return new PcbRuleConstraint.MatchedLength(m.Tolerance)
                 {
-                    DelayTolerance = m.UseDelayUnits ? m.DelayTolerance : null, WithinPairs = m.CheckNetsInDiffPair, BetweenPairs = m.CheckDiffPairVsDiffPair,
+                    DelayTolerance = m.UseDelayUnits ? m.DelayTolerance : null, BetweenNets = m.CheckOthers,
+                    WithinPairs = m.CheckNetsInDiffPair, BetweenPairs = m.CheckDiffPairVsDiffPair,
                 };
             case PcbComponentClearanceRule c:
                 return new PcbRuleConstraint.ComponentClearance(c.Gap);
