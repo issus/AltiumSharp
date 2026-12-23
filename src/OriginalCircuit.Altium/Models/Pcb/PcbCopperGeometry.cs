@@ -321,7 +321,9 @@ internal static class PcbCopper
             var area = new CopperArea(r.Outline.Select(Pt.Of).ToArray(), r.Holes.Where(h => h.Count >= 3).Select(h => h.Select(Pt.Of).ToArray()).ToArray());
             // Altium flattens a region's arcs (a pour's clearance round a pad) to chords inside them, at its arc resolution.
             var slack = r.ArcApproximation > Coord.Zero ? r.ArcApproximation.ToRaw() : RegionArcResolution;
-            yield return new CopperShape { Source = source, Layer = r.Layer, Net = net, Component = Owner(r.ComponentIndex), Areas = [area], Slack = slack }.Measure();
+            // A board may keep a custom pad's shape apart from the component the pad is of.
+            var owner = Owner(r.CustomShapeOf is { ComponentIndex: >= 0 } shaped ? shaped.ComponentIndex : r.ComponentIndex);
+            yield return new CopperShape { Source = source, Layer = r.Layer, Net = net, Component = owner, Areas = [area], Slack = slack }.Measure();
         }
     }
 

@@ -177,6 +177,24 @@ public sealed class PcbSharedBoardTests
     }
 
     [Fact]
+    public void The_copper_of_a_custom_pad_is_of_its_pads_component()
+    {
+        var altium = AltiumLibrary.CreateBlankPcbDoc();
+        altium.AddComponent(new PcbComponent { Name = "Q", Designator = "Q1" });
+        var pad = new PcbPad { Designator = "1", Location = P(10, 10), Layer = 1, SizeTop = P(0.0254, 0.0254), HoleSize = Coord.Zero, ComponentIndex = 0, Net = "A", NetIndex = altium.GetOrAddNet("A") };
+        altium.AddPad(pad);
+        // As boards from Altium have it: the region says which pad it shapes, and nothing of the component.
+        var shape = new PcbRegion { Layer = 1, CustomShapeOf = pad };
+        shape.SetOutline([P(9, 9), P(12, 9), P(12, 11), P(9, 11)]);
+        altium.AddRegion(shape);
+
+        var copper = Assert.Single(((IPcbDocument)altium).GetCopper());
+
+        Assert.Same(pad, copper.Source);
+        Assert.Equal((PcbScopeTest.SmdPad, "A", "Q1"), (copper.Kind, copper.NetName, copper.Component?.Designator));
+    }
+
+    [Fact]
     public void Rules_are_typed_with_their_scopes_as_trees()
     {
         var altium = AltiumLibrary.CreateBlankPcbDoc();
