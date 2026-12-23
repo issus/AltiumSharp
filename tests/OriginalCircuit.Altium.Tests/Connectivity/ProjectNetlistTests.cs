@@ -670,6 +670,121 @@ public class ProjectNetlistTests : IDisposable
         }
     }
 
+    // ---- harnesses ----
+
+    // A connector of a type at (x, y), its harness leaving on the left to (x - 500, y - 300), with a part on each member.
+    private static void Harness(SchDocument doc, string type, int x, int y, string designator, params string[] members)
+    {
+        var connector = new SchHarnessConnector
+        {
+            Location = At(x, y), XSize = Coord.FromMils(500), YSize = Coord.FromMils(600),
+            PrimaryConnectionPosition = Coord.FromMils(300), Side = 0,
+        };
+        connector.TypeLabel!.Text = type;
+        for (var i = 0; i < members.Length; i++)
+        {
+            connector.Entries.Add(new SchHarnessEntry { Text = members[i], Side = 1, DistanceFromTop = Coord.FromMils(100 * (i + 1)) });
+            doc.AddPrimitive(Wire(x + 500, y - 100 * (i + 1), x + 800, y - 100 * (i + 1)));
+            doc.AddComponent(Comp($"{designator}{i}", "1", x + 800, y - 100 * (i + 1)));
+        }
+        doc.AddPrimitive(connector);
+        doc.AddPrimitive(SignalHarness(x - 500, y - 300, x, y - 300));
+    }
+
+    private static SchSignalHarness SignalHarness(int x1, int y1, int x2, int y2)
+    {
+        var harness = new SchSignalHarness();
+        harness.Vertices.Add(At(x1, y1));
+        harness.Vertices.Add(At(x2, y2));
+        return harness;
+    }
+
+    // A sheet whose connector goes to a harness port of another name than its type.
+    private Task HarnessSheet(string file, string port, string type, string designator, params string[] members) => WriteDoc(file, doc =>
+    {
+        Harness(doc, type, 2000, 3000, designator, members);
+        doc.AddPrimitive(new SchPort
+        {
+            Name = port, HarnessType = type, Location = At(1500, 2700), Width = Coord.FromMils(200), ConnectedEnd = 1,
+        });
+    });
+
+    private static SchSheetSymbol HarnessSymbol(string file, string name, int y, string entry, string type)
+    {
+        var symbol = Symbol(file, name, 1000, y, entry);
+        ((SchSheetEntry)symbol.Entries[0]).HarnessType = type;
+        return symbol;
+    }
+
+    [Fact]
+    public async Task A_Harness_Reaches_The_Sheet_Above_Whose_Connector_Only_Has_Its_Type()
+    {
+        // Port and sheet entry SPI1, connector SPI on the parent, with no label; and a second SPI harness beside it.
+        await HarnessSheet("hchild.SchDoc", "SPI1", "SPI", "U", "CLK", "MOSI");
+        await WriteDoc("hparent.SchDoc", doc =>
+        {
+            doc.AddPrimitive(HarnessSymbol("hchild.SchDoc", "U_CHILD", 3000, "SPI1", "SPI"));   // entry at (1500, 2900)
+            Harness(doc, "SPI", 2000, 3200, "P", "MOSI", "CLK");
+            Harness(doc, "SPI", 2000, 6000, "Q", "MOSI", "CLK");
+        });
+
+        var netlist = await ProjectNetlistBuilder.BuildAsync(await Project("hparent.SchDoc", "hchild.SchDoc"));
+
+        Assert.Equal(netlist.NetForPin("U0", "1"), netlist.NetForPin("P1", "1"));   // CLK
+        Assert.Equal(netlist.NetForPin("U1", "1"), netlist.NetForPin("P0", "1"));   // MOSI
+        Assert.NotEqual(netlist.NetForPin("U0", "1"), netlist.NetForPin("U1", "1"));
+        // Its type alone joins a harness to nothing.
+        Assert.Single(netlist.NetForPin("Q0", "1")!.Pins);
+        Assert.Single(netlist.NetForPin("Q1", "1")!.Pins);
+    }
+
+    [Fact]
+    public async Task A_Harness_Joins_Sheets_That_Name_It_Differently()
+    {
+        // MASTER of one sheet is SLAVE of the other, over a harness the parent labels BUS and passes on by that name.
+        await HarnessSheet("m.SchDoc", "MASTER", "SPI", "M", "CLK");
+        await HarnessSheet("s.SchDoc", "SLAVE", "SPI_IN", "S", "CLK");
+        await WriteDoc("mid.SchDoc", doc =>
+        {
+            doc.AddPrimitive(HarnessSymbol("m.SchDoc", "U_M", 3000, "MASTER", "SPI"));
+            doc.AddPrimitive(HarnessSymbol("s.SchDoc", "U_S", 5000, "SLAVE", "SPI_IN"));
+            doc.AddPrimitive(SignalHarness(1500, 2900, 1500, 4900));
+            doc.AddPrimitive(new SchNetLabel { Text = "BUS", Location = At(1500, 4000) });
+            Harness(doc, "SPI", 4000, 8000, "P", "CLK");
+            doc.AddPrimitive(new SchNetLabel { Text = "BUS", Location = At(3600, 7700) });
+        });
+
+        var netlist = await ProjectNetlistBuilder.BuildAsync(await Project("mid.SchDoc", "m.SchDoc", "s.SchDoc"));
+
+        var net = netlist.NetForPin("M0", "1");
+        Assert.Equal(3, net!.Pins.Count);
+        Assert.Equal(net, netlist.NetForPin("S0", "1"));
+        Assert.Equal(net, netlist.NetForPin("P0", "1"));
+    }
+
+    [Fact]
+    public async Task Each_Channel_Has_A_Harness_Of_Its_Own()
+    {
+        // One sheet used twice, each symbol's harness going to a connector of the type on the parent.
+        await HarnessSheet("ch.SchDoc", "ADC", "ADC_DATA", "U", "D0");
+        await WriteDoc("chparent.SchDoc", doc =>
+        {
+            doc.AddPrimitive(HarnessSymbol("ch.SchDoc", "U_A", 3000, "ADC", "ADC_DATA"));
+            doc.AddPrimitive(HarnessSymbol("ch.SchDoc", "U_B", 5000, "ADC", "ADC_DATA"));
+            Harness(doc, "ADC_DATA", 2000, 3200, "P", "D0");
+            Harness(doc, "ADC_DATA", 2000, 5200, "Q", "D0");
+        });
+
+        var netlist = await ProjectNetlistBuilder.BuildAsync(await Project("chparent.SchDoc", "ch.SchDoc"));
+
+        var p = netlist.NetForPin("P0", "1")!;
+        var q = netlist.NetForPin("Q0", "1")!;
+        Assert.NotEqual(p, q);
+        Assert.Equal(["P0", "U0"], p.Pins.Select(x => x.ComponentDesignator).Order());
+        Assert.Equal(["Q0", "U0"], q.Pins.Select(x => x.ComponentDesignator).Order());
+        Assert.NotEqual(p.Pins.Single(x => x.ComponentDesignator == "U0").SheetInstanceId, q.Pins.Single(x => x.ComponentDesignator == "U0").SheetInstanceId);
+    }
+
     // ---- names on the board ----
 
     /// <summary>

@@ -1104,7 +1104,8 @@ part numbers from the same library symbol.
 `ProjectNetlistBuilder.Build(hierarchy)` builds a netlist from the same in-memory hierarchy. It
 follows buses through ports and sheet entries, joining the members of ends named differently
 (`ADR[0..2]` and `A[4..6]`) in order, and gives each channel its member of the bus on a
-`Repeat(CS)` entry.
+`Repeat(CS)` entry. Harnesses are followed likewise, whatever each sheet calls them, and their
+entries join by name.
 Its nets carry the names Altium gives them on the board (`SchematicNet.PhysicalName`). They follow
 the project's net-naming options: room names on repeated sheets (`MISO_3V3_SPI_SHIFT`), sheet
 numbers on local nets (`FB_11`, `ADC0_26_N`), harness names (`ADC.ADC_CLK_1`), and whether ports

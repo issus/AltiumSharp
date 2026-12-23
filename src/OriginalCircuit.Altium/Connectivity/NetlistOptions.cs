@@ -81,8 +81,9 @@ public sealed class NetlistOptions
     public bool ExpandBuses { get; set; } = true;
 
     /// <summary>
-    /// When <see langword="true"/> (the default), harness connectors / signal harnesses are resolved
-    /// so the nets feeding a harness entry are bundled under the harness.
+    /// When <see langword="true"/> (the default), harnesses are followed from their connectors along signal harnesses
+    /// and, in a project, through ports and sheet entries, and the connector entries of one harness with the same text
+    /// are joined.
     /// </summary>
     public bool ResolveHarnesses { get; set; } = true;
 

@@ -21,135 +21,116 @@ internal sealed class HarnessConnectorInfo
 }
 
 /// <summary>
-/// Resolves harness-bundle connectivity. Inside each sheet a harness connector's bundle output is wired
-/// (through signal harnesses) to a harness port or a bundle net label that names the bundle (e.g.
-/// <c>MEZIO</c>). Each member entry of the connector is therefore a qualified net <c>bundle.member</c>
-/// (e.g. <c>MEZIO.MEZ_SPI4_CS2</c>); the same qualified member appears wherever the bundle is broken out,
-/// so unioning member entries by qualified name across the whole project reconnects harness signals.
+/// Joins the members of harnesses. On a sheet a harness is drawn from harness connectors, along signal harnesses, to
+/// harness ports, harness sheet entries and net labels, and it is one harness however those are named. It goes on
+/// through a port to the sheet entry of the port's name on the sheet above, whatever the harness is called there (port
+/// <c>SPI1</c> of type <c>SPI</c>, sheet entry <c>SPI1</c>, connector <c>SPI</c>). Harnesses of one name on a sheet are one harness too, and on all
+/// sheets when names are global. The connector entries of one harness with the same text are one net. A connector's type
+/// names no harness: two harnesses of a type stay apart unless something joins them.
 /// </summary>
 internal static class HarnessResolver
 {
-    public static void Resolve(IReadOnlyList<SheetGraph> sheets, UnionFind mainUf, long tolRaw)
+    /// <summary>What can name a harness on a sheet, the first that does in this order.</summary>
+    private enum NamedBy { Port, Label, SheetEntry }
+
+    public static void Resolve(IReadOnlyList<SheetGraph> sheets, IReadOnlyList<Boundary> boundaries, UnionFind uf, long tolRaw, bool namesGlobal)
     {
-        var byQualified = new Dictionary<string, List<Element>>(StringComparer.OrdinalIgnoreCase);
-
-        // A document instantiated more than once is a repeated (multi-channel) sheet: its bundle names
-        // collide across instances, so qualify those per instance to keep channels separate. Single-
-        // instance documents keep a project-global qualified name so a bundle spanning two different
-        // documents (e.g. an MCU sheet and a connector sheet) still reconnects.
-        var instanceCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var s in sheets)
-            instanceCounts[s.FileName ?? string.Empty] = instanceCounts.GetValueOrDefault(s.FileName ?? string.Empty) + 1;
-
+        // Harnesses are sets of nodes: connectors, signal harness segments, and harness ports and sheet entries.
+        var harnesses = new UnionFind(0);
+        var connectors = new List<(HarnessConnectorInfo Info, int Node)>();
+        var crossings = new Dictionary<int, int>();     // port or sheet entry element -> node
+        var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var sheet in sheets)
         {
-            if (sheet.HarnessConnectors.Count == 0)
-                continue;
-
-            var bundleName = ResolveBundleNames(sheet, tolRaw);
-            var repeated = instanceCounts.GetValueOrDefault(sheet.FileName ?? string.Empty) > 1;
-            var scope = repeated ? $"@{sheet.SheetId}|" : string.Empty;
-
-            foreach (var info in sheet.HarnessConnectors)
-            {
-                // "*" is the label of a connector with no harness type set.
-                if (!bundleName.TryGetValue(info, out var name) || string.IsNullOrEmpty(name))
-                    name = info.Connector.TypeLabel?.Text is { } type && type != "*" ? type : null;
-                if (string.IsNullOrEmpty(name))
-                    continue;
-
-                foreach (var (text, elem) in info.Entries)
-                {
-                    if (string.IsNullOrEmpty(text))
-                        continue;
-                    var qualified = $"{scope}{name}.{text}";
-                    elem.HarnessName ??= $"{name}.{text}";
-                    if (!byQualified.TryGetValue(qualified, out var list))
-                        byQualified[qualified] = list = new List<Element>();
-                    list.Add(elem);
-                }
-            }
+            if (!namesGlobal)
+                byName.Clear();
+            ResolveSheet(sheet, harnesses, connectors, crossings, byName, tolRaw);
         }
 
-        foreach (var list in byQualified.Values)
-            for (var i = 1; i < list.Count; i++)
-                mainUf.Union(list[0].Id, list[i].Id);
+        foreach (var boundary in boundaries)
+            foreach (var (symbol, entry, above) in boundary.Parent.Graph!.SheetEntries)
+                if (ReferenceEquals(symbol, boundary.Symbol) && crossings.TryGetValue(above.Id, out var node))
+                    foreach (var (port, below) in boundary.Child.Graph!.Ports)
+                        if (crossings.TryGetValue(below.Id, out var other)
+                            && string.Equals(port.Name?.Trim(), entry.Name?.Trim(), StringComparison.OrdinalIgnoreCase))
+                            harnesses.Union(node, other);
+
+        var members = new Dictionary<(int Harness, string Text), int>();
+        foreach (var (info, node) in connectors)
+        {
+            var harness = harnesses.Find(node);
+            foreach (var (text, element) in info.Entries)
+            {
+                if (string.IsNullOrWhiteSpace(text))
+                    continue;
+                var key = (harness, text.Trim().ToUpperInvariant());
+                if (!members.TryAdd(key, element.Id))
+                    uf.Union(members[key], element.Id);
+            }
+        }
     }
 
-    /// <summary>
-    /// Determines each connector's bundle name by following its bundle output through signal harnesses
-    /// to a harness port (whose name is the bundle name) or a bundle net label on the signal harness.
-    /// </summary>
-    private static Dictionary<HarnessConnectorInfo, string> ResolveBundleNames(SheetGraph sheet, long tolRaw)
+    private static void ResolveSheet(SheetGraph sheet, UnionFind harnesses, List<(HarnessConnectorInfo, int)> connectors,
+        Dictionary<int, int> crossings, Dictionary<string, int> byName, long tolRaw)
     {
-        // Bundle-layer nodes: connectors, harness ports, and signal-harness segments. Group them by
-        // geometric coincidence so each connector shares a group with the port / label that names it.
-        var nodes = new List<(CoordPoint[] Points, (CoordPoint A, CoordPoint B)[] Segs)>();
-        var connectorNode = new List<(HarnessConnectorInfo Info, int Node)>();
-        var portNode = new List<(string Name, int Node)>();
-        var signalNodes = new List<int>();
+        var points = new PointIndex(tolRaw);
+        var segments = new SegmentIndex(tolRaw);
+        var placed = new List<(CoordPoint Point, int Node)>();
+        var names = new List<(string? Name, NamedBy By, int Node)>();
 
-        int AddNode(CoordPoint[] pts, (CoordPoint, CoordPoint)[] segs)
+        int Place(IEnumerable<CoordPoint> at)
         {
-            nodes.Add((pts, segs));
-            return nodes.Count - 1;
-        }
-
-        foreach (var info in sheet.HarnessConnectors)
-            connectorNode.Add((info, AddNode(new[] { info.BundlePoint }, Array.Empty<(CoordPoint, CoordPoint)>())));
-
-        foreach (var (port, elem) in sheet.Ports)
-        {
-            if (string.IsNullOrEmpty(port.HarnessType))
-                continue;
-            portNode.Add((port.Name, AddNode(elem.Points.ToArray(), Array.Empty<(CoordPoint, CoordPoint)>())));
-        }
-
-        foreach (var (a, b) in sheet.SignalHarnessSegments)
-            signalNodes.Add(AddNode(new[] { a, b }, new[] { (a, b) }));
-
-        var buf = new UnionFind(nodes.Count);
-        var pts = new PointIndex(tolRaw);
-        var segs = new SegmentIndex(tolRaw);
-        for (var i = 0; i < nodes.Count; i++)
-        {
-            foreach (var p in nodes[i].Points)
-                pts.Add(p, i);
-            foreach (var s in nodes[i].Segs)
-                segs.Add(s.A, s.B, i);
-        }
-        pts.UnionCoincident(buf);
-        for (var i = 0; i < nodes.Count; i++)
-            foreach (var p in nodes[i].Points)
-                foreach (var other in segs.ElementsAt(p, interiorOnly: false))
-                    if (other != i)
-                        buf.Union(i, other);
-
-        // Group -> bundle name: prefer a harness port name, else a bundle net label on a signal harness.
-        var groupName = new Dictionary<int, string>();
-        foreach (var (name, node) in portNode)
-        {
-            if (string.IsNullOrEmpty(name))
-                continue;
-            var root = buf.Find(node);
-            if (!groupName.ContainsKey(root))
-                groupName[root] = name;
-        }
-        foreach (var label in sheet.NetLabels)
-        {
-            foreach (var node in segs.ElementsAt(label.Location, interiorOnly: false))
+            var node = harnesses.Add();
+            foreach (var point in at)
             {
-                var root = buf.Find(node);
-                if (!groupName.ContainsKey(root) && !string.IsNullOrEmpty(label.Text))
-                    groupName[root] = label.Text;
+                points.Add(point, node);
+                placed.Add((point, node));
+            }
+            return node;
+        }
+
+        var first = connectors.Count;
+        foreach (var info in sheet.HarnessConnectors)
+            connectors.Add((info, Place([info.BundlePoint])));
+        foreach (var (port, element) in sheet.Ports)
+            if (!string.IsNullOrEmpty(port.HarnessType))
+                names.Add((port.Name, NamedBy.Port, crossings[element.Id] = Place(element.Points)));
+        foreach (var (_, entry, element) in sheet.SheetEntries)
+            if (!string.IsNullOrEmpty(entry.HarnessType))
+                names.Add((entry.Name, NamedBy.SheetEntry, crossings[element.Id] = Place(element.Points)));
+        foreach (var (a, b) in sheet.SignalHarnessSegments)
+            segments.Add(a, b, Place([a, b]));
+
+        points.UnionCoincident(harnesses);
+        foreach (var (point, node) in placed)
+            foreach (var other in segments.ElementsAt(point, interiorOnly: false))
+                harnesses.Union(node, other);
+        foreach (var label in sheet.NetLabels)
+            foreach (var node in segments.ElementsAt(label.Location, interiorOnly: false))
+            {
+                names.Add((label.Text, NamedBy.Label, node));
                 break;
             }
+
+        // The name of each drawn harness, before those of one name are joined: its members are qualified with it.
+        var nameOf = names.Where(n => !string.IsNullOrWhiteSpace(n.Name))
+            .GroupBy(n => harnesses.Find(n.Node))
+            .ToDictionary(g => g.Key, g => g.MinBy(n => n.By).Name!.Trim());
+        foreach (var (info, node) in connectors.Skip(first))
+        {
+            // "*" is the label of a connector with no harness type set.
+            var name = nameOf.GetValueOrDefault(harnesses.Find(node))
+                ?? (info.Connector.TypeLabel?.Text is { Length: > 0 } type && type != "*" ? type : null);
+            if (name is null)
+                continue;
+            foreach (var (text, element) in info.Entries)
+                if (!string.IsNullOrEmpty(text))
+                    element.HarnessName ??= $"{name}.{text}";
         }
 
-        var result = new Dictionary<HarnessConnectorInfo, string>();
-        foreach (var (info, node) in connectorNode)
-            if (groupName.TryGetValue(buf.Find(node), out var name))
-                result[info] = name;
-        return result;
+        // Ports and net labels name the harness for their sheet; a sheet entry's name is the sheet below's.
+        foreach (var (name, by, node) in names)
+            if (by != NamedBy.SheetEntry && !string.IsNullOrWhiteSpace(name) && !byName.TryAdd(name.Trim(), node))
+                harnesses.Union(byName[name.Trim()], node);
     }
 }

@@ -106,7 +106,7 @@ public static class ProjectNetlistBuilder
             : BusMembers.None;
 
         if (options.ResolveHarnesses)
-            HarnessResolver.Resolve(graphs, uf, tolRaw);                     // harness-bundle members
+            HarnessResolver.Resolve(graphs, boundaries, uf, tolRaw, namesGlobal: labelsGlobal);
 
         SchematicNetlistBuilder.MergeIdentifiers(graphs, labelReps, uf, labelsGlobal, portsGlobal);
         SchematicNetlistBuilder.JoinLabelsToPower(graphs, labelReps, uf);

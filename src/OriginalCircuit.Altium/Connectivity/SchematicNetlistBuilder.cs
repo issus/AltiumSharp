@@ -40,7 +40,7 @@ public static class SchematicNetlistBuilder
         JoinLabelsToPower(sheets, labelReps, uf);
 
         if (options.ResolveHarnesses)
-            HarnessResolver.Resolve(sheets, uf, tolRaw);
+            HarnessResolver.Resolve(sheets, boundaries: [], uf, tolRaw, namesGlobal: false);
 
         var labelsByRoot = BindLabelsToRoots(labelReps, uf);
 

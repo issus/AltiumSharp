@@ -243,6 +243,9 @@ var dacOutput = netlist.NetForPin("IC1", "2");
 - **Buses** are followed through ports and sheet entries, labelled or not. Two ends that name the
   members differently join in order: the bus `ADR[0..2]` on the sheet entry `A[4..6]` makes `ADR0`
   the `A4` below. Ends that share member names join by name.
+- **Harnesses** are followed the same way, whatever each sheet calls them: port `SPI1` of type `SPI`
+  reaches a connector on the parent that only says `SPI`. Their entries join by name. The type alone
+  joins nothing, so two `SPI` harnesses stay apart.
 - A `Repeat(CS)` sheet entry on a `Repeat(...)` sheet symbol joins each channel's port `CS` to one
   member of the bus it is wired to on the parent, the first channel to the first member. The bus
   can also be named by a plain wire label: `CLKA` for the bus `CLKA[0..3]`.
