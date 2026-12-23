@@ -275,8 +275,9 @@ internal static class PcbPourer
         var copper = index.CopperLayers;
         foreach (var pad in board.Pads.Cast<PcbPad>().Where(p => p.Layer == 74 && p.HoleSize > Coord.Zero))
         {
-            if (pad.IsPlated && PcbCopper.PadShape(pad, layer, copper) is not null) continue;
-            yield return (new CopperShape { Source = pad, Layer = layer, Lines = [(Pt.Of(pad.Location), Pt.Of(pad.Location))], Radius = pad.HoleSize.ToRaw() / 2.0 }.Measure(), pad);
+            if (pad.IsPlated && !PcbCopper.IsAllHole(pad, layer, copper) && PcbCopper.PadShape(pad, layer, copper) is not null) continue;
+            var hole = board.HoleOf(pad, index);
+            yield return (new CopperShape { Source = pad, Layer = layer, Lines = [(Pt.Of(hole.Start), Pt.Of(hole.End))], Radius = hole.Diameter.ToRaw() / 2.0 }.Measure(), pad);
         }
     }
 

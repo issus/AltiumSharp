@@ -284,7 +284,7 @@ internal static class PcbCopper
         var customShapes = board.Regions.Cast<PcbRegion>().Where(r => r.CustomShapeOf is not null).Select(r => r.CustomShapeOf!).ToHashSet(ReferenceEqualityComparer.Instance);
         foreach (var p in board.Pads.Cast<PcbPad>().Where(p => !p.IsKeepout))
             foreach (var layer in p.Layer == 74 ? copper : isCopper.Contains(p.Layer) ? [p.Layer] : [])
-                if (!customShapes.Contains(p) && PadShape(p, layer, copper, NetOf(p.Net, p.NetIndex), Owner(p.ComponentIndex)) is { } shape)
+                if (!customShapes.Contains(p) && !IsAllHole(p, layer, copper) && PadShape(p, layer, copper, NetOf(p.Net, p.NetIndex), Owner(p.ComponentIndex)) is { } shape)
                     shapes.Add(shape);
 
         foreach (var f in board.Fills.Cast<PcbFill>().Where(f => isCopper.Contains(f.Layer) && !f.IsKeepout))
@@ -297,6 +297,13 @@ internal static class PcbCopper
 
         shapes.AddRange(RegionShapes(board, index, board.Regions.Cast<PcbRegion>()));
         return shapes;
+    }
+
+    // Whether a pad's copper on a layer is no larger than its round hole, which then takes all of it.
+    internal static bool IsAllHole(PcbPad pad, int layer, int[] copper)
+    {
+        if (pad.HoleSize <= Coord.Zero || pad.HoleType != PadHoleType.Round || PadShape(pad, layer, copper) is not { } shape) return false;
+        return Math.Max(shape.MaxX - shape.MinX, shape.MaxY - shape.MinY) <= pad.HoleSize.ToRaw() + 1;
     }
 
     // The copper of regions: copper regions on copper layers, each a shape (a custom pad shape's being its pad's).

@@ -94,7 +94,7 @@ public sealed partial class PcbDocument
     };
 
     // A rule's values for single layers, from keys such as TOPLAYER_MINWIDTH and MIDLAYER1_PREFGAP.
-    private static Dictionary<int, PcbValueRange> ByLayer(IEnumerable<KeyValuePair<string, Coord>> values, string what, PcbRuleIndex index)
+    internal static Dictionary<int, PcbValueRange> ByLayer(IEnumerable<KeyValuePair<string, Coord>> values, string what, PcbRuleIndex index)
     {
         var result = new Dictionary<int, PcbValueRange>();
         foreach (var (key, value) in values)

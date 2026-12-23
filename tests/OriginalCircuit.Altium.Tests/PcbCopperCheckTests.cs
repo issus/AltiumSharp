@@ -148,6 +148,84 @@ public sealed class PcbCopperCheckTests
         Assert.Equal("Track of GND reaches none of the net's pads", isolated.Message);
     }
 
+    // A 2 mm hole at (12, 10) in a pad with no copper larger than it: no copper at all.
+    private static PcbPad AddBareHole(PcbDocument board)
+    {
+        var hole = PcbPad.Create("M").At(Coord.FromMm(12), Coord.FromMm(10)).Size(Coord.FromMm(2)).ThroughHole(Coord.FromMm(2)).Build();
+        board.AddPad(hole);
+        return hole;
+    }
+
+    [Fact]
+    public void A_track_through_a_hole_with_no_copper_is_a_short_and_one_beside_it_too_close()
+    {
+        var board = Board();
+        var hole = AddBareHole(board);
+        board.Route(Mm(9, 10), "VIN").To(Mm(15, 10));                      // straight through it
+        board.Route(Mm(9, 11.2), "GND").To(Mm(15, 11.2));                  // its edge 0.073 mm from it
+
+        var result = board.CheckCopper();
+
+        var cut = Assert.Single(result.Of(PcbCheckKind.Short));
+        Assert.Equal((hole, "VIN", 1), (cut.First, cut.OtherNet, cut.Layer));
+        var close = Assert.Single(result.Of(PcbCheckKind.Clearance), f => f.OtherNet == "GND");
+        Assert.Equal(0.073, close.Actual!.Value.ToMm(), 3);
+        Assert.Contains("the hole of pad", close.Message);
+    }
+
+    [Fact]
+    public void A_pour_keeps_clear_of_a_hole_with_no_copper()
+    {
+        var board = Board();
+        AddBareHole(board);
+        var pour = new PcbPolygon { Layer = 1, Name = "GND_Top", Net = "GND" };
+        foreach (var (x, y) in new[] { (1.0, 1.0), (29.0, 1.0), (29.0, 14.0), (1.0, 14.0), (1.0, 1.0) })
+            pour.AddVertex(Mm(x, y));
+        board.AddPolygon(pour);
+
+        board.Pour(pour);
+
+        Assert.NotEmpty(board.Regions);
+        Assert.Empty(board.CheckCopper().Findings.Where(f => f.Kind is PcbCheckKind.Short or PcbCheckKind.Clearance));
+    }
+
+    [Fact]
+    public void A_width_rule_s_limits_for_a_layer_override_its_own()
+    {
+        var board = Board();
+        var rule = new PcbWidthRule { Name = "Impedance", Scope1Expression = "InNet('VIN')", MinLimit = Coord.FromMm(0.1), PreferredWidth = Coord.FromMm(0.2), MaxLimit = Coord.FromMm(1) };
+        rule.LayerWidths.Add(new("TOPLAYER_MINWIDTH", Coord.FromMm(0.3)));
+        board.AddRuleFirst(rule);
+        foreach (var layer in new[] { 1, 32 })
+            board.AddTrack(new PcbTrack { Start = Mm(4.2, 5), End = Mm(4.2, 8), Width = Coord.FromMm(0.2), Layer = layer, NetIndex = board.GetOrAddNet("VIN") });
+
+        var narrow = Assert.Single(board.CheckCopper().Of(PcbCheckKind.Width));
+
+        Assert.Equal((1, 0.3), (narrow.Layer, Math.Round(narrow.Required!.Value.ToMm(), 3)));
+    }
+
+    [Fact]
+    public void A_track_that_ends_nowhere_is_an_antenna()
+    {
+        var board = Board();
+        if (!board.Rules.Any(r => r.RuleKind == "NetAntennae")) board.AddRuleFirst(new PcbNetAntennaeRule { Name = "NetAntennae", Scope1Expression = "All" });
+        board.Route(board.FindPad("C1", "1")!).To(Mm(4.2, 8)).To(board.FindPad("J1", "1")!, PcbBend.HorizontalFirst);
+        Assert.Empty(board.CheckCopper().Of(PcbCheckKind.Antenna));
+
+        board.AddTrack(new PcbTrack { Start = Mm(4.2, 8), End = Mm(4.2, 11), Width = Coord.FromMils(10), Layer = 1, NetIndex = board.GetOrAddNet("VIN") });
+
+        Assert.Equal(Mm(4.2, 11), Assert.Single(board.CheckCopper().Of(PcbCheckKind.Antenna)).Location);
+    }
+
+    [Fact]
+    public void Rules_that_are_not_checked_are_named()
+    {
+        var board = Board();
+        board.AddRuleFirst(new PcbComponentClearanceRule { Name = "Apart", Scope1Expression = "All", Scope2Expression = "All" });
+
+        Assert.Contains(board.CheckCopper().Notes, n => n.StartsWith("ComponentClearance rules are not checked: ") && n.Contains("Apart"));
+    }
+
     [Theory]
     [InlineData("MAX5719 Breakout.PcbDoc")]
     [InlineData("VCOCXO Breakout.PcbDoc")]

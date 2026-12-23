@@ -41,16 +41,18 @@ public sealed partial class PcbDocument
         var holes = new List<PcbHole>();
         foreach (var v in _vias.Where(v => v.HoleSize > Coord.Zero))
             holes.Add(new PcbHole(v, v.Location, v.Location, v.HoleSize, v.IsPlated, index.ViaLayers(v), v.Net ?? GetNetName(v.NetIndex)));
-        foreach (var p in _pads.Where(p => p.HoleSize > Coord.Zero))
-        {
-            // A slot is as wide as the hole size and as long as the slot length, turned with its own angle and the pad's;
-            // a square hole is taken as the circle round it.
-            var half = p.HoleType == PadHoleType.Slot ? Math.Max(p.HoleSlotLength - p.HoleSize.ToRaw(), 0) / 2.0 : 0;
-            var along = new Pt(half, 0).Rotate(p.HoleRotation + p.Rotation);
-            var width = p.HoleType == PadHoleType.Square ? Coord.FromRaw((int)Math.Ceiling(p.HoleSize.ToRaw() * Math.Sqrt(2))) : p.HoleSize;
-            holes.Add(new PcbHole(p, (Pt.Of(p.Location) - along).ToCoordPoint(), (Pt.Of(p.Location) + along).ToCoordPoint(), width, p.IsPlated,
-                index.CopperLayers, p.Net ?? GetNetName(p.NetIndex)));
-        }
+        holes.AddRange(_pads.Where(p => p.HoleSize > Coord.Zero).Select(p => HoleOf(p, index)));
         return holes;
+    }
+
+    internal PcbHole HoleOf(PcbPad p, PcbRuleIndex index)
+    {
+        // A slot is as wide as the hole size and as long as the slot length, turned with its own angle and the pad's;
+        // a square hole is taken as the circle round it.
+        var half = p.HoleType == PadHoleType.Slot ? Math.Max(p.HoleSlotLength - p.HoleSize.ToRaw(), 0) / 2.0 : 0;
+        var along = new Pt(half, 0).Rotate(p.HoleRotation + p.Rotation);
+        var width = p.HoleType == PadHoleType.Square ? Coord.FromRaw((int)Math.Ceiling(p.HoleSize.ToRaw() * Math.Sqrt(2))) : p.HoleSize;
+        return new PcbHole(p, (Pt.Of(p.Location) - along).ToCoordPoint(), (Pt.Of(p.Location) + along).ToCoordPoint(), width, p.IsPlated,
+            index.CopperLayers, p.Net ?? GetNetName(p.NetIndex));
     }
 }

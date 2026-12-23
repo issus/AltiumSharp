@@ -1288,7 +1288,9 @@ foreach (var f in result.Of(PcbCheckKind.Clearance))
 | `Unrouted` | Pads of a net that no copper joins (one per missing connection) |
 | `Short` | Copper of two nets touches |
 | `Clearance` | Copper closer than its Clearance rule (with the rule's `NetScope`) |
-| `Width` | A track or arc outside its Width rule's minimum and maximum |
+| `Width` | A track or arc outside its Width rule's minimum and maximum, the layer's own when the rule has them |
+| `DifferentialPair` | A track of a pair outside the widths its DiffPairsRouting rule allows on the layer |
+| `Antenna` | A track or arc with an end that joins nothing, or a via that joins only one thing (NetAntennae rules) |
 | `Via` | A via's diameter or hole outside its RoutingVias rule |
 | `HoleSize` | A pad's or via's hole outside its HoleSize rule |
 | `AnnularRing` | A plated round hole with less copper round it than its MinimumAnnularRing rule |
@@ -1303,7 +1305,8 @@ foreach (var f in result.Of(PcbCheckKind.Clearance))
 | `Findings`, `Errors` | Everything found; the findings that are not warnings |
 | `Of(kind)` | The findings of one kind |
 | `IsClean` | True when there are no errors |
-| `Notes` | What was not checked (texts on copper, rules with unsupported scopes) |
+| `Notes` | What was not checked (kinds of rule, texts on copper, rules with unsupported scopes) |
+| `CompareWith(other)` | What both results have, and what only one does |
 
 | `PcbCheckFinding` member | Description |
 |--------------------------|-------------|
@@ -1312,6 +1315,18 @@ foreach (var f in result.Of(PcbCheckKind.Clearance))
 | `Location`, `Layer` | Where (layer 0 for findings not on one layer) |
 | `Net`, `OtherNet` | Their nets |
 | `Rule`, `Actual`, `Required` | The rule broken and the measured and required values |
+
+#### Altium's own report
+
+```csharp
+var report = PcbDrcReport.Read("Design Rule Check - Board.drc");   // or the .html
+PcbCheckResult altium = report.Resolve(board);                     // the same kinds of finding, on the board's primitives
+var compared = board.CheckCopper().CompareWith(altium);            // Both, OnlyFirst, OnlySecond
+if (report.StoppedAtLimit) Console.WriteLine($"Altium stopped after {report.Limit} violations");
+```
+
+The board must be the one that was checked, unchanged. Kinds only a report has are `MatchedLength`, `Length`,
+`ComponentClearance` and `Other` (such as solder mask slivers).
 
 ## Modifying Files
 

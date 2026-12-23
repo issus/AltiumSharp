@@ -41,6 +41,24 @@ public enum PcbCheckKind
 
     /// <summary>A warning: a polygon with no copper poured, so not counted as copper.</summary>
     UnpouredPolygon,
+
+    /// <summary>A track or arc with an end that joins nothing, or a via that joins only one thing, against a NetAntennae rule.</summary>
+    Antenna,
+
+    /// <summary>Nets whose lengths or delays differ by more than a MatchedLengths rule allows (from a report of Altium's; not checked here).</summary>
+    MatchedLength,
+
+    /// <summary>A net longer or shorter than a Length rule allows (from a report of Altium's; not checked here).</summary>
+    Length,
+
+    /// <summary>A track of a differential pair outside the widths its DiffPairsRouting rule allows on the layer; in a report of Altium's, also the pair's gap or uncoupled length.</summary>
+    DifferentialPair,
+
+    /// <summary>Components nearer each other than their ComponentClearance rule allows (from a report of Altium's; not checked here).</summary>
+    ComponentClearance,
+
+    /// <summary>Something else a report of Altium's lists, such as a solder mask sliver.</summary>
+    Other,
 }
 
 /// <summary>One thing <see cref="PcbDocument.CheckCopper"/> found.</summary>
@@ -119,6 +137,27 @@ public sealed class PcbCheckResult
     /// <summary>Whether no errors were found (warnings allowed).</summary>
     public bool IsClean => !Errors.Any();
 
+    /// <summary>
+    /// Compares this with another result, such as what a report of Altium's lists (<see cref="PcbDrcReport.Resolve"/>).
+    /// Findings are the same when they are of one kind and about the same objects; unrouted ones when they are of one net.
+    /// </summary>
+    /// <param name="other">The other result.</param>
+    /// <returns>What both have, and what only one does.</returns>
+    public PcbCheckComparison CompareWith(PcbCheckResult other)
+    {
+        static (PcbCheckKind, object?, object?) Key(PcbCheckFinding f)
+        {
+            if (f.Kind == PcbCheckKind.Unrouted) return (f.Kind, f.Net?.ToUpperInvariant(), null);
+            if (f.Second is null) return (f.Kind, f.First, null);
+            var swap = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(f.First) > System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(f.Second);
+            return swap ? (f.Kind, f.Second, f.First) : (f.Kind, f.First, f.Second);
+        }
+        var mine = Findings.Select(Key).ToHashSet();
+        var theirs = other.Findings.Select(Key).ToHashSet();
+        return new PcbCheckComparison(Findings.Where(f => theirs.Contains(Key(f))).ToList(), Findings.Where(f => !theirs.Contains(Key(f))).ToList(),
+            other.Findings.Where(f => !mine.Contains(Key(f))).ToList());
+    }
+
     /// <inheritdoc />
     public override string ToString() => IsClean && Findings.Count == 0 ? "No errors"
         : string.Join(", ", Findings.GroupBy(f => f.Kind).Select(g => $"{g.Count()} {g.Key}"));
@@ -173,8 +212,10 @@ public sealed partial class PcbDocument
                 }
             }
 
+            BareHoles(shapes, reach);
             Planes();
             Connections();
+            Antennae(shapes);
             Widths();
             Vias();
             Holes();
@@ -187,6 +228,9 @@ public sealed partial class PcbDocument
         // Ends of tracks at 45 degrees are rounded to whole units, so parallel tracks laid at a rule's gap can measure
         // a unit or two under it; Altium passes them.
         private const double Epsilon = 10;
+
+        // A width an impedance profile works out is shown, and typed for a track, to 0.001 mm: half of that is not an error.
+        private const double ProfileRounding = 200;
 
         private int Node(object source)
         {
@@ -302,11 +346,26 @@ public sealed partial class PcbDocument
                          .Concat(board.Arcs.Cast<PcbArc>().Where(a => a.IsFreePrimitive && copper.Contains(a.Layer) && !a.IsKeepout)
                              .Select(a => ((object)a, a.Width, a.Layer, a.Net ?? board.GetNetName(a.NetIndex)))))
             {
+                // A differential pair's tracks go by the pair's rule.
+                if (net is not null && _index.PairOf(net) is not null && PcbDocument.RuleIn<PcbDiffPairsRoutingRule>(_index, primitive) is { } pairRule)
+                {
+                    if (!PcbDocument.ByLayer(pairRule.LayerValues, "WIDTH", _index).TryGetValue(layer, out var pair)) continue;
+                    var wanted = pair.Min > Coord.Zero && width.ToRaw() < pair.Min.ToRaw() - ProfileRounding ? pair.Min : pair.Max > Coord.Zero && width.ToRaw() > pair.Max.ToRaw() + ProfileRounding ? pair.Max : (Coord?)null;
+                    if (wanted is { } w)
+                        Add(new PcbCheckFinding(PcbCheckKind.DifferentialPair,
+                            $"Width {Mm(width.ToRaw())} is {(width < w ? "under" : "over")} {Mm(w.ToRaw())} ({pairRule.Name}): {net} {Describe(primitive)} on the {PcbLayerNames.Of(layer)} at {At(Pt.Of(Where(primitive)))}",
+                            primitive, null, Where(primitive)) { Net = net, Layer = layer, Rule = pairRule, Actual = width, Required = w });
+                    continue;
+                }
                 if (PcbDocument.RuleIn<PcbWidthRule>(_index, primitive) is not { } rule) continue;
-                var limit = width < rule.MinLimit ? rule.MinLimit : width > rule.MaxLimit ? rule.MaxLimit : (Coord?)null;
+                // A rule can have limits of the layer's own, as one that follows an impedance profile does.
+                var (min, max) = (rule.MinLimit, rule.MaxLimit);
+                if (PcbDocument.ByLayer(rule.LayerWidths, "WIDTH", _index).TryGetValue(layer, out var own))
+                    (min, max) = (own.Min > Coord.Zero ? own.Min : min, own.Max > Coord.Zero ? own.Max : max);
+                var limit = width.ToRaw() < min.ToRaw() - Epsilon ? min : width.ToRaw() > max.ToRaw() + Epsilon ? max : (Coord?)null;
                 if (limit is null) continue;
                 Add(new PcbCheckFinding(PcbCheckKind.Width,
-                    $"Width {Mm(width.ToRaw())} is {(width < rule.MinLimit ? "under" : "over")} {Mm(limit.Value.ToRaw())} ({rule.Name}): {Net(net)} {Describe(primitive)} on the {PcbLayerNames.Of(layer)} at {At(Pt.Of(Where(primitive)))}",
+                    $"Width {Mm(width.ToRaw())} is {(width < limit ? "under" : "over")} {Mm(limit.Value.ToRaw())} ({rule.Name}): {Net(net)} {Describe(primitive)} on the {PcbLayerNames.Of(layer)} at {At(Pt.Of(Where(primitive)))}",
                     primitive, null, Where(primitive)) { Net = net, Layer = layer, Rule = rule, Actual = width, Required = limit });
             }
         }
@@ -330,13 +389,19 @@ public sealed partial class PcbDocument
         }
 
         // A drilled hole: a via's or a pad's, with its centre, radius and the copper round it (null for none).
-        private sealed record Hole(object Source, Pt Centre, double Radius, Coord Size, Coord? Ring, string? Net);
+        // A slot runs from one centre to the other; the length it is cut to is the size its rule is about, when that is the larger.
+        private sealed record Hole(object Source, Pt Start, Pt End, double Radius, Coord Size, Coord? Ring, string? Net)
+        {
+            public Pt Centre => (Start + End) * 0.5;
+            public double MinX => Math.Min(Start.X, End.X) - Radius;
+            public double MaxX => Math.Max(Start.X, End.X) + Radius;
+        }
 
         private List<Hole> DrilledHoles()
         {
             var holes = new List<Hole>();
             foreach (var via in board.Vias.Cast<PcbVia>().Where(v => v.HoleSize > Coord.Zero))
-                holes.Add(new Hole(via, Pt.Of(via.Location), via.HoleSize.ToRaw() / 2.0, via.HoleSize,
+                holes.Add(new Hole(via, Pt.Of(via.Location), Pt.Of(via.Location), via.HoleSize.ToRaw() / 2.0, via.HoleSize,
                     Coord.FromRaw((via.Diameter.ToRaw() - via.HoleSize.ToRaw()) / 2), via.Net ?? board.GetNetName(via.NetIndex)));
             foreach (var pad in board.Pads.Cast<PcbPad>().Where(p => p.HoleSize > Coord.Zero))
             {
@@ -348,7 +413,9 @@ public sealed partial class PcbDocument
                     var offset = pad.OffsetXFromHoleCenter.Concat(pad.OffsetYFromHoleCenter).Select(o => Math.Abs(o)).DefaultIfEmpty(0).Max();
                     if (narrowest > pad.HoleSize.ToRaw()) ring = Coord.FromRaw((narrowest - pad.HoleSize.ToRaw()) / 2 - offset);
                 }
-                holes.Add(new Hole(pad, Pt.Of(pad.Location), pad.HoleSize.ToRaw() / 2.0, pad.HoleSize, ring, pad.Net ?? board.GetNetName(pad.NetIndex)));
+                var hole = board.HoleOf(pad, _index);
+                holes.Add(new Hole(pad, Pt.Of(hole.Start), Pt.Of(hole.End), hole.Diameter.ToRaw() / 2.0,
+                    pad.HoleType == PadHoleType.Slot && pad.HoleSlotLength > pad.HoleSize.ToRaw() ? Coord.FromRaw(pad.HoleSlotLength) : pad.HoleSize, ring, pad.Net ?? board.GetNetName(pad.NetIndex)));
             }
             return holes;
         }
@@ -379,18 +446,19 @@ public sealed partial class PcbDocument
             var rules = _index.RulesOf<PcbHoleToHoleClearanceRule>();
             if (rules.Count == 0) return;
             var reach = rules.Cast<PcbHoleToHoleClearanceRule>().Max(r => (double)r.Gap.ToRaw());
-            var sorted = holes.OrderBy(h => h.Centre.X - h.Radius).ToArray();
+            var sorted = holes.OrderBy(h => h.MinX).ToArray();
             for (var i = 0; i < sorted.Length; i++)
             {
                 var a = sorted[i];
-                for (var j = i + 1; j < sorted.Length && sorted[j].Centre.X - sorted[j].Radius <= a.Centre.X + a.Radius + reach; j++)
+                for (var j = i + 1; j < sorted.Length && sorted[j].MinX <= a.MaxX + reach; j++)
                 {
                     var b = sorted[j];
-                    var gap = Math.Sqrt((a.Centre.X - b.Centre.X) * (a.Centre.X - b.Centre.X) + (a.Centre.Y - b.Centre.Y) * (a.Centre.Y - b.Centre.Y)) - a.Radius - b.Radius;
+                    var (apart, onA, onB) = CopperShape.SegmentDistance(a.Start, a.End, b.Start, b.End);
+                    var gap = apart - a.Radius - b.Radius;
                     if (gap >= reach) continue;
                     var rule = HoleToHoleRule(a.Source, b.Source);
                     if (rule is null || gap >= rule.Gap.ToRaw() - Epsilon) continue;
-                    var at = new Pt((a.Centre.X + b.Centre.X) / 2, (a.Centre.Y + b.Centre.Y) / 2);
+                    var at = (onA + onB) * 0.5;
                     Add(new PcbCheckFinding(PcbCheckKind.HoleToHole,
                         $"Hole to hole {Mm(Math.Max(gap, 0))} < {Mm(rule.Gap.ToRaw())} ({rule.Name}): {Describe(a.Source)} and {Describe(b.Source)} at {At(at)}",
                         a.Source, b.Source, at.ToCoordPoint())
@@ -461,8 +529,104 @@ public sealed partial class PcbDocument
             }
         }
 
+        // Holes of pads that have no copper on a layer: whatever crosses one there is cut by the drill, its own net included.
+        private void BareHoles(List<CopperShape> shapes, double reach)
+        {
+            var covered = shapes.Select(s => (s.Source, s.Layer)).ToHashSet();
+            var byLayer = shapes.ToLookup(s => s.Layer);
+            foreach (var pad in board.Pads.Cast<PcbPad>().Where(p => p.HoleSize > Coord.Zero && !p.IsKeepout))
+            {
+                var hole = board.HoleOf(pad, _index);
+                var net = pad.Net ?? board.GetNetName(pad.NetIndex);
+                foreach (var layer in _index.CopperLayers.Where(l => !covered.Contains((pad, l))))
+                {
+                    var shape = new CopperShape { Source = pad, Layer = layer, Net = net, Lines = [(Pt.Of(hole.Start), Pt.Of(hole.End))], Radius = hole.Diameter.ToRaw() / 2.0 }.Measure();
+                    foreach (var other in byLayer[layer])
+                    {
+                        if (other.MinX > shape.MaxX + reach || other.MaxX < shape.MinX - reach || other.MinY > shape.MaxY + reach || other.MaxY < shape.MinY - reach) continue;
+                        if (ReferenceEquals(other.Source, pad) || other.Component is not null && ReferenceEquals(other.Component, _index.Subject(pad).Component)) continue;
+                        var (gap, at) = CopperShape.Gap(shape, other, reach);
+                        var rule = PcbDocument.ClearanceRuleIn(_index, Subject(pad), Subject(other.Source));
+                        // A hole is no pad: it keeps the rule's plain gap, whatever the rule asks between pads and tracks.
+                        double required = SameNet(net, other.Net) ? 0 : rule?.GapBetweenKinds("Hole", PcbClearanceRule.ObjectKind(other.Source)).ToRaw() ?? 0;
+                        if (gap > 0 && gap + other.Slack >= required - Epsilon) continue;
+                        if (gap <= 0 && !SameNet(net, other.Net))
+                            Add(new PcbCheckFinding(PcbCheckKind.Short, $"Short between {Net(net)} and {Net(other.Net)} on the {PcbLayerNames.Of(layer)}: the hole of {Describe(pad)} goes through {Describe(other.Source)} at {At(at)}",
+                                pad, other.Source, at.ToCoordPoint()) { Net = net, OtherNet = other.Net, Layer = layer });
+                        Add(new PcbCheckFinding(PcbCheckKind.Clearance,
+                            $"Clearance {Mm(Math.Max(gap, 0))} < {Mm(required)}{(rule is null ? "" : $" ({rule.Name})")} on the {PcbLayerNames.Of(layer)} between the hole of {Describe(pad)}, which has no copper there, and {Net(other.Net)} {Describe(other.Source)} at {At(at)}",
+                            pad, other.Source, at.ToCoordPoint())
+                        {
+                            Net = net, OtherNet = other.Net, Layer = layer, Rule = rule, Actual = Coord.FromRaw((int)Math.Round(Math.Max(gap, 0))), Required = Coord.FromRaw((int)required),
+                        });
+                    }
+                }
+            }
+        }
+
+        // Tracks and arcs with an end that joins nothing, and vias that join only one thing. An end joins what its
+        // round cap touches. A bit of track that joins the same one thing at both ends leads nowhere and does not count.
+        private void Antennae(List<CopperShape> shapes)
+        {
+            if (_index.RulesOf<PcbNetAntennaeRule>().Count == 0) return;
+            var byNet = shapes.Where(s => s.Net is not null).ToLookup(s => (s.Net!.ToUpperInvariant(), s.Layer));
+            HashSet<object> JoinedTo(CopperShape shape, (Pt, Pt)[] lines)
+            {
+                var tip = new CopperShape { Source = shape.Source, Layer = shape.Layer, Lines = lines, Radius = shape.Radius }.Measure();
+                return byNet[(shape.Net!.ToUpperInvariant(), shape.Layer)].Where(o => !ReferenceEquals(o.Source, shape.Source)
+                        && o.MinX <= tip.MaxX && o.MaxX >= tip.MinX && o.MinY <= tip.MaxY && o.MaxY >= tip.MinY && CopperShape.Gap(tip, o, 1 + o.Slack).Gap <= 1 + o.Slack)
+                    .Select(o => o.Source).ToHashSet(ReferenceEqualityComparer.Instance);
+            }
+            var runs = shapes.Where(s => s.Net is not null && s.Component is null && s.Source is PcbTrack or PcbArc)
+                .Select(s => (Shape: s, Ends: new[] { (Point: s.Lines[0].A, Joins: JoinedTo(s, [(s.Lines[0].A, s.Lines[0].A)])), (Point: s.Lines[^1].B, Joins: JoinedTo(s, [(s.Lines[^1].B, s.Lines[^1].B)])) })).ToList();
+            for (var again = true; again;)
+            {
+                var leaves = runs.Where(r => r.Ends.All(e => e.Joins.Count == 1) && ReferenceEquals(r.Ends[0].Joins.First(), r.Ends[1].Joins.First()) && r.Ends[0].Joins.First() is PcbTrack or PcbArc)
+                    .Select(r => r.Shape.Source).ToHashSet(ReferenceEqualityComparer.Instance);
+                // Of two that join only each other, one stays.
+                foreach (var r in runs.Where(r => leaves.Contains(r.Shape.Source)))
+                    if (leaves.Contains(r.Ends[0].Joins.First()) && Longer(r.Shape, r.Ends[0].Joins.First())) leaves.Remove(r.Shape.Source);
+                again = leaves.Count > 0;
+                runs.RemoveAll(r => leaves.Contains(r.Shape.Source));
+                foreach (var r in runs) foreach (var e in r.Ends) e.Joins.ExceptWith(leaves);
+            }
+            bool Longer(CopperShape s, object other) => shapes.FirstOrDefault(o => ReferenceEquals(o.Source, other)) is { } o && s.MaxX - s.MinX + s.MaxY - s.MinY >= o.MaxX - o.MinX + o.MaxY - o.MinY;
+
+            foreach (var (shape, ends) in runs)
+            {
+                if (!ends.Any(e => e.Joins.Count == 0) || PcbDocument.RuleIn<PcbNetAntennaeRule>(_index, shape.Source) is not { } rule) continue;
+                var end = ends.First(e => e.Joins.Count == 0).Point;
+                Add(new PcbCheckFinding(PcbCheckKind.Antenna, $"{Capital(Describe(shape.Source))} of {shape.Net} on the {PcbLayerNames.Of(shape.Layer)} ends at {At(end)} and joins nothing there",
+                    shape.Source, null, end.ToCoordPoint()) { Net = shape.Net, Layer = shape.Layer, Rule = rule });
+            }
+
+            var planes = _index.Planes.Select(p => p.Net).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var via in shapes.Where(s => s.Net is not null && s.Component is null && s.Source is PcbVia).GroupBy(s => (PcbVia)s.Source))
+            {
+                if (planes.Contains(via.First().Net) || via.SelectMany(v => JoinedTo(v, v.Lines)).Distinct(ReferenceEqualityComparer.Instance).Take(2).Count() is var joined && joined > 1) continue;
+                if (PcbDocument.RuleIn<PcbNetAntennaeRule>(_index, via.Key) is not { } rule) continue;
+                Add(new PcbCheckFinding(PcbCheckKind.Antenna, $"Via of {via.First().Net} at {At(Pt.Of(via.Key.Location))} joins {(joined == 0 ? "nothing" : "only one thing")}",
+                    via.Key, null, via.Key.Location) { Net = via.First().Net, Rule = rule });
+            }
+        }
+
+        // Rules checked here, and rules that tell the pourer, the router or the fabricator what to do and are never broken.
+        private static readonly HashSet<string> Checked = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Clearance", "ShortCircuit", "UnRoutedNet", "BoardOutlineClearance", "Width", "RoutingVias", "HoleSize", "MinimumAnnularRing", "HoleToHoleClearance",
+            "PlaneConnect", "UnpouredPolygon", "NetAntennae",
+        };
+        private static readonly HashSet<string> Instructions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "SignalStimulus", "SupplyNets", "RoutingTopology", "RoutingPriority", "RoutingCorners", "FanoutControl", "PolygonConnect", "SolderMaskExpansion", "PasteMaskExpansion", "LayerPairs",
+        };
+
         private void Note()
         {
+            foreach (var kind in board.Rules.Where(r => r.Enabled && !Checked.Contains(r.RuleKind) && r is not PcbDiffPairsRoutingRule && !Instructions.Contains(r.RuleKind)).GroupBy(r => r.RuleKind).OrderBy(g => g.Key, StringComparer.Ordinal))
+                _notes.Add($"{kind.Key} rules are not checked: {string.Join(", ", kind.Select(r => r.Name).Take(5))}{(kind.Count() > 5 ? $" and {kind.Count() - 5} more" : "")}.");
+            if (_index.RulesOf<PcbDiffPairsRoutingRule>().Count > 0) _notes.Add("Of the DiffPairsRouting rules only the track widths are checked, not the gaps and uncoupled lengths.");
+            if (_index.RulesOf<PcbClearanceRule>("BoardOutlineClearance").Count > 0) _notes.Add("BoardOutlineClearance rules are checked for copper only, not for the overlays.");
             var copper = _index.CopperLayers;
             var texts = board.Texts.Cast<PcbText>().Count(t => copper.Contains(t.Layer));
             if (texts > 0) _notes.Add($"{texts} text{(texts == 1 ? "" : "s")} on copper layers not checked.");

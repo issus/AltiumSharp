@@ -225,6 +225,20 @@ public sealed partial class PcbDocument : IPcbDocument
     }
 
     /// <summary>
+    /// The board's origin: the point Altium's status bar, reports and output files measure from. Coordinates in this
+    /// model are absolute, so a place Altium shows at (10, 5) is here at the origin plus (10, 5).
+    /// </summary>
+    public CoordPoint Origin
+    {
+        get
+        {
+            Coord Read(string key) => (BoardParametersOrdered?.FirstOrDefault(kv => kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value
+                ?? BoardParameters?.FirstOrDefault(kv => kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value) is { } text && Coord.TryParse(text, out var value) ? value : Coord.Zero;
+            return new CoordPoint(Read("ORIGINX"), Read("ORIGINY"));
+        }
+    }
+
+    /// <summary>
     /// The document's UniqueID, stored in its board record (<c>UNIQUEID</c>): eight letters, fresh for a blank board
     /// and as read for one read. A project lists it as the document's <c>DocumentUniqueId</c>
     /// (see <see cref="Models.Project.AltiumProject.AddDocument(string, string?)"/>). Null when the board record has none.
