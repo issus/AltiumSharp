@@ -74,6 +74,8 @@ public sealed partial class PcbDocument
                 };
             case PcbComponentClearanceRule c:
                 return new PcbRuleConstraint.ComponentClearance(c.Gap);
+            case PcbSupplyNetsRule s:
+                return new PcbRuleConstraint.Supply(s.Voltage);
             case PcbUnRoutedNetRule:
                 return new PcbRuleConstraint.FullyRouted();
             default:

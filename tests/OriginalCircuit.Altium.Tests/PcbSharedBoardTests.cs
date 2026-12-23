@@ -134,7 +134,8 @@ public sealed class PcbSharedBoardTests
         altium.AddRule(width);
         altium.AddRule(new PcbClearanceRule { Name = "C", RuleKind = "Clearance", Gap = Mm(0.1), ObjectClearances = "ClearanceObj_Track-ClearanceObj_THPad:78740", Enabled = false });
         altium.AddRule(new PcbClearanceRule { Name = "E", RuleKind = "BoardOutlineClearance", Gap = Mm(0.2) });
-        altium.AddRule(new PcbSupplyNetsRule { Name = "S", RuleKind = "SupplyNets", Scope1Expression = "IsBGA", Voltage = 5 });
+        altium.AddRule(new PcbSilkToSilkClearanceRule { Name = "S", RuleKind = "SilkToSilkClearance", Scope1Expression = "IsBGA" });
+        altium.AddRule(new PcbSupplyNetsRule { Name = "V", RuleKind = "SupplyNets", Scope1Expression = "InNet('5V')", Voltage = 5 });
 
         var rules = ((IPcbDocument)altium).DesignRules;
 
@@ -152,8 +153,9 @@ public sealed class PcbSharedBoardTests
         Assert.Equal(Mm(0.2), Assert.IsType<PcbRuleConstraint.EdgeClearance>(rules[2].Constraint).Gap);
 
         // What is not modelled or understood is said, not dropped.
-        Assert.Equal("SupplyNets", Assert.IsType<PcbRuleConstraint.Other>(rules[3].Constraint).Kind);
+        Assert.Equal("SilkToSilkClearance", Assert.IsType<PcbRuleConstraint.Other>(rules[3].Constraint).Kind);
         Assert.IsType<PcbRuleScope.Unknown>(rules[3].Scope);
+        Assert.Equal(new PcbRuleConstraint.Supply(5), rules[4].Constraint);
     }
 
     [Fact]
