@@ -59,6 +59,24 @@ public sealed class PcbPourTests
     }
 
     [Fact]
+    public void A_pour_keeps_clear_of_all_of_a_region_whose_outline_crosses_itself()
+    {
+        var board = Board();
+        var gnd = Polygon(board, "GND", 1, 1, 1, 29, 14);
+        // Two triangles that meet in the middle, one of them the wrong way round.
+        var region = new PcbRegion { Layer = 1, Net = "VIN" };
+        region.SetOutline([Mm(10, 9), Mm(14, 12), Mm(14, 9), Mm(10, 12)]);
+        board.AddRegion(region);
+
+        board.Pour(gnd);
+
+        foreach (var x in new[] { 9.9, 10.5, 13.5, 14.1 }) Assert.False(Covered(board, gnd, Mm(x, 10.5)), $"copper at {x}");
+        Assert.True(Covered(board, gnd, Mm(9, 10.5)));
+        Assert.Empty(board.CheckCopper().Of(PcbCheckKind.Clearance));
+        Assert.Empty(board.CheckCopper().Of(PcbCheckKind.Short));
+    }
+
+    [Fact]
     public void Pads_of_its_net_get_thermal_relief_spokes_or_direct_copper_as_the_PolygonConnect_rule_says()
     {
         var board = Board();

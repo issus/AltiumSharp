@@ -347,6 +347,8 @@ internal static class PcbPourer
         foreach (var area in shape.Areas)
         {
             var rings = new Paths64 { Oriented(area.Outer, true) };
+            // An outline that crosses itself, as some teardrops' do, runs the other way round in part, and that part would shrink.
+            if (shape.Source is PcbRegion { PolygonIndex: 0xFFFF }) rings = Clipper.Union(rings, FillRule.NonZero);
             foreach (var hole in area.Holes) rings.Add(Oriented(hole, false));
             if (Math.Abs(d) < 1) result.AddRange(Clipper.Union(rings, FillRule.NonZero));
             else result.AddRange(Clipper.InflatePaths(rings, d, JoinType.Round, EndType.Polygon, 2, tolerance));
