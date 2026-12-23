@@ -37,6 +37,25 @@ public sealed class RenderingTests
     }
 
     [Fact]
+    public async Task Renderers_DrawWhatTheyAreGiven()
+    {
+        void Draw(IRenderContext context) => context.FillRectangle(10, 10, 20, 20, 0xFFFF0000);
+        var options = new RenderOptions { Width = 64, Height = 48 };
+
+        using var png = new MemoryStream();
+        await new RasterRenderer().RenderAsync(Draw, png, options);
+        using var bitmap = SkiaSharp.SKBitmap.Decode(png.ToArray());
+        Assert.Equal((64, 48), (bitmap.Width, bitmap.Height));
+        Assert.Equal(0xFFFF0000u, (uint)bitmap.GetPixel(20, 20));
+        Assert.Equal(0xFFFFFFFFu, (uint)bitmap.GetPixel(40, 40));
+
+        using var svg = new MemoryStream();
+        await new SvgRenderer().RenderAsync(Draw, svg, options);
+        svg.Position = 0;
+        Assert.Contains(XDocument.Load(svg).Descendants(), e => e.Name.LocalName == "rect" && (string?)e.Attribute("x") == "10");
+    }
+
+    [Fact]
     public void CoordTransform_WorldToScreen_ReturnsScreenCoordinates()
     {
         var transform = new CoordTransform

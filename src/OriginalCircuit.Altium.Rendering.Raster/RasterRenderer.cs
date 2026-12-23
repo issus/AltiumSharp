@@ -124,6 +124,29 @@ public sealed class RasterRenderer : IRenderer, IPcbLibRenderer
         return RenderAsync(component, output, options, cancellationToken);
     }
 
+    /// <summary>Renders whatever a drawing routine draws, such as a view of part of a board, to a raster image.</summary>
+    /// <param name="draw">Draws on the image, in pixels from its top left.</param>
+    /// <param name="output">The stream the image is written to.</param>
+    /// <param name="options">Size, format and background; null uses the defaults. Its scale and zoom are for the routine to heed.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    public async ValueTask RenderAsync(Action<IRenderContext> draw, Stream output, RenderOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(draw);
+        ArgumentNullException.ThrowIfNull(output);
+        await output.WriteAsync(RenderToBytes((options ?? new RenderOptions()) with { AutoZoom = false }, new Scene(CoordRect.Empty, 1, (_, context) => draw(context))), cancellationToken);
+    }
+
+    /// <summary>Renders whatever a drawing routine draws to a raster file (format inferred from the extension).</summary>
+    /// <param name="draw">Draws on the image, in pixels from its top left.</param>
+    /// <param name="path">The image file to write.</param>
+    /// <param name="options">Size, format and background; null uses the defaults. Its scale and zoom are for the routine to heed.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    public async ValueTask RenderAsync(Action<IRenderContext> draw, string path, RenderOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        await using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 4096, useAsync: true);
+        await RenderAsync(draw, stream, ApplyPathFormat(options, path), cancellationToken);
+    }
+
     /// <summary>
     /// Renders a whole PCB document (board) as a photorealistic 2D image (a fab-house / gerber-viewer
     /// look) rather than the Altium-editor view. Configure the solder-mask, copper, silkscreen, finish

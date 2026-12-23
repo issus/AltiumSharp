@@ -1473,6 +1473,10 @@ var copperOnly = new PcbRenderSettings
     ClipToBoardOutline = true,
 };
 await new RasterRenderer().RenderAsync(board, "top-copper.png", new RenderOptions { Width = 2000, Height = 1500 }, copperOnly);
+
+// Or anything that draws on an IRenderContext, in pixels from the top left:
+await new RasterRenderer().RenderAsync(context => context.FillEllipse(50, 50, 20, 20, 0xFFE5484D), "dot.png",
+    new RenderOptions { Width = 100, Height = 100 });
 ```
 
 ### Photorealistic Board View

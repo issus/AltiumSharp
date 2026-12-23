@@ -173,6 +173,29 @@ public sealed class SvgRenderer : IRenderer
         await output.WriteAsync(bytes, cancellationToken);
     }
 
+    /// <summary>Renders whatever a drawing routine draws, such as a view of part of a board, to SVG.</summary>
+    /// <param name="draw">Draws on the picture, in pixels from its top left.</param>
+    /// <param name="output">The stream the SVG is written to.</param>
+    /// <param name="options">Size and background; null uses the defaults. Its scale and zoom are for the routine to heed.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    public async ValueTask RenderAsync(Action<IRenderContext> draw, Stream output, RenderOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(draw);
+        ArgumentNullException.ThrowIfNull(output);
+        await output.WriteAsync(RenderToBytes((options ?? new RenderOptions()) with { AutoZoom = false }, CoordRect.Empty, 1, (_, context) => draw(context)), cancellationToken);
+    }
+
+    /// <summary>Renders whatever a drawing routine draws to an SVG file.</summary>
+    /// <param name="draw">Draws on the picture, in pixels from its top left.</param>
+    /// <param name="path">The SVG file to write.</param>
+    /// <param name="options">Size and background; null uses the defaults. Its scale and zoom are for the routine to heed.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    public async ValueTask RenderAsync(Action<IRenderContext> draw, string path, RenderOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        await using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 4096, useAsync: true);
+        await RenderAsync(draw, stream, options, cancellationToken);
+    }
+
     // Builds the SVG document in memory and returns its bytes; the caller writes them to the
     // destination stream asynchronously.
     private static byte[] RenderToBytes(RenderOptions options, CoordRect bounds, double margin,
