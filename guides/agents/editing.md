@@ -46,6 +46,29 @@ foreach (var part in sheet.Components.Cast<SchComponent>().Where(c => c.Designat
 The same loops work on the symbols of a `SchLibrary` (`symbols.Components`). To add a footprint
 link to a symbol, use `symbol.AddFootprint(name, libraryPath)`.
 
+## Remove ports, sheet symbols and harnesses
+
+`RemovePort`, `RemoveSheetSymbol`, `RemoveSheetEntry`, `RemoveHarnessConnector`, `RemoveHarnessEntry`
+and `RemoveSignalHarness` take one object off the sheet. `RemovePrimitive` removes any object
+`AddPrimitive` adds. Each returns `false` when the sheet did not hold the object.
+
+```csharp
+var top = (SchDocument)await AltiumLibrary.OpenSchDocAsync("Overview.SchDoc");
+var symbol = top.SheetSymbols.First(s => s.FileName == "DAC.SchDoc");
+
+foreach (var entry in symbol.Entries.Where(e => e.Name == "LDAC").ToList())
+    top.RemoveSheetEntry(entry);
+var dac = (SchDocument)await AltiumLibrary.OpenSchDocAsync("DAC.SchDoc");
+foreach (var port in dac.Ports.Where(p => p.Name == "LDAC").ToList())
+    dac.RemovePort(port);
+```
+
+- **What goes with it.** A sheet symbol takes its entries and labels, a harness connector its
+  entries and type label, and a port the parameters it owns.
+- **What stays.** Wires, net labels and signal harnesses that met the object, and the sheet a
+  sheet symbol refers to.
+- **Copy the list first.** Call `ToList()` before removing inside a loop.
+
 ## Save, then check what you wrote
 
 Save to a new file, read it back and look at its diagnostics before replacing the original:

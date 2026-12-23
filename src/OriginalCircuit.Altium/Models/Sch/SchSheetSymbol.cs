@@ -196,6 +196,12 @@ public sealed class SchSheetSymbol : ISchSheet
     public void AddEntry(SchSheetEntry entry) => _entries.Add(entry);
 
     /// <summary>
+    /// Removes a sheet entry from this symbol.
+    /// </summary>
+    /// <returns><c>true</c> when the symbol held it.</returns>
+    public bool RemoveEntry(SchSheetEntry entry) => _entries.Remove(entry);
+
+    /// <summary>
     /// Index of the owning record in the schematic hierarchy.
     /// </summary>
     public int OwnerIndex { get; set; }

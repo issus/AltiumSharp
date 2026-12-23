@@ -49,6 +49,28 @@ public sealed class EditingRecipes : AgentGuideTest
     }
 
     [Fact]
+    public async Task Remove_a_port_and_the_sheet_entry_that_joins_it()
+    {
+        var top = (SchDocument)await AltiumLibrary.OpenSchDocAsync(Sample("Overview.SchDoc"));
+        var symbol = top.SheetSymbols.First(s => s.FileName == "DAC.SchDoc");
+
+        foreach (var entry in symbol.Entries.Where(e => e.Name == "LDAC").ToList())
+            top.RemoveSheetEntry(entry);
+        var dac = (SchDocument)await AltiumLibrary.OpenSchDocAsync(Sample("DAC.SchDoc"));
+        foreach (var port in dac.Ports.Where(p => p.Name == "LDAC").ToList())
+            dac.RemovePort(port);
+
+        await top.SaveAsync(Output("Overview.SchDoc"));
+        await dac.SaveAsync(Output("DAC.SchDoc"));
+        top = (SchDocument)await AltiumLibrary.OpenSchDocAsync(Output("Overview.SchDoc"));
+        dac = (SchDocument)await AltiumLibrary.OpenSchDocAsync(Output("DAC.SchDoc"));
+        var original = (SchDocument)await AltiumLibrary.OpenSchDocAsync(Sample("Overview.SchDoc"));
+        Assert.Equal(original.SheetSymbols.First(s => s.FileName == "DAC.SchDoc").Entries.Count - 1,
+            top.SheetSymbols.First(s => s.FileName == "DAC.SchDoc").Entries.Count);
+        Assert.DoesNotContain(dac.Ports, p => p.Name == "LDAC");
+    }
+
+    [Fact]
     public void Annotate_unnumbered_designators()
     {
         var sheet = new SchDocument();

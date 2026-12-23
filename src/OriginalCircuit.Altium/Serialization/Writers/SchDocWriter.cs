@@ -161,7 +161,11 @@ public sealed class SchDocWriter
             foreach (var record in _document.ReadAdditionalRecords ?? [])
             {
                 if (record.Model is SchRawRecord)
-                    units.Add(record);
+                {
+                    // A record with no model goes with the object it belongs to.
+                    if (OwnerRead(record) is not (SchHarnessConnector or SchSignalHarness) || live.Contains(OwnerRead(record)!))
+                        units.Add(record);
+                }
                 else if (live.Contains(record.Model))
                     units.Add(record.Model);
             }
@@ -180,8 +184,10 @@ public sealed class SchDocWriter
                 if (connector.TypeLabel is { } label)
                     held.Add(label);
             }
+            // One read in a connector and since taken out of it is gone, not loose.
             var loose = _document.HarnessEntries.Where(e => !held.Contains(e)).Cast<object>()
-                .Concat(_document.HarnessTypes.Where(t => !held.Contains(t))).ToList();
+                .Concat(_document.HarnessTypes.Where(t => !held.Contains(t)))
+                .Where(o => !WasInConnector(o)).ToList();
             var first = units.OfType<SchHarnessConnector>().FirstOrDefault();
 
             foreach (var unit in units)
@@ -229,6 +235,18 @@ public sealed class SchDocWriter
             }
             if ((loose.OfType<SchHarnessType>().LastOrDefault() ?? connector.TypeLabel) is { } label)
                 Write(label, owner, _read.ContainsKey(label) ? null : -1);
+        }
+
+        // Whether an entry or type label was read as part of a harness connector.
+        private bool WasInConnector(object model) => _read.TryGetValue(model, out var read)
+            && (OwnerRead(read) ?? _document.ReadAdditionalRecords!.Find(r => r.RecordIndex == 0)?.Model) is SchHarnessConnector;
+
+        // The object that owned a record when it was read; null for a record that names no owner.
+        private object? OwnerRead(SchOrderedRecord record)
+        {
+            var owner = record.OrderedParams.Find(p => IsKey(p.Key, "OwnerIndex")).Value;
+            return int.TryParse(owner, NumberStyles.Integer, CultureInfo.InvariantCulture, out var at)
+                ? _document.ReadAdditionalRecords?.Find(r => r.RecordIndex == at)?.Model : null;
         }
 
         // The IndexInSheet of an object at the top of the list: the one it was read with (null), or the next free one.

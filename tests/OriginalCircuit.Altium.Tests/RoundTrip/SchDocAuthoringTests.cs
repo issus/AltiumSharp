@@ -569,6 +569,142 @@ public sealed partial class SchDocAuthoringTests
     }
 
     [Fact]
+    public void HarnessItems_CanBeRemovedFromALoadedSheet()
+    {
+        var document = new SchDocument();
+        foreach (var (type, x, names) in new[] { ("SPI", 2000, new[] { "SCK", "MOSI" }), ("SUB", 4000, new[] { "IRQ", "RST" }) })
+        {
+            var connector = new SchHarnessConnector { Location = P(x, 3000), YSize = Coord.FromMils(300) };
+            connector.TypeLabel = new SchHarnessType { Text = type, Location = P(x, 3000) };
+            for (var i = 0; i < names.Length; i++)
+                connector.Entries.Add(new SchHarnessEntry { Text = names[i], DistanceFromTop = Coord.FromMils(100 * (i + 1)) });
+            document.AddPrimitive(connector);
+            var bundle = new SchSignalHarness();
+            bundle.Vertices.Add(P(x + 800, 2900));
+            bundle.Vertices.Add(P(x + 1000, 2900));
+            document.AddPrimitive(bundle);
+        }
+        var reference = Write(document);
+
+        // A connector takes its entries and type label with it: none of them end up on the connector that is left.
+        var loaded = Read(reference);
+        var spi = loaded.HarnessConnectors[0];
+        Assert.True(loaded.RemoveHarnessConnector(spi));
+        Assert.True(loaded.RemoveSignalHarness(loaded.SignalHarnesses[0]));
+        Assert.False(loaded.RemoveHarnessConnector(spi));
+        Assert.Equal(["IRQ", "RST"], loaded.HarnessEntries.Select(e => e.Text));
+        Assert.Equal("SUB", Assert.Single(loaded.HarnessTypes).Text);
+        var read = Read(Write(loaded));
+        var left = Assert.Single(read.HarnessConnectors);
+        Assert.Equal("SUB", left.TypeLabel!.Text);
+        Assert.Equal(["IRQ", "RST"], left.Entries.Select(e => e.Text));
+        Assert.Equal(["IRQ", "RST"], read.HarnessEntries.Select(e => e.Text));
+        Assert.Single(read.SignalHarnesses);
+
+        // An entry leaves its connector, whether the document is asked or its list is edited.
+        loaded = Read(reference);
+        Assert.True(loaded.RemoveHarnessEntry(loaded.HarnessConnectors[1].Entries[0]));
+        loaded.HarnessConnectors[1].Entries.RemoveAt(0);
+        loaded.HarnessConnectors[1].TypeLabel = new SchHarnessType { Text = "OTHER", Location = P(4000, 3000) };
+        read = Read(Write(loaded));
+        Assert.Equal(["SCK", "MOSI"], read.HarnessConnectors[0].Entries.Select(e => e.Text));
+        Assert.Equal("SPI", read.HarnessConnectors[0].TypeLabel!.Text);
+        Assert.Empty(read.HarnessConnectors[1].Entries);
+        Assert.Equal("OTHER", read.HarnessConnectors[1].TypeLabel!.Text);
+    }
+
+    [Fact]
+    public void SheetSymbolsEntriesAndPorts_CanBeRemovedFromALoadedSheet()
+    {
+        var directory = Path.GetDirectoryName(FixturePath())!;
+        var reference = File.ReadAllBytes(Path.Combine(directory, "Overview.SchDoc"));
+        var document = Read(reference);
+        var symbol = document.SheetSymbols.Single(s => s.UniqueId == "QTLUSBIY");
+        var other = document.SheetSymbols.First(s => !ReferenceEquals(s, symbol) && s.Entries.Count > 1);
+        var entry = other.Entries[0];
+        var gone = symbol.Entries.Select(e => e.UniqueId)
+            .Concat([symbol.UniqueId, symbol.NameLabel!.UniqueId, symbol.FileNameLabel!.UniqueId, entry.UniqueId]).ToList();
+
+        Assert.True(document.RemoveSheetSymbol(symbol));
+        Assert.True(document.RemoveSheetEntry(entry));
+        Assert.False(document.RemoveSheetEntry(entry));
+        Assert.False(document.RemoveSheetSymbol(symbol));
+
+        // Exactly the records of the symbol, its entries and labels and of the other entry are gone.
+        static string Body(string record) => Regex.Replace(record, @"\|OwnerIndex=\d+", "");
+        var before = Records(reference, maskIds: false).Skip(1).Select(Body).ToList();
+        var after = Records(Write(document), maskIds: false).Skip(1).Select(Body).ToList();
+        Assert.Equal(before.Where(r => !gone.Exists(id => r.Contains($"|UniqueID={id}", StringComparison.Ordinal))), after);
+        Assert.Equal(before.Count - gone.Count, after.Count);
+        var read = Read(Write(document));
+        Assert.DoesNotContain(read.SheetSymbols, s => s.UniqueId == symbol.UniqueId);
+        Assert.Equal(document.SheetSymbols.Select(s => s.Entries.Count), read.SheetSymbols.Select(s => s.Entries.Count));
+
+        reference = File.ReadAllBytes(Path.Combine(directory, "DAC.SchDoc"));
+        document = Read(reference);
+        var ports = document.Ports.Count;
+        Assert.True(document.RemovePort(document.Ports.Single(p => p.UniqueId == "USWWMRNI")));
+        read = Read(Write(document));
+        Assert.Equal(ports - 1, read.Ports.Count);
+        Assert.Equal(document.Wires.Count, read.Wires.Count);
+    }
+
+    [Fact]
+    public void ARemovedPort_TakesItsParametersWithIt()
+    {
+        // Altium Designer owns a port's parameters by the port: they are read beside the sheet's own.
+        var source = new SchDocument();
+        source.AddPrimitive(new SchPort { Name = "CS", Location = P(1000, 1000) });
+        source.AddPrimitive(new SchPort { Name = "SCK", Location = P(1000, 2000) });
+        source.AddPrimitive(new SchParameter { Name = "OfPort", Value = "1", Location = P(1000, 1000) });
+        source.AddPrimitive(new SchParameter { Name = "OfSheet", Value = "2", Location = P(1000, 1500) });
+        var records = Records(Write(source), maskIds: false);
+        var portAt = records.FindIndex(r => r.Contains("|Name=CS|", StringComparison.Ordinal)) - 1;
+        var owned = records.FindIndex(r => r.Contains("|Name=OfPort", StringComparison.Ordinal));
+        records[owned] = records[owned].Replace("|RECORD=41|", $"|RECORD=41|OwnerIndex={portAt}|");
+        using var ms = new MemoryStream();
+        using (var root = RootStorage.Create(ms, OpenMcdf.Version.V3, StorageModeFlags.LeaveOpen))
+        {
+            using var stream = root.CreateStream("FileHeader");
+            foreach (var record in records)
+            {
+                var text = Encoding.Latin1.GetBytes(record + "\0");
+                stream.Write(BitConverter.GetBytes(text.Length));
+                stream.Write(text);
+            }
+        }
+
+        var document = Read(ms.ToArray());
+        Assert.Contains(document.Parameters, p => p.Name == "OfPort");
+        Assert.True(document.RemovePort(document.Ports.Single(p => p.Name == "CS")));
+
+        var read = Read(Write(document));
+        Assert.Equal("SCK", Assert.Single(read.Ports).Name);
+        Assert.DoesNotContain(read.Parameters, p => p.Name == "OfPort");
+        Assert.Contains(read.Parameters, p => p.Name == "OfSheet");
+    }
+
+    [Fact]
+    public void EveryKindAddPrimitiveTakes_RemovePrimitiveTakesAway()
+    {
+        var kinds = typeof(SchDocument).Assembly.GetTypes().Where(t => t.Namespace == typeof(SchDocument).Namespace
+            && t is { IsClass: true, IsAbstract: false } && t.GetConstructor(Type.EmptyTypes) is not null).ToList();
+        var taken = 0;
+        foreach (var kind in kinds)
+        {
+            var document = new SchDocument();
+            var empty = document.CountModeledPrimitives();
+            var primitive = Activator.CreateInstance(kind)!;
+            document.AddPrimitive(primitive);
+            var added = document.CountModeledPrimitives() != empty;
+            Assert.Equal(added, document.RemovePrimitive(primitive));
+            Assert.Equal(empty, document.CountModeledPrimitives());
+            taken += added ? 1 : 0;
+        }
+        Assert.Equal(36, taken);
+    }
+
+    [Fact]
     public void LoadedSheet_SheetSymbolEdits_AreWrittenOverTheirRecords()
     {
         var path = Path.Combine(Path.GetDirectoryName(FixturePath())!, "Overview.SchDoc");

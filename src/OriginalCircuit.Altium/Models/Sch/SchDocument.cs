@@ -529,7 +529,7 @@ public sealed class SchDocument : ISchDocument
         _components.Add(c);
     }
 
-    bool ISchDocument.RemoveComponent(ISchComponent component) => component is SchComponent c && _components.Remove(c);
+    bool ISchDocument.RemoveComponent(ISchComponent component) => RemovePrimitive(component);
 
     void ISchDocument.AddWire(ISchWire wire)
     {
@@ -537,7 +537,7 @@ public sealed class SchDocument : ISchDocument
         _wires.Add(w);
     }
 
-    bool ISchDocument.RemoveWire(ISchWire wire) => wire is SchWire w && _wires.Remove(w);
+    bool ISchDocument.RemoveWire(ISchWire wire) => RemovePrimitive(wire);
 
     void ISchDocument.AddNetLabel(ISchNetLabel netLabel)
     {
@@ -545,7 +545,7 @@ public sealed class SchDocument : ISchDocument
         _netLabels.Add(nl);
     }
 
-    bool ISchDocument.RemoveNetLabel(ISchNetLabel netLabel) => netLabel is SchNetLabel nl && _netLabels.Remove(nl);
+    bool ISchDocument.RemoveNetLabel(ISchNetLabel netLabel) => RemovePrimitive(netLabel);
 
     void ISchDocument.AddJunction(ISchJunction junction)
     {
@@ -553,7 +553,7 @@ public sealed class SchDocument : ISchDocument
         _junctions.Add(j);
     }
 
-    bool ISchDocument.RemoveJunction(ISchJunction junction) => junction is SchJunction j && _junctions.Remove(j);
+    bool ISchDocument.RemoveJunction(ISchJunction junction) => RemovePrimitive(junction);
 
     void ISchDocument.AddPowerObject(ISchPowerObject powerObject)
     {
@@ -561,7 +561,7 @@ public sealed class SchDocument : ISchDocument
         _powerObjects.Add(po);
     }
 
-    bool ISchDocument.RemovePowerObject(ISchPowerObject powerObject) => powerObject is SchPowerObject po && _powerObjects.Remove(po);
+    bool ISchDocument.RemovePowerObject(ISchPowerObject powerObject) => RemovePrimitive(powerObject);
 
     void ISchDocument.AddLabel(ISchLabel label)
     {
@@ -569,7 +569,7 @@ public sealed class SchDocument : ISchDocument
         _labels.Add(l);
     }
 
-    bool ISchDocument.RemoveLabel(ISchLabel label) => label is SchLabel l && _labels.Remove(l);
+    bool ISchDocument.RemoveLabel(ISchLabel label) => RemovePrimitive(label);
 
     void ISchDocument.AddNoConnect(ISchNoConnect noConnect)
     {
@@ -577,7 +577,7 @@ public sealed class SchDocument : ISchDocument
         _noErcs.Add(ne);
     }
 
-    bool ISchDocument.RemoveNoConnect(ISchNoConnect noConnect) => noConnect is SchNoErc ne && _noErcs.Remove(ne);
+    bool ISchDocument.RemoveNoConnect(ISchNoConnect noConnect) => RemovePrimitive(noConnect);
 
     void ISchDocument.AddBus(ISchBus bus)
     {
@@ -585,7 +585,7 @@ public sealed class SchDocument : ISchDocument
         _buses.Add(b);
     }
 
-    bool ISchDocument.RemoveBus(ISchBus bus) => bus is SchBus b && _buses.Remove(b);
+    bool ISchDocument.RemoveBus(ISchBus bus) => RemovePrimitive(bus);
 
     void ISchDocument.AddBusEntry(ISchBusEntry busEntry)
     {
@@ -593,7 +593,7 @@ public sealed class SchDocument : ISchDocument
         _busEntries.Add(be);
     }
 
-    bool ISchDocument.RemoveBusEntry(ISchBusEntry busEntry) => busEntry is SchBusEntry be && _busEntries.Remove(be);
+    bool ISchDocument.RemoveBusEntry(ISchBusEntry busEntry) => RemovePrimitive(busEntry);
 
     /// <summary>
     /// Adds a top-level primitive to the document.
@@ -639,6 +639,144 @@ public sealed class SchDocument : ISchDocument
             case SchHarnessType harnessType: _harnessTypes.Add(harnessType); break;
             case SchSignalHarness signalHarness: _signalHarnesses.Add(signalHarness); break;
         }
+    }
+
+    /// <summary>
+    /// Removes an object from the document: any kind <see cref="AddPrimitive"/> adds, a sheet entry of one of its sheet
+    /// symbols, or an entry or type label of one of its harness connectors. What the object holds goes with it: a sheet
+    /// symbol's entries and labels, a harness connector's entries and type label, and the parameters a loaded object
+    /// owns on the sheet (a port's, for example). Wires and signal harnesses that met it stay where they are.
+    /// </summary>
+    /// <param name="primitive">The object to remove.</param>
+    /// <returns><c>true</c> when the document held it; <c>false</c> when it did not, and nothing was changed.</returns>
+    public bool RemovePrimitive(object primitive)
+    {
+        ArgumentNullException.ThrowIfNull(primitive);
+        var removed = primitive switch
+        {
+            SchWire wire => _wires.Remove(wire),
+            SchNetLabel netLabel => _netLabels.Remove(netLabel),
+            SchJunction junction => _junctions.Remove(junction),
+            SchPowerObject power => _powerObjects.Remove(power),
+            SchLabel label => _labels.Remove(label),
+            SchParameter param => _parameters.Remove(param),
+            SchLine line => _lines.Remove(line),
+            SchRectangle rect => _rectangles.Remove(rect),
+            SchPolygon polygon => _polygons.Remove(polygon),
+            SchPolyline polyline => _polylines.Remove(polyline),
+            SchArc arc => _arcs.Remove(arc),
+            SchBezier bezier => _beziers.Remove(bezier),
+            SchEllipse ellipse => _ellipses.Remove(ellipse),
+            SchRoundedRectangle roundedRect => _roundedRectangles.Remove(roundedRect),
+            SchPie pie => _pies.Remove(pie),
+            SchTextFrame textFrame => _textFrames.Remove(textFrame),
+            SchImage image => _images.Remove(image),
+            SchSymbol symbol => _symbols.Remove(symbol),
+            SchEllipticalArc ellipticalArc => _ellipticalArcs.Remove(ellipticalArc),
+            SchNoErc noErc => _noErcs.Remove(noErc),
+            SchBusEntry busEntry => _busEntries.Remove(busEntry),
+            SchBus bus => _buses.Remove(bus),
+            SchPort port => _ports.Remove(port),
+            SchSheetSymbol sheetSymbol => _sheetSymbols.Remove(sheetSymbol),
+            SchBlanket blanket => _blankets.Remove(blanket),
+            SchParameterSet parameterSet => _parameterSets.Remove(parameterSet),
+            SchComponent comp => _components.Remove(comp),
+            SchTemplate template => _templates.Remove(template),
+            SchNote note => _notes.Remove(note),
+            SchHyperlink hyperlink => _hyperlinks.Remove(hyperlink),
+            SchCompileMask compileMask => _compileMasks.Remove(compileMask),
+            SchSignalHarness signalHarness => _signalHarnesses.Remove(signalHarness),
+            SchSheetEntry sheetEntry => _sheetEntries.Remove(sheetEntry) | _sheetSymbols.Exists(s => s.RemoveEntry(sheetEntry)),
+            SchHarnessConnector harnessConnector => RemoveConnector(harnessConnector),
+            SchHarnessEntry harnessEntry => _harnessEntries.Remove(harnessEntry) | _harnessConnectors.Exists(c => c.Entries.Remove(harnessEntry)),
+            SchHarnessType harnessType => RemoveTypeLabel(harnessType),
+            _ => false,
+        };
+        if (removed)
+        {
+            foreach (var owned in OwnedOnSheet(primitive))
+                RemovePrimitive(owned);
+        }
+        return removed;
+    }
+
+    /// <summary>Removes a port, with the parameters it owns (see <see cref="RemovePrimitive"/>).</summary>
+    /// <returns><c>true</c> when the document held it.</returns>
+    public bool RemovePort(SchPort port) => RemovePrimitive(port);
+
+    /// <summary>
+    /// Removes a sheet symbol, with its entries and labels (see <see cref="RemovePrimitive"/>). The sheet it refers to
+    /// is left alone, and stays in the project.
+    /// </summary>
+    /// <returns><c>true</c> when the document held it.</returns>
+    public bool RemoveSheetSymbol(SchSheetSymbol sheetSymbol) => RemovePrimitive(sheetSymbol);
+
+    /// <summary>Removes a sheet entry from the sheet symbol that holds it (see <see cref="RemovePrimitive"/>).</summary>
+    /// <returns><c>true</c> when one of the document's sheet symbols held it.</returns>
+    public bool RemoveSheetEntry(SchSheetEntry sheetEntry) => RemovePrimitive(sheetEntry);
+
+    /// <summary>Removes a harness connector, with its entries and type label (see <see cref="RemovePrimitive"/>).</summary>
+    /// <returns><c>true</c> when the document held it.</returns>
+    public bool RemoveHarnessConnector(SchHarnessConnector harnessConnector) => RemovePrimitive(harnessConnector);
+
+    /// <summary>Removes a harness entry from the connector that holds it (see <see cref="RemovePrimitive"/>).</summary>
+    /// <returns><c>true</c> when the document held it.</returns>
+    public bool RemoveHarnessEntry(SchHarnessEntry harnessEntry) => RemovePrimitive(harnessEntry);
+
+    /// <summary>Removes a signal harness (see <see cref="RemovePrimitive"/>).</summary>
+    /// <returns><c>true</c> when the document held it.</returns>
+    public bool RemoveSignalHarness(SchSignalHarness signalHarness) => RemovePrimitive(signalHarness);
+
+    private bool RemoveConnector(SchHarnessConnector connector)
+    {
+        if (!_harnessConnectors.Remove(connector))
+            return false;
+        // A loaded connector's entries and type label are in the document's own lists too, and would be written to
+        // the first connector if they were left there.
+        _harnessEntries.RemoveAll(connector.Entries.Contains);
+        if (connector.TypeLabel is { } label)
+            _harnessTypes.Remove(label);
+        return true;
+    }
+
+    private bool RemoveTypeLabel(SchHarnessType label)
+    {
+        var removed = _harnessTypes.Remove(label);
+        foreach (var connector in _harnessConnectors.Where(c => ReferenceEquals(c.TypeLabel, label)))
+        {
+            connector.TypeLabel = null;
+            removed = true;
+        }
+        return removed;
+    }
+
+    // The objects read onto the sheet with an owner that does not hold them itself (a port's parameters), by owner.
+    private (List<SchOrderedRecord> Records, Dictionary<object, List<object>> Owned)? _ownedOnSheet;
+
+    private IReadOnlyList<object> OwnedOnSheet(object owner)
+    {
+        if (ReadOrderedRecords is not { Count: > 0 } records)
+            return [];
+        if (_ownedOnSheet is not { } cache || !ReferenceEquals(cache.Records, records))
+        {
+            var byIndex = new Dictionary<int, object>();
+            foreach (var record in records)
+                if (record.RecordIndex >= 0)
+                    byIndex[record.RecordIndex] = record.Model;
+            var owned = new Dictionary<object, List<object>>(ReferenceEqualityComparer.Instance);
+            foreach (var parameter in records.Where(r => r.Model is SchParameter))
+            {
+                var index = parameter.OrderedParams.Find(p => string.Equals(p.Key.TrimStart('|'), "OwnerIndex", StringComparison.OrdinalIgnoreCase)).Value;
+                if (!int.TryParse(index, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var at)
+                    || !byIndex.TryGetValue(at, out var model))
+                    continue;
+                if (!owned.TryGetValue(model, out var list))
+                    owned[model] = list = [];
+                list.Add(parameter.Model);
+            }
+            _ownedOnSheet = cache = (records, owned);
+        }
+        return cache.Owned.GetValueOrDefault(owner) ?? [];
     }
 
     /// <summary>

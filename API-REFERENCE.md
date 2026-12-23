@@ -1382,6 +1382,14 @@ schDoc.AddPrimitive(SchWire.Create()
     .Color(128)
     .Build());
 
+// Remove what is no longer wanted: any object, with what it holds and the parameters it owns
+foreach (var port in schDoc.Ports.Where(p => p.Name == "UNUSED").ToList())
+    schDoc.RemovePort(port);
+schDoc.RemoveSheetSymbol(schDoc.SheetSymbols[0]);               // its entries and labels too
+schDoc.RemoveSheetEntry(schDoc.SheetSymbols[0].Entries[0]);
+schDoc.RemoveHarnessConnector(schDoc.HarnessConnectors[0]);     // its entries and type label too
+schDoc.RemovePrimitive(schDoc.Wires[0]);                        // everything AddPrimitive adds
+
 // Load a PcbDoc and add tracks
 var pcbDoc = (PcbDocument)await AltiumLibrary.OpenPcbDocAsync("board.PcbDoc");
 pcbDoc.AddTrack(new PcbTrack
