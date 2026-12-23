@@ -239,6 +239,74 @@ public sealed partial class PcbMechanicalLayerTests
         Assert.Equal("MECHANICAL21", readBody.LayerName);
     }
 
+    // Altium Designer writes the layer byte of Mechanical 16 for a primitive on a higher mechanical layer, and says
+    // which one in the V7 layer id or name.
+    [Theory]
+    [InlineData(16)]
+    [InlineData(17)]
+    [InlineData(25)]
+    [InlineData(32)]
+    public void HighMechanicalLayers_AreWrittenWithTheLayerByteOfMechanical16(int number)
+    {
+        var layer = PcbMechanicalLayer.LayerIdOf(number);
+        var board = AltiumLibrary.CreateBlankPcbDoc();
+        CoordPoint At(double x, double y) => new(Coord.FromMils(x), Coord.FromMils(y));
+        CoordPoint[] outline = [At(0, 0), At(30, 0), At(30, 10), At(0, 10)];
+        board.AddTrack(new PcbTrack { Start = At(0, 0), End = At(30, 0), Width = Coord.FromMils(4), Layer = layer });
+        board.AddArc(new PcbArc { Center = At(0, 0), Radius = Coord.FromMils(10), EndAngle = 360, Width = Coord.FromMils(4), Layer = layer });
+        board.AddFill(new PcbFill { Corner1 = At(0, 0), Corner2 = At(30, 10), Layer = layer });
+        board.AddText(new PcbText { Location = At(0, 0), Text = "50R", Height = Coord.FromMils(40), Layer = layer });
+        var region = new PcbRegion { Layer = layer };
+        region.SetOutline(outline);
+        board.AddRegion(region);
+        var body = new PcbComponentBody { Layer = layer };
+        body.SetOutline(outline);
+        board.AddComponentBody(body);
+
+        using var stream = new MemoryStream();
+        new PcbDocWriter().Write(board, stream);
+        var file = stream.ToArray();
+
+        // One primitive in each: its type, the block's length, then its data, which starts with the layer byte.
+        foreach (var storage in new[] { "Tracks6", "Arcs6", "Fills6", "Texts6", "Regions6", "ShapeBasedRegions6", "ComponentBodies6", "ShapeBasedComponentBodies6" })
+            Assert.True(72 == Stream(file, storage + "/Data")[5], storage);
+        var read = (PcbDocument)new PcbDocReader().Read(new MemoryStream(file));
+        Assert.Equal(layer, read.Tracks.Single().Layer);
+        Assert.Equal(layer, read.Arcs.Single().Layer);
+        Assert.Equal(layer, read.Fills.Single().Layer);
+        Assert.Equal(layer, read.Texts.Single().Layer);
+        Assert.Equal(layer, read.Regions.Single().Layer);
+        Assert.Equal(layer, ((PcbComponentBody)read.ComponentBodies.Single()).Layer);
+        Assert.Equal(layer, read.ShapeBasedRegions.Single().NamedLayer);
+        Assert.Equal(layer, read.ShapeBasedComponentBodies.Single().NamedLayer);
+    }
+
+    [Fact]
+    public void Flip_KeepsAHighMechanicalLayerThatHasNoPair()
+    {
+        var layer = PcbMechanicalLayer.LayerIdOf(17);
+        var board = AltiumLibrary.CreateBlankPcbDoc();
+        board.AddComponent(new PcbComponent { Name = "R1" });
+        var region = new PcbRegion { Layer = layer, ComponentIndex = 0 };
+        region.SetOutline([new(Coord.Zero, Coord.Zero), new(Coord.OneMm, Coord.Zero), new(Coord.OneMm, Coord.OneMm)]);
+        board.AddRegion(region);
+        PcbDocument Reread(PcbDocument document)
+        {
+            using var stream = new MemoryStream();
+            new PcbDocWriter().Write(document, stream);
+            stream.Position = 0;
+            return (PcbDocument)new PcbDocReader().Read(stream);
+        }
+
+        var read = Reread(board);
+        ((PcbComponent)read.Components.Single()).Flip();
+        read = Reread(read);
+
+        Assert.Equal(layer, read.Regions.Single().Layer);
+        Assert.Equal(layer, read.ShapeBasedRegions.Single().NamedLayer);
+        Assert.Equal(72, read.ShapeBasedRegions.Single().Layer);
+    }
+
     [Fact]
     public void ComponentBodyLayer_KeepsItsLayerName()
     {

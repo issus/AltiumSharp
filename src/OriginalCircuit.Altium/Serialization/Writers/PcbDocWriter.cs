@@ -698,7 +698,7 @@ public sealed class PcbDocWriter
         var twin = new PcbShapeBasedRegion
         {
             TypeByte = 11,
-            Layer = (byte)region.Layer,
+            Layer = PcbLibWriter.V6LayerByte(region.Layer),
             Flags1 = (byte)(flags & 0xFF),
             Flags2 = (byte)(flags >> 8),
             NetIndex = region.NetIndex,
@@ -731,7 +731,7 @@ public sealed class PcbDocWriter
                 body.ShapeBasedTwin = new PcbShapeBasedRegion
                 {
                     TypeByte = 12,
-                    Layer = PcbLibWriter.LayerNameToByte(body.LayerName),
+                    Layer = PcbLibWriter.V6LayerByte(PcbLibWriter.LayerNameToLayer(body.LayerName)),
                     Flags1 = (byte)(flags & 0xFF),
                     Flags2 = (byte)(flags >> 8),
                     NetIndex = body.NetIndex,
@@ -740,7 +740,7 @@ public sealed class PcbDocWriter
                 };
                 body.ShapeBasedTwin.SetLineOutline(body.Outline);
             }
-            body.ShapeBasedTwin.SetLayer(PcbLibWriter.LayerNameToByte(body.LayerName));
+            body.ShapeBasedTwin.SetLayer(PcbLibWriter.LayerNameToLayer(body.LayerName));
             body.ShapeBasedTwin.ComponentIndex = body.ComponentIndex < 0 ? (ushort)0xFFFF : (ushort)body.ComponentIndex;
             body.ShapeBasedTwin.SetProperties(PcbLibWriter.BuildComponentBodyParamText(body));
             twins.Add(body.ShapeBasedTwin);

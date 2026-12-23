@@ -216,11 +216,15 @@ public sealed class PcbShapeBasedRegion : IPrimitive
         Properties[i] = new(Properties[i].Key, PcbRotation.Normalize360(change(current)).ToString(format, CultureInfo.InvariantCulture));
     }
 
+    // The layer id, which for a mechanical layer above 16 is in its name only: its byte is that of Mechanical 16.
+    internal int NamedLayer =>
+        FindProperty("V7_LAYER") is >= 0 and var i && Serialization.Writers.PcbLibWriter.LayerNameToLayer(Properties[i].Value) is > 0xFF and var id ? id : Layer;
+
     /// <summary>Sets the layer, and the <c>V7_LAYER</c> property that names it.</summary>
     internal void SetLayer(int layer)
     {
-        if (layer is < 0 or > 255) return;
-        Layer = (byte)layer;
+        if (layer is < 0 or > 255 && PcbMechanicalLayer.NumberOf(layer) is null) return;
+        Layer = Serialization.Writers.PcbLibWriter.V6LayerByte(layer);
         var i = FindProperty("V7_LAYER");
         if (i >= 0) Properties[i] = new(Properties[i].Key, Serialization.Writers.PcbDocWriter.LayerByteToName(layer));
     }

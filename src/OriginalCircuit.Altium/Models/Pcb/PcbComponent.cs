@@ -874,7 +874,7 @@ public sealed partial class PcbComponent : IPcbComponent
                 case PcbFill fill: fill.MirrorX(axis); fill.Layer = Opposite(fill.Layer); break;
                 case PcbRegion region: region.MirrorX(axis); region.Layer = Opposite(region.Layer); break;
                 case PcbComponentBody body: body.MirrorX(axis); body.Layer = Opposite(body.Layer); break;
-                case PcbShapeBasedRegion shape: shape.MirrorX(axis); shape.SetLayer(Opposite(shape.Layer)); break;
+                case PcbShapeBasedRegion shape: shape.MirrorX(axis); shape.SetLayer(Opposite(shape.NamedLayer)); break;
             }
         }
         Layer = Layer == 32 ? 1 : 32;

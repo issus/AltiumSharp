@@ -1515,8 +1515,7 @@ public sealed class PcbLibWriter
         {
             var flags = EncodeFlags(body.IsLocked, body.IsTentingTop,
                 body.IsTentingBottom, body.IsKeepout);
-            var binaryLayer = LayerNameToByte(body.LayerName);
-            WriteCommonPrimitiveData(w, binaryLayer, flags, body.NetIndex, body.ComponentIndex);
+            WriteCommonPrimitiveData(w, LayerNameToLayer(body.LayerName), flags, body.NetIndex, body.ComponentIndex);
 
             // Structure: uint32 prefix + byte prefix + nested parameter block + outline vertices (doubles)
             w.Write((uint)0); // reserved prefix 1
@@ -1742,11 +1741,16 @@ public sealed class PcbLibWriter
     /// Maps a V7_LAYER string (e.g., "MECHANICAL1", "TOP", "MULTILAYER") to the binary layer byte.
     /// </summary>
     /// <summary>
-    /// The one-byte (V6) layer of a primitive's common data. A layer with no V6 id (Mechanical 17–32, held as its
-    /// 32-bit V7 id) is written as 0 (no layer) and carried by the record's V7 layer id, which Altium reads in
-    /// its place.
+    /// The one-byte (V6) layer of a primitive's common data. A mechanical layer above 16 (held as its 32-bit V7 id)
+    /// has no V6 id: Altium writes Mechanical 16 (72) for it, and the record's V7 layer id or <c>V7_LAYER</c> name
+    /// says which it is.
     /// </summary>
-    internal static byte V6LayerByte(int layer) => layer is >= 0 and <= 0xFF ? (byte)layer : (byte)0;
+    internal static byte V6LayerByte(int layer) => layer switch
+    {
+        >= 0 and <= 0xFF => (byte)layer,
+        > PcbMechanicalLayer.V7MechanicalBase + 16 and <= PcbMechanicalLayer.V7MechanicalBase + 0xFFFF => 72,
+        _ => 0,
+    };
 
     /// <summary>
     /// The layer id of a layer name: the V6 id of <see cref="LayerNameToByte"/>, or for Mechanical 17–32 the 32-bit
