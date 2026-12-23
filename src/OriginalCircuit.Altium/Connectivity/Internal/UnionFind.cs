@@ -6,19 +6,34 @@ namespace OriginalCircuit.Altium.Connectivity.Internal;
 /// </summary>
 internal sealed class UnionFind
 {
-    private readonly int[] _parent;
-    private readonly int[] _rank;
+    private int[] _parent;
+    private int[] _rank;
+    private int _count;
 
     public UnionFind(int count)
     {
         _parent = new int[count];
         _rank = new int[count];
+        _count = count;
         for (var i = 0; i < count; i++)
             _parent[i] = i;
     }
 
     /// <summary>The number of elements.</summary>
-    public int Count => _parent.Length;
+    public int Count => _count;
+
+    /// <summary>Adds an element in a set of its own, for a connection no element of a sheet makes (a bus member), and returns its id.</summary>
+    public int Add()
+    {
+        if (_count == _parent.Length)
+        {
+            var size = Math.Max(16, _count * 2);
+            Array.Resize(ref _parent, size);
+            Array.Resize(ref _rank, size);
+        }
+        _parent[_count] = _count;
+        return _count++;
+    }
 
     /// <summary>Returns the representative (root) of <paramref name="x"/>'s set, compressing the path.</summary>
     public int Find(int x)

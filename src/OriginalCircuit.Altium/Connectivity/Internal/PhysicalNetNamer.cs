@@ -39,7 +39,8 @@ internal sealed record NetNamingOptions(
 /// against three of them (one with sheet numbers appended, ports not naming nets, harnesses, differential pairs
 /// and repeated sheets inside repeated sheets):
 /// <list type="number">
-/// <item>The candidates are the net labels and harness members (<c>Bundle.Member</c>) on the net, its power ports
+/// <item>The candidates are the net labels and harness members (<c>Bundle.Member</c>) on the net, the names its buses'
+/// labels give it (<c>D3</c> of <c>D[0..7]</c>), its power ports
 /// (and hidden power pins), its ports when ports may name nets, and its sheet entries when they may.</item>
 /// <item>Net labels and harness members come first, then power ports (power ports first when they take priority),
 /// then ports, then sheet entries. Among candidates of one kind the one on the highest sheet wins when higher-level
@@ -66,7 +67,8 @@ internal static class PhysicalNetNamer
         IReadOnlyList<Element> elements,
         UnionFind uf,
         Dictionary<int, SchematicNet> rootToNet,
-        Dictionary<int, List<NetLabelBinding>> labelsByRoot)
+        Dictionary<int, List<NetLabelBinding>> labelsByRoot,
+        BusMembers busMembers)
     {
         var options = NetNamingOptions.Read(hierarchy.Project);
         var sheets = hierarchy.Sheets;
@@ -83,10 +85,18 @@ internal static class PhysicalNetNamer
                     For(net).Add(new Candidate(binding.Label.Text, Kind.Label, binding.SheetId));
         }
 
+        foreach (var (member, name, sheetId) in busMembers.Names)
+            if (rootToNet.TryGetValue(uf.Find(member), out var net))
+                For(net).Add(new Candidate(name, Kind.Label, sheetId));
+
         // The sheets a net leaves through a port to the sheet above: a name there is not local. Nor is a name a port or
-        // sheet entry on the net shares, when those may name nets: it is the hierarchy's name for the net.
+        // sheet entry on the net shares, when those may name nets: it is the hierarchy's name for the net. Nor is a bus
+        // member's, on either side of a sheet entry its bus goes through.
         var exported = new HashSet<(SchematicNet, int)>();
         var hierarchical = new HashSet<(SchematicNet, string)>(new NetNameComparer());
+        foreach (var (member, sheetId) in busMembers.Hierarchical)
+            if (rootToNet.TryGetValue(uf.Find(member), out var net))
+                exported.Add((net, sheetId));
         foreach (var element in elements)
         {
             if (!rootToNet.TryGetValue(uf.Find(element.Id), out var net))

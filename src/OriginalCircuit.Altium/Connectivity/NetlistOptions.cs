@@ -73,8 +73,10 @@ public sealed class NetlistOptions
     public Coord Tolerance { get; set; } = Coord.Zero;
 
     /// <summary>
-    /// When <see langword="true"/> (the default), ranged bus labels (e.g. <c>D[0..7]</c>) are expanded
-    /// into their member nets and bus entries are mapped to the corresponding members.
+    /// When <see langword="true"/> (the default), <see cref="ProjectNetlistBuilder"/> follows buses through ports
+    /// and sheet entries and joins their members (<c>D0</c> to <c>D7</c> of <c>D[0..7]</c>): by name where both ends
+    /// share the names, else in order. That includes the bus member each channel of a repeated sheet takes through a
+    /// <c>Repeat(CS)</c> sheet entry. Members on one sheet are joined by their net labels either way.
     /// </summary>
     public bool ExpandBuses { get; set; } = true;
 

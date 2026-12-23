@@ -49,6 +49,10 @@ internal static partial class BusRange
         return true;
     }
 
+    /// <summary>The name of a ranged bus without its range (<c>CS</c> for <c>CS[1..20]</c>), or null for any other name.</summary>
+    public static string? BaseName(string? name) =>
+        !string.IsNullOrEmpty(name) && RangeRegex().Match(name) is { Success: true } m ? m.Groups["prefix"].Value + m.Groups["suffix"].Value : null;
+
     /// <summary>Whether the name is a ranged bus name (<c>X[a..b]</c>).</summary>
     public static bool IsRanged(string? name) => !string.IsNullOrEmpty(name) && RangeRegex().IsMatch(name);
 }

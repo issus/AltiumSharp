@@ -97,19 +97,17 @@ public static class ProjectNetlistBuilder
         foreach (var g in graphs)
             labelReps.AddRange(SchematicNetlistBuilder.ComputeLabelReps(g, uf, diagnostics));
 
-        // Map (sheet, net-label name) -> representative element, used to bridge bus members across a
-        // ranged bus port / sheet entry.
-        var repByNameSheet = new Dictionary<(int, string), int>();
-        foreach (var (label, rep, sheetId) in labelReps)
-            repByNameSheet[(sheetId, label.Text)] = rep;
+        MergeBoundaries(boundaries, uf);                                     // ports ↔ sheet entries
 
-        MergeBoundaries(boundaries, uf, repByNameSheet);                     // ports ↔ sheet entries
+        var labelsGlobal = scope is NetIdentifierScope.Flat or NetIdentifierScope.Global;
+        var portsGlobal = scope is NetIdentifierScope.Flat or NetIdentifierScope.Global;
+        var busMembers = options.ExpandBuses                                 // bus members
+            ? BusResolver.Resolve(graphs, boundaries, labelReps, uf, tolRaw, portsGlobal, diagnostics)
+            : BusMembers.None;
 
         if (options.ResolveHarnesses)
             HarnessResolver.Resolve(graphs, uf, tolRaw);                     // harness-bundle members
 
-        var labelsGlobal = scope is NetIdentifierScope.Flat or NetIdentifierScope.Global;
-        var portsGlobal = scope is NetIdentifierScope.Flat or NetIdentifierScope.Global;
         SchematicNetlistBuilder.MergeIdentifiers(graphs, labelReps, uf, labelsGlobal, portsGlobal);
         SchematicNetlistBuilder.JoinLabelsToPower(graphs, labelReps, uf);
 
@@ -132,7 +130,7 @@ public static class ProjectNetlistBuilder
             NetIntentExtractor.Extract(graphs, uf, result.RootToNet, assembleOptions);
 
         // The names on the board, once pins have their physical designators and nets their pair directives.
-        PhysicalNetNamer.Apply(hierarchy, scope, elements, uf, result.RootToNet, labelsByRoot);
+        PhysicalNetNamer.Apply(hierarchy, scope, elements, uf, result.RootToNet, labelsByRoot, busMembers);
 
         var publicSheets = instances
             .Select(i => new ProjectSheetInstance(i.Id, i.FileName, i.Designator, i.Path, i.ParentId,
@@ -179,71 +177,21 @@ public static class ProjectNetlistBuilder
         return (instances, boundaries);
     }
 
-    private static void MergeBoundaries(
-        IReadOnlyList<Boundary> boundaries, UnionFind uf, Dictionary<(int, string), int> repByNameSheet)
+    // Joins each sheet entry to the ports of its name on the sheet below. A bus's members, and the member a
+    // Repeat(name) entry gives each channel, are BusResolver's.
+    private static void MergeBoundaries(IReadOnlyList<Boundary> boundaries, UnionFind uf)
     {
         foreach (var b in boundaries)
         {
-            // Parent's entries for this sheet symbol.
             foreach (var (sym, entry, entryElem) in b.Parent.Graph!.SheetEntries)
             {
-                if (!ReferenceEquals(sym, b.Symbol))
+                if (!ReferenceEquals(sym, b.Symbol) || BusRange.IsRanged(entry.Name))
                     continue;
-
-                // "Repeat(CS)" on a Repeat(...) symbol hands each channel one member of the bus it is wired to on
-                // the parent: channel k's port CS joins the k-th member of CS[1..20], net CS<k>.
-                if (RepeatedEntryName(entry.Name) is { } repeated)
-                {
-                    var repeat = b.Symbol.Repeat;
-                    var position = (b.Child.ChannelIndex ?? repeat.FirstInstance) - repeat.FirstInstance;
-                    var member = BusMember(b.Parent.Doc, repeated, position)
-                        ?? repeated + (b.Child.ChannelIndex ?? repeat.FirstInstance).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    if (repByNameSheet.TryGetValue((b.Parent.Id, member), out var memberRep))
-                        foreach (var (port, portElem) in b.Child.Graph!.Ports)
-                            if (NameEq(port.Name, repeated))
-                                uf.Union(memberRep, portElem.Id);
-                    continue;
-                }
-
-                // A ranged entry (e.g. "D[0..7]") carries a bus bundle: bridge each member net (D0..D7)
-                // between the parent and child sheets by name.
-                if (BusRange.TryExpand(entry.Name, out var members))
-                {
-                    foreach (var member in members)
-                    {
-                        if (repByNameSheet.TryGetValue((b.Parent.Id, member), out var pRep) &&
-                            repByNameSheet.TryGetValue((b.Child.Id, member), out var cRep))
-                            uf.Union(pRep, cRep);
-                    }
-                }
-
                 foreach (var (port, portElem) in b.Child.Graph!.Ports)
-                {
                     if (NameEq(port.Name, entry.Name))
                         uf.Union(entryElem.Id, portElem.Id);
-                }
             }
         }
-    }
-
-    // The port name in a "Repeat(name)" sheet entry, or null.
-    private static string? RepeatedEntryName(string? entryName)
-    {
-        var name = (entryName ?? string.Empty).Trim();
-        if (name.Length < 9 || !name.StartsWith("Repeat(", StringComparison.OrdinalIgnoreCase) || name[^1] != ')')
-            return null;
-        var inner = name[7..^1].Trim();
-        return inner.Length == 0 || inner.Contains(',') ? null : inner;
-    }
-
-    // The member at a position of the parent's bus named after a repeated entry (CS[1..20]), or null with no such bus.
-    private static string? BusMember(SchDocument parent, string busName, int position)
-    {
-        foreach (var label in parent.NetLabels.OfType<SchNetLabel>())
-            if (label.Text is { } text && text.StartsWith(busName + "[", StringComparison.OrdinalIgnoreCase)
-                && BusRange.TryExpand(text, out var members) && position >= 0 && position < members.Count)
-                return members[position];
-        return null;
     }
 
     private static bool NameEq(string? a, string? b) =>

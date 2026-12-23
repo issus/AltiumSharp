@@ -478,6 +478,198 @@ public class ProjectNetlistTests : IDisposable
         }
     }
 
+    // ---- buses ----
+
+    private static SchBus Bus(int x1, int y1, int x2, int y2)
+    {
+        var bus = new SchBus();
+        bus.AddVertex(At(x1, y1));
+        bus.AddVertex(At(x2, y2));
+        return bus;
+    }
+
+    // Each named net as a labelled wire from its pin.
+    private static void Members(SchDocument doc, string designator, int y, params string[] names)
+    {
+        for (var i = 0; i < names.Length; i++)
+        {
+            doc.AddPrimitive(Wire(4000, y + i * 100, 4200, y + i * 100));
+            doc.AddPrimitive(new SchNetLabel { Text = names[i], Location = At(4000, y + i * 100) });
+            doc.AddComponent(Comp($"{designator}{i}", "1", 4200, y + i * 100));
+        }
+    }
+
+    // A sheet with one bus port, named by it, and a labelled wire for each member.
+    private Task BusSheet(string file, string port, string designator, params string[] names) => WriteDoc(file, doc =>
+    {
+        doc.AddPrimitive(new SchPort { Name = port, Location = At(500, 500), Width = Coord.FromMils(200), ConnectedEnd = 1 });
+        doc.AddPrimitive(Bus(500, 500, 1000, 500));
+        Members(doc, designator, 1000, names);
+    });
+
+    private static SchSheetSymbol Symbol(string file, string name, int x, int y, params string[] entries)
+    {
+        var symbol = new SchSheetSymbol
+        {
+            Location = At(x, y), XSize = Coord.FromMils(500), YSize = Coord.FromMils(1000), FileName = file, SheetName = name,
+            NameLabel = new SchLabel { Text = name },
+        };
+        for (var i = 0; i < entries.Length; i++)
+            symbol.AddEntry(new SchSheetEntry { Side = 1, DistanceFromTop = Coord.FromMils(100 * (i + 1)), Name = entries[i] });
+        return symbol;
+    }
+
+    [Fact]
+    public async Task A_Bus_Joins_Differently_Named_Ends_Member_By_Member()
+    {
+        // The bus ADR[0..2] of the parent goes to the sheet entry A[4..6]: ADR0 is the child's A4.
+        await BusSheet("bchild.SchDoc", "A[4..6]", "U", "A4", "A5", "A6");
+        await WriteDoc("bparent.SchDoc", doc =>
+        {
+            doc.AddPrimitive(Symbol("bchild.SchDoc", "U_CHILD", 1000, 2000, "A[4..6]"));
+            doc.AddPrimitive(Bus(1500, 1900, 2000, 1900));
+            doc.AddPrimitive(new SchNetLabel { Text = "ADR[0..2]", Location = At(1600, 1900) });
+            Members(doc, "P", 3000, "ADR0", "ADR1", "ADR2", "A4");
+        });
+
+        var project = await Project("bparent.SchDoc", "bchild.SchDoc");
+        var netlist = await ProjectNetlistBuilder.BuildAsync(project);
+
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(netlist.NetForPin($"P{i}", "1"), netlist.NetForPin($"U{i}", "1"));
+            Assert.Equal(2, netlist.NetForPin($"P{i}", "1")!.Pins.Count);
+        }
+        // The parent's own A4 is another net: the label, not the sheet entry, names the bus there.
+        Assert.Single(netlist.NetForPin("P3", "1")!.Pins);
+
+        var apart = await ProjectNetlistBuilder.BuildAsync(project, new NetlistOptions { ExpandBuses = false });
+        Assert.NotEqual(apart.NetForPin("P0", "1"), apart.NetForPin("U0", "1"));
+    }
+
+    [Fact]
+    public async Task A_Bus_Joins_The_Names_Its_Ends_Share()
+    {
+        // The entry takes the upper half of D[0..7], listed downwards.
+        await BusSheet("dchild.SchDoc", "D[7..4]", "U", "D4", "D7");
+        await WriteDoc("dparent.SchDoc", doc =>
+        {
+            doc.AddPrimitive(Symbol("dchild.SchDoc", "U_CHILD", 1000, 2000, "D[7..4]"));
+            doc.AddPrimitive(Bus(1500, 1900, 2000, 1900));
+            doc.AddPrimitive(new SchNetLabel { Text = "D[0..7]", Location = At(1600, 1900) });
+            Members(doc, "P", 3000, "D4", "D7", "D0");
+        });
+
+        var netlist = await ProjectNetlistBuilder.BuildAsync(await Project("dparent.SchDoc", "dchild.SchDoc"));
+
+        Assert.Equal(netlist.NetForPin("P0", "1"), netlist.NetForPin("U0", "1"));
+        Assert.Equal(netlist.NetForPin("P1", "1"), netlist.NetForPin("U1", "1"));
+        Assert.NotEqual(netlist.NetForPin("P0", "1"), netlist.NetForPin("P1", "1"));
+        Assert.Single(netlist.NetForPin("P2", "1")!.Pins);
+    }
+
+    [Fact]
+    public async Task An_Unlabelled_Bus_Joins_The_Sheets_At_Its_Ends()
+    {
+        // Two sheets joined on the parent by a bus with a corner and no label: PS_A[0..1] is A[0..1].
+        await BusSheet("fpga.SchDoc", "PS_A[0..1]", "U", "PS_A0", "PS_A1");
+        await BusSheet("ram.SchDoc", "A[0..1]", "M", "A0", "A1");
+        await WriteDoc("uparent.SchDoc", doc =>
+        {
+            doc.AddPrimitive(new SchParameter { Name = "SheetNumber", Value = "1" });
+            doc.AddPrimitive(Symbol("fpga.SchDoc", "U_FPGA", 1000, 2000, "PS_A[0..1]"));
+            doc.AddPrimitive(Symbol("ram.SchDoc", "U_RAM", 1000, 4000, "A[0..1]"));
+            doc.AddPrimitive(Bus(1500, 1900, 2000, 1900));
+            doc.AddPrimitive(Bus(2000, 1900, 2000, 3900));
+            doc.AddPrimitive(Bus(2000, 3900, 1500, 3900));
+            Members(doc, "P", 5000, "A0");      // on no bus
+        });
+
+        var project = await Project("uparent.SchDoc", "fpga.SchDoc", "ram.SchDoc");
+        project.Design.Section.Set("AppendSheetNumberToLocalNets", "1");
+        var netlist = await ProjectNetlistBuilder.BuildAsync(project);
+
+        Assert.Equal(netlist.NetForPin("U0", "1"), netlist.NetForPin("M0", "1"));
+        Assert.Equal(netlist.NetForPin("U1", "1"), netlist.NetForPin("M1", "1"));
+        Assert.Equal(2, netlist.Nets.Count(n => n.Pins.Count == 2));
+        Assert.Equal("A1", netlist.NetForPin("U1", "1")!.PhysicalName);
+        Assert.Single(netlist.NetForPin("P0", "1")!.Pins);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_Repeat_Entry_Takes_The_Bus_Its_Wire_Or_Bus_Is_Labelled_With(bool wire)
+    {
+        // Each channel's port CLKIN takes its member of CLKA[4..6], met as that bus or as a wire labelled CLKA.
+        await WriteDoc("rchild.SchDoc", doc =>
+        {
+            doc.AddPrimitive(new SchPort { Name = "CLKIN", Location = At(500, 500), Width = Coord.FromMils(200), ConnectedEnd = 1 });
+            doc.AddPrimitive(Wire(500, 500, 1000, 500));
+            doc.AddComponent(Comp("X1", "1", 1000, 500));
+        });
+        await WriteDoc("rparent.SchDoc", doc =>
+        {
+            doc.AddPrimitive(new SchParameter { Name = "SheetNumber", Value = "1" });
+            doc.AddPrimitive(Symbol("rchild.SchDoc", "Repeat(OUT,0,2)", 1000, 2000, "Repeat(CLKIN)"));
+            if (wire)
+            {
+                doc.AddPrimitive(Wire(1500, 1900, 2000, 1900));
+                doc.AddPrimitive(new SchNetLabel { Text = "CLKA", Location = At(1600, 1900) });
+                doc.AddPrimitive(Bus(3500, 2500, 3500, 3500));
+                doc.AddPrimitive(new SchNetLabel { Text = "CLKA[4..6]", Location = At(3500, 2600) });
+            }
+            else
+            {
+                doc.AddPrimitive(Bus(1500, 1900, 2000, 1900));
+                doc.AddPrimitive(new SchNetLabel { Text = "CLKA[4..6]", Location = At(1600, 1900) });
+            }
+            Members(doc, "P", 3000, "CLKA4", "CLKA5", "CLKA6");
+        });
+
+        var project = await Project("rparent.SchDoc", "rchild.SchDoc");
+        project.Design.Section.Set("AppendSheetNumberToLocalNets", "1");
+        var netlist = await ProjectNetlistBuilder.BuildAsync(project);
+
+        var channels = netlist.Sheets.Where(s => s.FileName == "rchild.SchDoc").OrderBy(s => s.ChannelIndex).ToList();
+        Assert.Equal(3, channels.Count);
+        for (var k = 0; k < 3; k++)
+        {
+            var net = netlist.NetForPin($"P{k}", "1");
+            Assert.Equal(netlist.NetForPin(channels[k].Id, "X1", "1"), net);
+            Assert.Equal((2, $"CLKA{4 + k}"), (net!.Pins.Count, net.PhysicalName));
+        }
+    }
+
+    [Fact]
+    public async Task Repeat_Entries_Of_Two_Symbols_Join_Channel_By_Channel()
+    {
+        // Channel k of one repeated sheet drives channel k of the other, over a wire with no label.
+        foreach (var (file, port) in new[] { ("from.SchDoc", "OUT"), ("to.SchDoc", "IN") })
+            await WriteDoc(file, doc =>
+            {
+                doc.AddPrimitive(new SchPort { Name = port, Location = At(500, 500), Width = Coord.FromMils(200), ConnectedEnd = 1 });
+                doc.AddPrimitive(Wire(500, 500, 1000, 500));
+                doc.AddComponent(Comp("X_" + port, "1", 1000, 500));
+            });
+        await WriteDoc("ccparent.SchDoc", doc =>
+        {
+            doc.AddPrimitive(Symbol("from.SchDoc", "Repeat(A,1,2)", 1000, 2000, "Repeat(OUT)"));
+            doc.AddPrimitive(Symbol("to.SchDoc", "Repeat(B,1,2)", 1000, 4000, "Repeat(IN)"));
+            doc.AddPrimitive(Wire(1500, 1900, 1500, 3900));
+        });
+
+        var netlist = await ProjectNetlistBuilder.BuildAsync(await Project("ccparent.SchDoc", "from.SchDoc", "to.SchDoc"));
+
+        var sheets = netlist.Sheets.Where(s => s.ChannelIndex is not null).ToLookup(s => s.FileName, s => s);
+        for (var k = 1; k <= 2; k++)
+        {
+            var net = netlist.NetForPin(sheets["from.SchDoc"].Single(s => s.ChannelIndex == k).Id, "X_OUT", "1");
+            Assert.Equal(netlist.NetForPin(sheets["to.SchDoc"].Single(s => s.ChannelIndex == k).Id, "X_IN", "1"), net);
+            Assert.Equal(2, net!.Pins.Count);
+        }
+    }
+
     // ---- names on the board ----
 
     /// <summary>

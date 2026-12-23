@@ -240,8 +240,12 @@ var dacOutput = netlist.NetForPin("IC1", "2");
 - A net label in a repeated sheet also gives one net per channel, under the same name.
   `net.PhysicalName` is the name on the board, with the room name added as Altium adds it
   (`MISO_3V3_SPI_SHIFT`); see the next section.
+- **Buses** are followed through ports and sheet entries, labelled or not. Two ends that name the
+  members differently join in order: the bus `ADR[0..2]` on the sheet entry `A[4..6]` makes `ADR0`
+  the `A4` below. Ends that share member names join by name.
 - A `Repeat(CS)` sheet entry on a `Repeat(...)` sheet symbol joins each channel's port `CS` to one
-  member of the bus it is wired to on the parent (channel 1 to `CS1` of `CS[1..20]`).
+  member of the bus it is wired to on the parent, the first channel to the first member. The bus
+  can also be named by a plain wire label: `CLKA` for the bus `CLKA[0..3]`.
 
 ## Use physical designators for pins in repeated sheets
 
@@ -267,7 +271,8 @@ foreach (var net in netlist.Nets.Where(n => n.PhysicalName != n.Name))
   - **Sheet numbers.** With `AppendSheetNumberToLocalNets`, a name from a sheet the net doesn't
     leave takes the sheet's `SheetNumber` parameter (`FB_11`; the top sheet's harness nets become
     `ADC.ADC_CLK_1`). A label that shares its name with a port or sheet entry on its net is not
-    local while those may name nets: `CSENSE` stays `CSENSE`.
+    local while those may name nets: `CSENSE` stays `CSENSE`. Nor is the member of a bus that goes
+    through a sheet entry (`DQ13`).
   - **Pairs.** Either suffix goes before a trailing `_P` or `_N`, or before the last part of a
     differential pair's name (`ADC0_26_N`, `CAN_22_H`).
   - **Unnamed nets.** A net nothing may name is named after the physical designator of its lowest
