@@ -5,7 +5,7 @@ namespace OriginalCircuit.Altium.Models.Pcb;
 /// <summary>
 /// Represents a PCB footprint/component.
 /// </summary>
-public sealed class PcbComponent : IPcbComponent
+public sealed partial class PcbComponent : IPcbComponent
 {
     private readonly List<PcbPad> _pads = new();
     private readonly List<PcbTrack> _tracks = new();

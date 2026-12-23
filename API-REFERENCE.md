@@ -806,6 +806,8 @@ var r1 = pcbDoc.PlaceFootprint((PcbComponent)library["0402"]!, "R1",
 var r2 = pcbDoc.PlaceFootprint((PcbComponent)library["0402"]!, "R2",
     new CoordPoint(Coord.FromMm(20), Coord.FromMm(14)), bottomSide: true);
 pcbDoc.FlipComponent(r2);                              // over to the other side, as Altium flips
+var ground = r1.Courtyard;                             // closed outlines, from the courtyard layer of its side
+var solids = r1.Solids;                                // its 3D bodies as outlines from one height to another
 var myCopy = ((PcbComponent)library["0402"]!).Copy();  // a footprint copy of your own
 var mechanical = pcbDoc.MechanicalLayers;              // names, layer types and component layer pairs (saved)
 pcbDoc.SetLayerName(32, "Bottom");                     // a copper layer of the stack, as the Layer Stack Manager names it

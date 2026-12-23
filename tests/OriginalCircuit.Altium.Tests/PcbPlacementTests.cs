@@ -1,6 +1,8 @@
 using OriginalCircuit.Altium.Models.Pcb;
 using OriginalCircuit.Altium.Serialization.Readers;
 using OriginalCircuit.Altium.Serialization.Writers;
+using OriginalCircuit.Eda.Enums;
+using OriginalCircuit.Eda.Models.Pcb;
 using OriginalCircuit.Eda.Primitives;
 
 namespace OriginalCircuit.Altium.Tests;
@@ -84,6 +86,48 @@ public sealed class PcbPlacementTests
         Assert.Equal(new[] { 1, 32 }, parts.Select(p => p.Layer));
         Assert.Equal(u2.Pads.Cast<PcbPad>().Select(p => p.Location.ToString()).Order().ToList(),
             parts[1].Children.OfType<PcbPad>().Select(p => p.Location.ToString()).Order().ToList());
+    }
+
+    [Fact]
+    public void A_part_gives_its_courtyard_and_its_solids_where_it_stands()
+    {
+        var board = AltiumLibrary.CreateBlankPcbDoc();
+        var layers = board.MechanicalLayers.AddComponentLayerPair(PcbComponentLayerType.Courtyard);
+        Coord D(double v) => Coord.FromMm(v);
+        var footprint = new PcbComponent { Name = "CHIP" };
+        footprint.AddPad(new PcbPad { Designator = "1", Location = Mm(-1, 0), SizeTop = Mm(1, 1), SizeMiddle = Mm(1, 1), SizeBottom = Mm(1, 1), Layer = 1 });
+        // Three lines and an arc, drawn in no order, and a line on another layer.
+        footprint.AddTrack(new PcbTrack { Start = Mm(-2, -1), End = Mm(1, -1), Width = D(0.05), Layer = layers.TopLayer });
+        footprint.AddTrack(new PcbTrack { Start = Mm(1, 1), End = Mm(-2, 1), Width = D(0.05), Layer = layers.TopLayer });
+        footprint.AddArc(new PcbArc { Center = Mm(1, 0), Radius = D(1), StartAngle = 270, EndAngle = 90, Width = D(0.05), Layer = layers.TopLayer });
+        footprint.AddTrack(new PcbTrack { Start = Mm(-2, 1), End = Mm(-2, -1), Width = D(0.05), Layer = layers.TopLayer });
+        footprint.AddTrack(new PcbTrack { Start = Mm(-9, -9), End = Mm(9, 9), Width = D(0.05), Layer = 33 });
+        var body = new PcbComponentBody { StandoffHeight = D(0.1), OverallHeight = D(1.5), Layer = layers.TopLayer };
+        foreach (var p in new[] { Mm(-1.5, -0.5), Mm(1.5, -0.5), Mm(1.5, 0.5), Mm(-1.5, 0.5) }) body.AddPoint(p);
+        footprint.AddComponentBody(body);
+        board.PlaceFootprint(footprint, "C1", Mm(20, 10));
+
+        IPcbComponent part = board.Components[0];
+        void Reaches(double left, double bottom, double right, double top)
+        {
+            var loop = Assert.Single(part.Courtyard);
+            Assert.Equal(left, loop.Min(p => p.X).ToMm(), 2);
+            Assert.Equal(bottom, loop.Min(p => p.Y).ToMm(), 2);
+            Assert.Equal(right, loop.Max(p => p.X).ToMm(), 2);
+            Assert.Equal(top, loop.Max(p => p.Y).ToMm(), 2);
+        }
+        Reaches(18, 9, 22, 11);
+        var solid = Assert.Single(part.Solids);
+        Assert.Equal((PcbSide.Top, 0.1, 1.5), (solid.Side, Math.Round(solid.Bottom.ToMm(), 3), Math.Round(solid.Top.ToMm(), 3)));
+
+        part.RotateBy(90);
+        part.MoveTo(Mm(30, 10));
+        Reaches(29, 8, 31, 12);
+        part.Flip();
+        Assert.Equal((32, 90.0), (part.Layer, part.Rotation));
+        Assert.Equal(PcbSide.Bottom, Assert.Single(part.Solids).Side);
+        part = RoundTrip(board).Components[0];
+        Reaches(29, 8, 31, 12);
     }
 
     [SkippableFact]

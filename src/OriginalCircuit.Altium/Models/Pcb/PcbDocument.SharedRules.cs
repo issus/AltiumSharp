@@ -73,7 +73,9 @@ public sealed partial class PcbDocument
                     WithinPairs = m.CheckNetsInDiffPair, BetweenPairs = m.CheckDiffPairVsDiffPair,
                 };
             case PcbComponentClearanceRule c:
-                return new PcbRuleConstraint.ComponentClearance(c.Gap);
+                return new PcbRuleConstraint.ComponentClearance(c.Gap) { VerticalGap = c.VerticalGap };
+            case PcbHeightRule h:
+                return new PcbRuleConstraint.ComponentHeight(h.MinHeight, h.MaxHeight);
             case PcbSupplyNetsRule s:
                 return new PcbRuleConstraint.Supply(s.Voltage);
             case PcbUnRoutedNetRule:
