@@ -123,6 +123,31 @@ public sealed partial class PcbDocument
         _rules.Add(altium);
     }
 
+    void IPcbDocument.ChangeDesignRule(string name, PcbRuleConstraint constraint)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(constraint);
+        var index = new PcbRuleIndex(this);
+        var altium = RuleFor(constraint, index);
+        var at = _rules.FindIndex(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase) && string.Equals(r.RuleKind, altium.RuleKind, StringComparison.OrdinalIgnoreCase));
+        if (at < 0) throw new ArgumentException($"The board has no {altium.RuleKind} rule named {name}.", nameof(name));
+        // Only the settings the two limits differ in are changed, so that what the shared form does not state stays.
+        var old = _rules[at];
+        var before = SettingsOf(RuleFor(ConstraintOf(old, index), index));
+        var after = SettingsOf(altium);
+        var settings = (old.IsModeled ? old.ParametersToWrite() : old.RawParametersToWrite()).ToList();
+        foreach (var key in before.Keys.Union(after.Keys, StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.Equals(before.GetValueOrDefault(key), after.GetValueOrDefault(key), StringComparison.Ordinal)) continue;
+            var i = settings.FindIndex(s => string.Equals(s.Key, key, StringComparison.OrdinalIgnoreCase));
+            if (!after.TryGetValue(key, out var value)) { if (i >= 0) settings.RemoveAt(i); }
+            else if (i >= 0) settings[i] = new(settings[i].Key, value);
+            else settings.Add(new(key, value));
+        }
+        _rules[at] = PcbRule.From(old.RuleKind, settings);
+        _rules[at].RawLeader = old.RawLeader;
+    }
+
     bool IPcbDocument.RemoveDesignRule(string name) => _rules.RemoveAll(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)) > 0;
 
     // The Altium rule that states a limit, with its kind and settings; ConstraintOf the other way round.

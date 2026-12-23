@@ -121,6 +121,30 @@ public sealed class PcbPourTests
     }
 
     [Fact]
+    public void Pouring_some_polygons_leaves_the_copper_of_the_others_and_keeps_clear_of_it()
+    {
+        var board = Board();
+        var vin = Polygon(board, "VIN", 32, 8, 8, 14, 12);
+        vin.RemoveDead = false;
+        vin.PourIndex = 1;
+        var gnd = Polygon(board, "GND", 32, 1, 1, 29, 14);
+        gnd.PourIndex = 0;
+        board.Pour(vin);
+        var kept = Assert.Single(board.Regions);
+
+        Assert.NotEmpty(board.Pour([gnd]));
+
+        Assert.Contains(kept, board.Regions);
+        Assert.False(Covered(board, gnd, Mm(11, 10)));
+        Assert.False(Covered(board, gnd, Mm(14.1, 10)));
+        Assert.True(Covered(board, gnd, Mm(14.5, 10)));
+
+        var count = board.Regions.Count;
+        Assert.Throws<ArgumentException>(() => board.Pour([gnd, new PcbPolygon()]));
+        Assert.Equal(count, board.Regions.Count);
+    }
+
+    [Fact]
     public void A_poured_board_saves_each_piece_with_the_twin_Altium_writes()
     {
         var board = Board();

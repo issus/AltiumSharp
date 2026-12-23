@@ -154,13 +154,11 @@ public sealed partial class PcbDocument
         return arc;
     }
 
-    IPcbVia IPcbDocument.CreateVia(CoordPoint location, Coord diameter, Coord holeSize, int startLayer, int endLayer, string? netName)
+    IPcbVia IPcbDocument.CreateVia(CoordPoint location, Coord diameter, Coord holeSize, int startLayer, int endLayer, string? netName, IPcbVia? like)
     {
-        var via = new PcbVia
-        {
-            Location = location, Diameter = diameter, HoleSize = holeSize, StartLayer = startLayer, EndLayer = endLayer,
-            Net = netName, NetIndex = NetIndexFor(netName),
-        };
+        var via = (like as PcbVia)?.CopyOfSettings() ?? new PcbVia();
+        (via.Location, via.Diameter, via.HoleSize, via.StartLayer, via.EndLayer) = (location, diameter, holeSize, startLayer, endLayer);
+        (via.Net, via.NetIndex) = (netName, NetIndexFor(netName));
         AddVia(via);
         return via;
     }
@@ -231,14 +229,17 @@ public sealed partial class PcbDocument
         return corners;
     }
 
-    IPcbZone IPcbDocument.CreateZone(IReadOnlyList<PcbOutlineEdge> outline, int layer, string? netName, string? name, int pourOrder)
+    IPcbZone IPcbDocument.CreateZone(IReadOnlyList<PcbOutlineEdge> outline, int layer, string? netName, string? name, int pourOrder, IPcbZone? like)
     {
-        var polygon = new PcbPolygon { Layer = layer, Net = netName, Name = name, PourIndex = pourOrder };
+        var polygon = (like as PcbPolygon)?.CopyOfSettings() ?? new PcbPolygon();
+        (polygon.Layer, polygon.Net, polygon.Name, polygon.PourIndex) = (layer, netName, name, pourOrder);
         polygon.SetOutline(outline);
         if (netName is not null) GetOrAddNet(netName);
         AddPolygon(polygon);
         return polygon;
     }
+
+    bool IPcbDocument.RemoveZone(IPcbZone zone) => zone is PcbPolygon polygon && RemovePolygon(polygon);
 
     void IPcbDocument.CreateKeepout(IReadOnlyList<CoordPoint> outline, IReadOnlyList<int> layers, bool blocksTracks, bool blocksVias, bool blocksPours)
     {

@@ -308,7 +308,8 @@ public sealed class PcbVia : IPcbVia
     /// Per-layer diameter values (32 entries, one per signal layer).
     /// Used when Mode is TopMiddleBottom or FullStack.
     /// </summary>
-    public Coord[] Diameters { get; } = new Coord[32];
+    public Coord[] Diameters => _diameters;
+    private Coord[] _diameters = new Coord[32];
 
     private Guid _identityGuid = Guid.NewGuid();
 
@@ -373,6 +374,17 @@ public sealed class PcbVia : IPcbVia
     /// Creates a fluent builder for a new via.
     /// </summary>
     public static ViaBuilder Create() => new();
+
+    // Another via with this one's settings, to be given a place, sizes and a net of its own.
+    internal PcbVia CopyOfSettings()
+    {
+        var copy = (PcbVia)MemberwiseClone();
+        copy._identityGuid = Guid.NewGuid();
+        copy.IsIdentityGuidSet = false;
+        (copy.UniqueId, copy.NetAsRead, copy.ComponentIndex, copy.UnionIndex) = (null, null, -1, 0);
+        copy._diameters = Mode == 0 ? new Coord[32] : (Coord[])_diameters.Clone();   // one diameter for all layers, or each its own
+        return copy;
+    }
 }
 
 /// <summary>

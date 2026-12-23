@@ -1225,7 +1225,7 @@ string name = PcbLayerNames.Of(2);                                    // "Mid-La
 | `FindClearanceRule(a, b)` | The Clearance rule between two primitives |
 | `PcbClearanceRule.GapBetween(a, b)` | The rule's gap for two primitives: its clearance-matrix (`ObjectClearances`) entry for their kinds, or `Gap` |
 | `AddRuleFirst(rule)` | Adds a rule at priority 1 of its kind (others move down), with its kind, a unique name and a fresh id |
-| `IPcbDocument.DesignRules`, `AddDesignRule(rule)`, `RemoveDesignRule(name)` | The rules in the format-neutral form (`PcbDesignRule`), to read, or to carry to a board of another format |
+| `IPcbDocument.DesignRules`, `AddDesignRule(rule)`, `ChangeDesignRule(name, limit)`, `RemoveDesignRule(name)` | The rules in the format-neutral form (`PcbDesignRule`), to read, change, or carry to a board of another format |
 | `ApplyRules(ruleSet)` | Applies a `PcbRuleSet`: replaces the board's rule of the same kind and scopes, or adds one (scoped rules above the board's, `All` rules below) |
 | `PcbRule.Copy()` | A copy of a rule, not on any board, every value and unmodeled key kept |
 
@@ -1293,6 +1293,7 @@ board.RemovePour(gnd);                                 // its copper only
 |--------|-------------|
 | `Pour(polygon)` | Pours a solid polygon: clear of other nets (Clearance rules), the board edge, keepouts and polygon cutouts; its net's pads and vias joined by the PolygonConnect rule (`Relief`, `Direct`, `NoConnect`); its net's other copper poured over (`PourOverStyle` 1) or avoided (0); then narrow necks, dead copper and small islands removed as the polygon says. Replaces its earlier copper; throws `NotSupportedException` for a hatched polygon |
 | `PourAll()` | Removes every pour's copper, then pours each polygon (not hidden, keepout or outline-only) in `PourIndex` order |
+| `Pour(polygons)` | Pours several again in `PourIndex` order, as `PourAll` does; the copper of the others stays and is kept clear of |
 | `RemovePour(polygon)` | Removes a polygon's copper (regions and their twins); returns how many |
 
 A new `PcbPolygon` has Altium's settings for a new polygon: `PourOver` with `PourOverStyle` 1, `RemoveDead`,

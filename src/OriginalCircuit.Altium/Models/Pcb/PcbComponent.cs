@@ -512,6 +512,10 @@ public sealed partial class PcbComponent : IPcbComponent
 
     CoordPoint IPcbComponent.Location => new(X, Y);
 
+    // "\SHEETSYM\COMPONEN": Altium's ids of the sheet symbols from the top sheet down, then of the component. A repeated sheet
+    // symbol has the channel's number before its id.
+    IReadOnlyList<string> IPcbComponent.SchematicPath => SourceUniqueId?.Split('\\', StringSplitOptions.RemoveEmptyEntries) ?? [];
+
     /// <inheritdoc />
     public IReadOnlyList<IPcbTrack> Tracks => _tracks;
 

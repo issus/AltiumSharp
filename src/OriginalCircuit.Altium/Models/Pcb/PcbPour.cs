@@ -39,14 +39,33 @@ public sealed partial class PcbDocument
     /// <exception cref="NotSupportedException">A polygon to pour is hatched: only solid pours are made. Nothing is
     /// changed.</exception>
     public IReadOnlyList<PcbRegion> PourAll()
+        => PourInTurn(_polygons, _polygons.ToHashSet());
+
+    /// <summary>
+    /// Pours some of the board's polygons again, as <see cref="PourAll"/> does all: their copper goes, then each is poured in
+    /// pour order, clear of those poured before it and of the copper the others have, which stays as it is.
+    /// </summary>
+    /// <param name="polygons">The polygons. Those <see cref="PourAll"/> passes over are passed over here.</param>
+    /// <returns>The pieces of copper poured.</returns>
+    /// <exception cref="ArgumentException">A polygon is not on the board. Nothing is changed.</exception>
+    /// <exception cref="NotSupportedException">A polygon to pour is hatched: only solid pours are made. Nothing is changed.</exception>
+    public IReadOnlyList<PcbRegion> Pour(IEnumerable<PcbPolygon> polygons)
+    {
+        ArgumentNullException.ThrowIfNull(polygons);
+        var some = polygons.ToHashSet();
+        if (some.Any(p => !_polygons.Contains(p))) throw new ArgumentException("A polygon is not on this board.", nameof(polygons));
+        return PourInTurn(_polygons.Where(p => some.Contains(p) && !p.IsHidden).ToList(), some);
+    }
+
+    private List<PcbRegion> PourInTurn(IReadOnlyList<PcbPolygon> doomed, HashSet<PcbPolygon> wanted)
     {
         var index = new PcbRuleIndex(this);
         var copper = index.CopperLayers;
         var order = _polygons.Select((p, i) => (Polygon: p, Index: i))
-            .Where(x => !x.Polygon.IsHidden && !x.Polygon.IsKeepout && copper.Contains(x.Polygon.Layer) && !IsOutlineOnly(x.Polygon))
+            .Where(x => wanted.Contains(x.Polygon) && !x.Polygon.IsHidden && !x.Polygon.IsKeepout && copper.Contains(x.Polygon.Layer) && !IsOutlineOnly(x.Polygon))
             .OrderBy(x => x.Polygon.PourIndex).ThenBy(x => x.Index).ToList();
         foreach (var (polygon, _) in order) ThrowIfHatched(polygon);
-        foreach (var polygon in _polygons) RemovePour(polygon);
+        foreach (var polygon in doomed) RemovePour(polygon);
         var poured = new List<PcbRegion>();
         var shapes = PcbCopper.Shapes(this, index);   // the board's copper, with each pour's added as it is poured
         foreach (var (polygon, i) in order)

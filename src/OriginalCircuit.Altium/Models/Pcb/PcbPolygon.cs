@@ -23,7 +23,8 @@ public sealed class PcbPolygonVertex
 /// </summary>
 public sealed class PcbPolygon : IPcbZone
 {
-    private readonly List<CoordPoint> _vertices = new();
+    private List<CoordPoint> _vertices = new();
+    private List<PcbPolygonVertex> _outlineVertices = new();
 
     /// <summary>
     /// Polygon outline vertices (line points; projection of <see cref="OutlineVertices"/> X/Y).
@@ -31,7 +32,7 @@ public sealed class PcbPolygon : IPcbZone
     public IReadOnlyList<CoordPoint> Vertices => _vertices;
 
     /// <summary>Full per-vertex outline (line/arc with centers and angles), in source order.</summary>
-    public List<PcbPolygonVertex> OutlineVertices { get; } = new();
+    public List<PcbPolygonVertex> OutlineVertices => _outlineVertices;
 
     /// <summary>
     /// X location of the polygon.
@@ -411,14 +412,24 @@ public sealed class PcbPolygon : IPcbZone
     /// </summary>
     public Dictionary<string, string>? AdditionalParameters { get; set; }
 
-    /// <summary>
-    /// Adds a vertex to the polygon outline.
-    /// </summary>
     string? IPcbZone.NetName => string.IsNullOrEmpty(Net) ? null : Net;
     IReadOnlyList<int> IPcbZone.Layers => [Layer];
     IReadOnlyList<PcbOutlineEdge> IPcbZone.Outline => PcbBoardOutline.EdgesOf(this);
     int IPcbZone.PourOrder => PourIndex;
 
+    // Another polygon with this one's settings, not poured, to be given an outline, a layer and a net of its own.
+    internal PcbPolygon CopyOfSettings()
+    {
+        var copy = (PcbPolygon)MemberwiseClone();
+        (copy._vertices, copy._outlineVertices) = ([], []);
+        copy.AdditionalParameters = AdditionalParameters is { } more ? new Dictionary<string, string>(more, more.Comparer) : null;
+        (copy.UniqueId, copy.NetAsRead, copy.ComponentIndex, copy.UnionIndex, copy.Poured, copy.AreaSize) = (null, null, -1, 0, false, 0);
+        return copy;
+    }
+
+    /// <summary>
+    /// Adds a vertex to the polygon outline.
+    /// </summary>
     public void AddVertex(CoordPoint point) => _vertices.Add(point);
 
     /// <summary>

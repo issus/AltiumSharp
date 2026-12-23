@@ -72,6 +72,60 @@ public sealed class PcbSharedBoardTests
     }
 
     [Fact]
+    public void A_new_via_or_zone_can_take_the_settings_of_another()
+    {
+        var altium = AltiumLibrary.CreateBlankPcbDoc();
+        altium.AddVia(new PcbVia { Location = P(1, 1), Diameter = Mm(0.6), HoleSize = Mm(0.3), Net = "A", IsTentingTop = true, IsTentingBottom = true, SolderMaskExpansion = Mm(0.04) });
+        var pour = new PcbPolygon { Name = "First", Layer = 1, Net = "A", RemoveDead = false, NeckWidthThreshold = Mm(0.3), Poured = true };
+        pour.SetOutline([PcbOutlineEdge.Line(P(0, 0)), PcbOutlineEdge.Line(P(10, 0)), PcbOutlineEdge.Line(P(10, 10))]);
+        altium.AddPolygon(pour);
+        IPcbDocument board = altium;
+
+        board.CreateVia(P(4, 1), Mm(0.5), Mm(0.25), 1, 32, "B", board.Vias[0]);
+        board.CreateZone([PcbOutlineEdge.Line(P(20, 0)), PcbOutlineEdge.Line(P(30, 0)), PcbOutlineEdge.Line(P(30, 10)), PcbOutlineEdge.Line(P(20, 10))], 32, "B", "Second", 1, board.Zones[0]);
+
+        var read = RoundTrip(altium);
+        var (first, second) = ((PcbVia)read.Vias[0], (PcbVia)read.Vias[1]);
+        Assert.Equal((P(4, 1), Mm(0.5), Mm(0.25), "B"), (second.Location, second.Diameter, second.HoleSize, second.Net));
+        Assert.Equal((true, true, Mm(0.04)), (second.IsTentingTop, second.IsTentingBottom, second.SolderMaskExpansion));
+        Assert.Equal((P(1, 1), Mm(0.6), "A"), (first.Location, first.Diameter, first.Net));
+        Assert.NotEqual(first.IdentityGuid, second.IdentityGuid);
+        var zones = read.Polygons;
+        Assert.Equal(("Second", 32, "B", false, Mm(0.3)), (zones[1].Name, zones[1].Layer, zones[1].Net, zones[1].RemoveDead, zones[1].NeckWidthThreshold));
+        Assert.Equal((3, 4), (((IPcbZone)zones[0]).Outline.Count, ((IPcbZone)zones[1]).Outline.Count));
+
+        board = read;
+        Assert.True(board.RemoveZone(board.Zones[0]));
+        Assert.Equal("Second", Assert.Single(board.Zones).Name);
+    }
+
+    [Fact]
+    public void Changing_a_rules_limit_leaves_the_rest_of_it()
+    {
+        var altium = AltiumLibrary.CreateBlankPcbDoc();
+        altium.AddRuleFirst(new PcbClearanceRule { Name = "Tight", Scope1Expression = "InNet('A')", Gap = Mm(0.2), GenericClearance = Mm(0.2), Comment = "by hand", NetScope = "DifferentNets" });
+        IPcbDocument board = altium;
+        var before = altium.Rules.Single(r => r.Name == "Tight");
+        var (id, count) = (before.UniqueId, altium.Rules.Count);
+
+        board.ChangeDesignRule("tight", new PcbRuleConstraint.Clearance(Mm(0.1)));
+
+        var after = Assert.IsType<PcbClearanceRule>(RoundTrip(altium).Rules.Single(r => r.Name == "Tight"));
+        Assert.Equal((Mm(0.1), "InNet('A')", "by hand", 1, id), (after.Gap, after.Scope1Expression, after.Comment, after.Priority, after.UniqueId));
+        Assert.Equal(count, altium.Rules.Count);
+        Assert.Throws<ArgumentException>(() => board.ChangeDesignRule("Tight", new PcbRuleConstraint.HoleToHole(Mm(0.2))));
+        Assert.Throws<ArgumentException>(() => board.ChangeDesignRule("None", new PcbRuleConstraint.Clearance(Mm(0.2))));
+    }
+
+    [Fact]
+    public void A_part_gives_its_way_through_the_schematic()
+    {
+        IPcbComponent part = new PcbComponent { SourceUniqueId = @"\2AJGDNMSC\ZJXGWSJC" };
+        Assert.Equal(["2AJGDNMSC", "ZJXGWSJC"], part.SchematicPath);
+        Assert.Empty(((IPcbComponent)new PcbComponent()).SchematicPath);
+    }
+
+    [Fact]
     public void Pours_and_keepouts_are_areas_with_layers()
     {
         var altium = AltiumLibrary.CreateBlankPcbDoc();
