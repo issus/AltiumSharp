@@ -94,6 +94,67 @@ internal abstract class PcbScope
     // The scope in the format-neutral form.
     public abstract PcbRuleScope ToShared(PcbRuleIndex index);
 
+    // Whether the text is a query, though it may use terms this library does not evaluate.
+    public virtual bool IsQuery => true;
+
+    // The format-neutral scope as Altium's query, or a NotSupportedException when there is none.
+    public static string QueryOf(PcbRuleScope scope, PcbRuleIndex index)
+    {
+        // Every part of a joined scope that is itself joined goes in brackets.
+        string Part(PcbRuleScope s) => s is PcbRuleScope.And or PcbRuleScope.Or or PcbRuleScope.Not ? $"({QueryOf(s, index)})" : QueryOf(s, index);
+        switch (scope)
+        {
+            case PcbRuleScope.All: return "All";
+            case PcbRuleScope.Not n: return "Not " + Part(n.Inner);
+            case PcbRuleScope.And a: return $"{Part(a.Left)} And {Part(a.Right)}";
+            case PcbRuleScope.Or o: return $"{Part(o.Left)} Or {Part(o.Right)}";
+            case PcbRuleScope.Unknown u:
+                return Parse(u.Text).IsQuery ? u.Text : throw new NotSupportedException($"The scope '{u.Text}' is not an Altium query.");
+            case PcbRuleScope.Test { Kind: PcbScopeTest.Layer or PcbScopeTest.ExistsOnLayer } t:
+            {
+                // By the name the layer has here; another format's name for it is replaced by Altium's.
+                var word = t.Kind == PcbScopeTest.Layer ? "OnLayer" : "ExistsOnLayer";
+                if (t.Name is { } name && index.LayersNamed(name).Length > 0) return Call(word, name);
+                if (t.Layers.Count == 0) throw new NotSupportedException($"The board has no layer '{t.Name}'.");
+                var each = string.Join(" Or ", t.Layers.Select(l => Call(word, PcbLayerNames.Of(l))));
+                return t.Layers.Count == 1 ? each : $"({each})";
+            }
+            case PcbRuleScope.Test { Kind: PcbScopeTest.Zone } t: return t.Name is null ? "InPoly" : Call("InNamedPolygon", t.Name);
+            case PcbRuleScope.Test t:
+                return t.Kind switch
+                {
+                    PcbScopeTest.Net => Call("InNet", t.Name),
+                    PcbScopeTest.NetClass => Call("InNetClass", t.Name),
+                    PcbScopeTest.DifferentialPair => Call("InDifferentialPair", t.Name),
+                    PcbScopeTest.DifferentialPairClass => Call("InDifferentialPairClass", t.Name),
+                    PcbScopeTest.Component => Call("InComponent", t.Name),
+                    PcbScopeTest.ComponentClass => Call("InComponentClass", t.Name),
+                    PcbScopeTest.Footprint => Call("HasFootprint", t.Name),
+                    PcbScopeTest.PadClass => Call("InPadClass", t.Name),
+                    PcbScopeTest.AnyComponent => "InAnyComponent",
+                    PcbScopeTest.Track => "IsTrack",
+                    PcbScopeTest.Arc => "IsArc",
+                    PcbScopeTest.Via => "IsVia",
+                    PcbScopeTest.Pad => "IsPad",
+                    PcbScopeTest.SmdPad => "IsSMTPin",
+                    PcbScopeTest.ThroughHolePad => "IsThruPin",
+                    PcbScopeTest.Fill => "IsFill",
+                    PcbScopeTest.Region => "IsRegion",
+                    PcbScopeTest.Text => "IsText",
+                    PcbScopeTest.IsComponent => "IsComponent",
+                    PcbScopeTest.Keepout => "IsKeepOut",
+                    _ => throw new NotSupportedException($"Altium has no test for {t.Kind}."),
+                };
+            default: throw new NotSupportedException($"Altium has no scope like {scope}.");
+        }
+
+        // A query's text is between single quotes, with no way to have one inside; a bar would end the rule's field.
+        static string Call(string word, string? name) =>
+            string.IsNullOrEmpty(name) ? throw new NotSupportedException($"{word} needs a name.")
+            : name.AsSpan().ContainsAny('\'', '|') ? throw new NotSupportedException($"Altium cannot name {name} in a rule.")
+            : $"{word}('{name}')";
+    }
+
     private sealed class Const(bool value) : PcbScope
     {
         public override bool? Matches(PcbScopeSubject s, PcbRuleIndex i) => value;
@@ -101,11 +162,12 @@ internal abstract class PcbScope
         public override PcbRuleScope ToShared(PcbRuleIndex i) => value ? new PcbRuleScope.All() : new PcbRuleScope.Not(new PcbRuleScope.All());
     }
 
-    private sealed class Unknown(string term) : PcbScope
+    private sealed class Unknown(string term, string text, bool isQuery) : PcbScope
     {
+        public override bool IsQuery => isQuery;
         public override bool? Matches(PcbScopeSubject s, PcbRuleIndex i) => null;
         public override string? Unsupported => term;
-        public override PcbRuleScope ToShared(PcbRuleIndex i) => new PcbRuleScope.Unknown(term);
+        public override PcbRuleScope ToShared(PcbRuleIndex i) => new PcbRuleScope.Unknown(text);
     }
 
     private sealed class Not(PcbScope inner) : PcbScope
@@ -173,8 +235,8 @@ internal abstract class PcbScope
             "ispolygon" or "ispoly" => s.Kind == "Polygon",
             "istext" => s.Kind == "Text",
             "iscomponent" => s.Kind == "Component",
-            "issmdpad" => s.Kind == "Pad" && s.Pad is { } sp && sp.HoleSize.ToRaw() == 0,
-            "isthrupad" or "isthruholepad" => s.Kind == "Pad" && s.Pad is { } p && p.HoleSize.ToRaw() > 0,
+            "issmtpin" or "issmdpad" => s.Kind == "Pad" && s.Pad is { } sp && sp.HoleSize.ToRaw() == 0,
+            "isthrupin" or "isthrupad" or "isthruholepad" => s.Kind == "Pad" && s.Pad is { } p && p.HoleSize.ToRaw() > 0,
             _ => null,
         };
 
@@ -200,8 +262,8 @@ internal abstract class PcbScope
                 "isarc" => PcbScopeTest.Arc,
                 "isvia" => PcbScopeTest.Via,
                 "ispad" => PcbScopeTest.Pad,
-                "issmdpad" => PcbScopeTest.SmdPad,
-                "isthrupad" or "isthruholepad" => PcbScopeTest.ThroughHolePad,
+                "issmtpin" or "issmdpad" => PcbScopeTest.SmdPad,
+                "isthrupin" or "isthrupad" or "isthruholepad" => PcbScopeTest.ThroughHolePad,
                 "isfill" => PcbScopeTest.Fill,
                 "isregion" => PcbScopeTest.Region,
                 "istext" => PcbScopeTest.Text,
@@ -220,7 +282,7 @@ internal abstract class PcbScope
             "all", "innet", "innetclass", "indifferentialpair", "indifferentialpairclass", "incomponent", "incomponentclass",
             "hasfootprint", "inanycomponent", "inpadclass", "onlayer", "existsonlayer", "inpoly", "inpolygon", "innamedpolygon",
             "iskeepout", "istrack", "isarc", "isvia", "ispad", "isfill", "isregion", "ispolygon", "ispoly", "istext", "iscomponent",
-            "issmdpad", "isthrupad", "isthruholepad",
+            "issmtpin", "isthrupin", "issmdpad", "isthrupad", "isthruholepad",
         };
         public static readonly HashSet<string> NeedsArgument = new(StringComparer.Ordinal)
         {
@@ -240,11 +302,11 @@ internal abstract class PcbScope
             {
                 var scope = ParseOr();
                 SkipSpace();
-                return _pos == text.Length ? scope : new Unknown(text);
+                return _pos == text.Length ? scope : new Unknown(text, text, false);
             }
             catch (FormatException)
             {
-                return new Unknown(text);
+                return new Unknown(text, text, false);
             }
         }
 
@@ -289,9 +351,32 @@ internal abstract class PcbScope
                     if (!Symbol(")")) throw new FormatException();
                 }
             }
-            if (!Term.Known.Contains(name) || (Term.NeedsArgument.Contains(name) && argument is null))
-                return new Unknown(word);
-            return new Term(name, argument);
+            var known = Term.Known.Contains(name) && (argument is not null || !Term.NeedsArgument.Contains(name));
+            // A comparison, such as CompPinCount < 5 or IsVia = True.
+            if (Comparison() is { } comparison)
+            {
+                var value = ReadValue();
+                if (!known || comparison is not ("=" or "<>") || !bool.TryParse(value, out var truth))
+                    return new Unknown(word, text[start.._pos].Trim(), true);
+                return truth == (comparison == "=") ? new Term(name, argument) : new Not(new Term(name, argument));
+            }
+            return known ? new Term(name, argument) : new Unknown(word, text[start.._pos].Trim(), true);
+        }
+
+        private string? Comparison()
+        {
+            foreach (var symbol in new[] { "<=", ">=", "<>", "<", ">", "=" })
+                if (Symbol(symbol)) return symbol;
+            return null;
+        }
+
+        private string ReadValue()
+        {
+            SkipSpace();
+            if (_pos < text.Length && text[_pos] is '\'' or '"') return ReadLiteral();
+            var start = _pos;
+            while (_pos < text.Length && (char.IsLetterOrDigit(text[_pos]) || text[_pos] is '.' or '-' or '_')) _pos++;
+            return _pos > start ? text[start.._pos] : throw new FormatException();
         }
 
         private string ReadLiteral()

@@ -1198,11 +1198,12 @@ string name = PcbLayerNames.Of(2);                                    // "Mid-La
 
 | Member | Description |
 |--------|-------------|
-| `ScopeMatches(scope, primitive)` | Evaluates `All`, `InNet`, `InNetClass`, `InDifferentialPair(Class)`, `InComponent(Class)`, `HasFootprint`, `InPadClass`, `OnLayer`, `ExistsOnLayer`, `Is*` kinds, `InPoly`, `InNamedPolygon`, `IsKeepOut`, `InAnyComponent` with `AND`/`OR`/`NOT`; other terms throw `NotSupportedException` |
+| `ScopeMatches(scope, primitive)` | Evaluates `All`, `InNet`, `InNetClass`, `InDifferentialPair(Class)`, `InComponent(Class)`, `HasFootprint`, `InPadClass`, `OnLayer`, `ExistsOnLayer`, `Is*` kinds, `InPoly`, `InNamedPolygon`, `IsKeepOut`, `InAnyComponent` with `AND`/`OR`/`NOT` and `= True`/`= False`; other terms throw `NotSupportedException` |
 | `FindRule<TRule>(primitive)` | The rule of a one-object kind (Width, RoutingVias, PolygonConnect, PlaneConnect, ...) that applies; rules with unknown terms are passed over |
 | `FindClearanceRule(a, b)` | The Clearance rule between two primitives |
 | `PcbClearanceRule.GapBetween(a, b)` | The rule's gap for two primitives: its clearance-matrix (`ObjectClearances`) entry for their kinds, or `Gap` |
 | `AddRuleFirst(rule)` | Adds a rule at priority 1 of its kind (others move down), with its kind, a unique name and a fresh id |
+| `IPcbDocument.DesignRules`, `AddDesignRule(rule)`, `RemoveDesignRule(name)` | The rules in the format-neutral form (`PcbDesignRule`), to read, or to carry to a board of another format |
 | `ApplyRules(ruleSet)` | Applies a `PcbRuleSet`: replaces the board's rule of the same kind and scopes, or adds one (scoped rules above the board's, `All` rules below) |
 | `PcbRule.Copy()` | A copy of a rule, not on any board, every value and unmodeled key kept |
 

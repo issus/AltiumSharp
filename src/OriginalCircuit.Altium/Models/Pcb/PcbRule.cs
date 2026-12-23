@@ -108,8 +108,45 @@ public class PcbRule
     /// </summary>
     public PcbRule Copy()
     {
-        var ordered = IsModeled ? ParametersToWrite() : (RawParametersOrdered ?? ToParameters().ToList()).ToList();
-        var copy = Create(RuleKind);
+        var copy = From(RuleKind, IsModeled ? ParametersToWrite() : RawParametersToWrite());
+        copy.RawLeader = RawLeader;
+        return copy;
+    }
+
+    /// <summary>
+    /// A rule not modeled, as written: the parameters it was read with, in their order, with the name, scopes, priority
+    /// and whatever else of the common header has been changed since.
+    /// </summary>
+    internal List<KeyValuePair<string, string>> RawParametersToWrite()
+    {
+        if (RawParametersOrdered is not { Count: > 0 } read) return ToParameters().ToList();
+        var asRead = new PcbRule();
+        var parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in read) parameters[key] = value;
+        Serialization.Readers.PcbDocReader.DecodeUnicodeParameters(parameters);
+        asRead.ReadCommonHeader(parameters);
+        var before = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        asRead.WriteCommonHeader((k, v) => before[k] = v);
+        var pairs = read.ToList();
+        WriteCommonHeader((key, value) =>
+        {
+            if (before[key] == value) return;
+            var at = pairs.FindIndex(p => p.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
+            var pair = new KeyValuePair<string, string>(key, value);
+            if (at >= 0) pairs[at] = pair; else pairs.Add(pair);
+            // Text beyond ASCII is also given as its character codes, which count before the plain text.
+            pairs.RemoveAll(p => p.Key.Equals("UNICODE__" + key, StringComparison.OrdinalIgnoreCase));
+            if (value.All(c => c <= 127)) return;
+            if (!pairs.Exists(p => p.Key.Equals("UNICODE", StringComparison.OrdinalIgnoreCase))) pairs.Insert(0, new KeyValuePair<string, string>("UNICODE", "EXISTS"));
+            pairs.Add(new KeyValuePair<string, string>("UNICODE__" + key, string.Join(',', value.Select(c => (int)c))));
+        });
+        return pairs;
+    }
+
+    /// <summary>A rule of a kind from its parameters in order.</summary>
+    internal static PcbRule From(string kind, List<KeyValuePair<string, string>> ordered)
+    {
+        var copy = Create(kind);
         copy.Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in ordered) copy.Parameters[key] = value;
         copy.ReadCommonHeader(copy.Parameters);
@@ -120,7 +157,6 @@ public class PcbRule
             copy.SourceParametersOrdered = ordered;
         }
         else copy.RawParametersOrdered = ordered;
-        copy.RawLeader = RawLeader;
         return copy;
     }
 

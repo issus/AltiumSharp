@@ -201,4 +201,118 @@ public sealed class PcbSharedBoardTests
         Assert.Equal(Coord.FromMils(3.937), board.ImpedanceProfiles[1].ByLayer[32].Gap);
         Assert.Equal("SE-50R", Assert.IsType<PcbRuleConstraint.TrackWidth>(Assert.Single(board.DesignRules).Constraint).Profile);
     }
+
+    private static string Text(PcbRuleConstraint c) => c switch
+    {
+        PcbRuleConstraint.Other o => o.Kind + string.Join("|", o.Values.Where(v => v.Key is not ("UNIQUEID" or "PRIORITY" or "SCOPE1EXPRESSION" or "SCOPE2EXPRESSION")).OrderBy(v => v.Key).Select(v => v.Key + "=" + v.Value)),
+        PcbRuleConstraint.TrackWidth w => $"{w.Width} {Layers(w.ByLayer)}",
+        PcbRuleConstraint.PairGap g => $"{g.Gap} {Layers(g.ByLayer)} {Layers(g.WidthByLayer)} {g.MaxUncoupledLength}",
+        PcbRuleConstraint.RoutingLayers l => string.Join(",", l.Layers),
+        PcbRuleConstraint.Clearance k => $"{k.Gap} {k.IgnoresPadsInOneComponent} {string.Join(",", k.ByKind)}",
+        _ => c.ToString()!,
+    };
+
+    private static string Layers(IReadOnlyDictionary<int, PcbValueRange> byLayer) => string.Join(";", byLayer.OrderBy(e => e.Key).Select(e => $"{e.Key}:{e.Value}"));
+
+    [Fact]
+    public void Rules_can_be_given_through_the_shared_board()
+    {
+        var altium = AltiumLibrary.CreateBlankPcbDoc();
+        foreach (var r in altium.Rules.ToList()) altium.RemoveRule(r);
+        IPcbDocument board = altium;
+        board.AddClass(new PcbClass(PcbClassKind.Net, "50R", ["A", "B"]));
+        PcbRuleScope Is(PcbScopeTest kind, string? name = null) => new PcbRuleScope.Test(kind, name);
+        var signals = new PcbRuleScope.And(Is(PcbScopeTest.NetClass, "50R"), new PcbRuleScope.Not(new PcbRuleScope.Or(new PcbRuleScope.Test(PcbScopeTest.Layer, "F.Cu") { Layers = [1] }, Is(PcbScopeTest.Via))));
+        board.AddDesignRule(new PcbDesignRule("All", new PcbRuleConstraint.TrackWidth(new PcbValueRange(Mm(0.1), Mm(0.2), Mm(1))), new PcbRuleScope.All()));
+        board.AddDesignRule(new PcbDesignRule("50R", new PcbRuleConstraint.TrackWidth(new PcbValueRange(Coord.Zero, Mm(0.15), Coord.Zero)) { ByLayer = new Dictionary<int, PcbValueRange> { [32] = new(Mm(0.12), Mm(0.13), Mm(0.14)) } }, signals));
+        board.AddDesignRule(new PcbDesignRule("All", new PcbRuleConstraint.Clearance(Mm(0.1)) { ByKind = [new(PcbScopeTest.Track, PcbScopeTest.Pad, Mm(0.3))] }, new PcbRuleScope.All()) { SecondScope = Is(PcbScopeTest.ThroughHolePad) });
+        board.AddDesignRule(new PcbDesignRule("Layers", new PcbRuleConstraint.RoutingLayers([1]), new PcbRuleScope.All()) { Enabled = false });
+
+        // What Altium cannot state is refused, and nothing is added.
+        Assert.Throws<NotSupportedException>(() => board.AddDesignRule(new PcbDesignRule("X", new PcbRuleConstraint.FullyRouted(), new PcbRuleScope.Unknown("A.NetClass == 'x'"))));
+        Assert.Throws<NotSupportedException>(() => board.AddDesignRule(new PcbDesignRule("X", new PcbRuleConstraint.Other("courtyard", new Dictionary<string, string>()), new PcbRuleScope.All())));
+        Assert.Throws<NotSupportedException>(() => board.AddDesignRule(new PcbDesignRule("X", new PcbRuleConstraint.FullyRouted(), Is(PcbScopeTest.Net, "A'B"))));
+
+        var read = RoundTrip(altium);
+
+        // The later of two at the first place takes it; the name in use gets a number.
+        Assert.Equal([("All", "Width", 2), ("50R", "Width", 1), ("All_1", "Clearance", 1), ("Layers", "RoutingLayers", 1)], read.Rules.Select(r => (r.Name, r.RuleKind, r.Priority)));
+        Assert.Equal("InNetClass('50R') And (Not (OnLayer('Top Layer') Or IsVia))", read.Rules[1].Scope1Expression);
+        var narrow = Assert.IsType<PcbWidthRule>(read.FindRule<PcbWidthRule>(new PcbTrack { Net = "A", Layer = 32 }));
+        Assert.Equal(("50R", Mm(0.15), Mm(0.15)), (narrow.Name, narrow.MinLimit, narrow.MaxLimit));
+        Assert.Equal("All", read.FindRule<PcbWidthRule>(new PcbTrack { Net = "A", Layer = 1 })!.Name);
+        var pad = new PcbPad { Layer = 74, HoleSize = Mm(1) };
+        Assert.Equal(Mm(0.3), read.FindClearanceRule(new PcbTrack { Net = "A", Layer = 1 }, pad)!.GapBetween(new PcbTrack(), pad));
+        var layers = Assert.IsType<PcbRuleConstraint.RoutingLayers>(((IPcbDocument)read).DesignRules[3].Constraint);
+        Assert.Equal([1], layers.Layers);
+        Assert.False(read.Rules[3].Enabled);
+    }
+
+    [Theory]
+    [MemberData(nameof(Boards))]
+    public void A_boards_rules_come_through_the_shared_model_as_they_were(string path)
+    {
+        using var file = File.OpenRead(path);
+        var altium = (PcbDocument)new PcbDocReader().Read(file);
+        IPcbDocument board = altium;
+        var before = board.DesignRules;
+        foreach (var r in before) board.RemoveDesignRule(r.Name);
+        Assert.Empty(board.DesignRules);
+        foreach (var r in before) board.AddDesignRule(r);
+
+        var after = ((IPcbDocument)RoundTrip(altium)).DesignRules;
+
+        Assert.Equal(before.Select(r => (r.Name, r.Priority, r.Enabled)), after.Select(r => (r.Name, r.Priority, r.Enabled)));
+        Assert.Equal(before.Select(r => Text(r.Constraint)), after.Select(r => Text(r.Constraint)));
+        Assert.Equal(before.Select(r => PcbScope.QueryOf(r.Scope, new PcbRuleIndex(altium))), after.Select(r => PcbScope.QueryOf(r.Scope, new PcbRuleIndex(altium))));
+    }
+
+    private static string Root
+    {
+        get
+        {
+            var dir = AppContext.BaseDirectory;
+            while (dir is not null && !Directory.Exists(Path.Combine(dir, "TestData"))) dir = Path.GetDirectoryName(dir);
+            return dir ?? throw new DirectoryNotFoundException("TestData");
+        }
+    }
+
+    public static TheoryData<string> Boards()
+    {
+        var data = new TheoryData<string>();
+        foreach (var path in Directory.EnumerateFiles(Path.Combine(Root, "TestData"), "*.PcbDoc")) data.Add(path);
+        return data;
+    }
+
+    [Fact]
+    public void A_board_can_be_made_through_the_shared_model()
+    {
+        IPcbDocument board = AltiumLibrary.CreateBlankPcbDoc();
+        board.SetOutline(new PcbOutline([PcbOutlineEdge.Line(P(0, 0)), PcbOutlineEdge.Line(P(40, 0)), PcbOutlineEdge.Line(P(40, 20)), PcbOutlineEdge.Line(P(0, 20))],
+            [[PcbOutlineEdge.Arc(P(12, 10), P(10, 10)), PcbOutlineEdge.Arc(P(8, 10), P(10, 10))]]));
+        Assert.Same(board.AddNet("GND"), board.AddNet("GND"));
+        board.CreateDifferentialPair("USB", "USB_P", "USB_N");
+        board.AddClass(new PcbClass(PcbClassKind.Net, "Power", ["GND"]));
+        board.AddClass(new PcbClass(PcbClassKind.Net, "Power", ["GND", "5V"]));
+        board.AddClass(new PcbClass(PcbClassKind.DifferentialPair, "Fast", ["USB"]));
+        board.CreateZone([PcbOutlineEdge.Line(P(1, 1)), PcbOutlineEdge.Line(P(39, 1)), PcbOutlineEdge.Line(P(39, 19)), PcbOutlineEdge.Line(P(1, 19))], 1, "GND", "Ground", 3);
+        board.CreateKeepout([P(20, 5), P(25, 5), P(25, 8)], [1, 32]);
+        board.CreateKeepout([P(30, 5), P(35, 5), P(35, 8)], [32], blocksTracks: false, blocksPours: false);
+        Assert.Throws<ArgumentException>(() => board.CreateKeepout([P(30, 5), P(35, 5), P(35, 8)], [21]));
+
+        IPcbDocument read = RoundTrip((PcbDocument)board);
+
+        Assert.Equal(["GND", "USB_P", "USB_N"], read.Nets.Select(n => n.Name));
+        Assert.Equal(("USB", "USB_P", "USB_N"), read.DifferentialPairs.Select(p => (p.Name, p.PositiveNetName, p.NegativeNetName)).Single());
+        Assert.Equal(["GND", "5V"], read.Classes.Single(c => c.Name == "Power").Members);
+        Assert.Equal(PcbClassKind.DifferentialPair, read.Classes.Single(c => c.Name == "Fast").Kind);
+        Assert.Equal(4, read.Outline!.Edges.Count);
+        var cutout = Assert.Single(read.Outline.Cutouts);
+        Assert.All(cutout, e => Assert.Equal(2, double.Hypot(e.Start.X.ToMm() - 10, e.Start.Y.ToMm() - 10), 3));
+        Assert.Contains(cutout, e => Math.Abs(e.Start.Y.ToMm() - 12) < 0.05);
+        Assert.Contains(cutout, e => Math.Abs(e.Start.Y.ToMm() - 8) < 0.05);
+        var zone = Assert.Single(read.Zones);
+        Assert.Equal(("Ground", "GND", 1, 3), (zone.Name, zone.NetName, zone.Layers.Single(), zone.PourOrder));
+        Assert.Equal([(2, true, true, true), (1, false, true, false)], read.Keepouts.Select(k => (k.Layers.Count, k.BlocksTracks, k.BlocksVias, k.BlocksPours)));
+    }
 }

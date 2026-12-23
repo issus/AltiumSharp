@@ -165,5 +165,99 @@ public sealed partial class PcbDocument
         return via;
     }
 
+    IPcbNet IPcbDocument.AddNet(string name) => _nets[GetOrAddNet(name)];
+
+    IPcbDifferentialPair IPcbDocument.CreateDifferentialPair(string name, string positiveNetName, string negativeNetName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        GetOrAddNet(positiveNetName);
+        GetOrAddNet(negativeNetName);
+        var pair = new PcbDifferentialPair { Name = name, PositiveNetName = positiveNetName, NegativeNetName = negativeNetName };
+        AddDifferentialPair(pair);
+        return pair;
+    }
+
+    void IPcbDocument.AddClass(PcbClass pcbClass)
+    {
+        ArgumentNullException.ThrowIfNull(pcbClass);
+        var kind = pcbClass.Kind switch
+        {
+            PcbClassKind.Net => PcbRuleIndex.NetClass,
+            PcbClassKind.Component => PcbRuleIndex.ComponentClass,
+            PcbClassKind.Pad => PcbRuleIndex.PadClass,
+            PcbClassKind.DifferentialPair => PcbRuleIndex.PairClass,
+            _ => throw new NotSupportedException($"Altium has no class of {pcbClass.Kind}."),
+        };
+        var own = _classes.Find(c => c.Kind == kind && string.Equals(c.Name, pcbClass.Name, StringComparison.OrdinalIgnoreCase));
+        if (own is { SuperClass: true }) return;   // "All Nets" and the like have every object as it is
+        if (own is null) AddClass(own = new PcbObjectClass { Kind = kind, Name = pcbClass.Name });
+        own.Members.Clear();
+        own.Members.AddRange(pcbClass.Members);
+    }
+
+    void IPcbDocument.SetOutline(PcbOutline outline)
+    {
+        ArgumentNullException.ThrowIfNull(outline);
+        // The cutouts first, so that one that cannot be made leaves the board as it was.
+        var cutouts = outline.Cutouts.Select(cutout =>
+        {
+            var region = new PcbRegion { Layer = MultiLayer, Kind = 1, IsBoardCutout = true };
+            region.SetOutline(Corners(cutout));
+            return region;
+        }).ToList();
+        SetBoardOutline(outline.Edges);
+        _regions.RemoveAll(r => r.IsBoardCutout == true);
+        foreach (var cutout in cutouts) AddRegion(cutout);
+    }
+
+    // An outline's corners, its arcs as chords no more than the arc tolerance off them.
+    private static List<CoordPoint> Corners(IReadOnlyList<PcbOutlineEdge> edges)
+    {
+        var corners = new List<CoordPoint>();
+        for (var i = 0; i < edges.Count; i++)
+        {
+            corners.Add(edges[i].Start);
+            if (edges[i].Center is not { } center) continue;
+            var next = edges[(i + 1) % edges.Count].Start;
+            double Angle(CoordPoint p) => Math.Atan2((p.Y - center.Y).ToRaw(), (p.X - center.X).ToRaw()) * 180 / Math.PI;
+            var sweep = ((Angle(next) - Angle(edges[i].Start)) % 360 + 360) % 360;
+            if (edges[i].Clockwise) sweep -= 360;
+            if (sweep == 0) sweep = 360;
+            var radius = double.Hypot((edges[i].Start.X - center.X).ToRaw(), (edges[i].Start.Y - center.Y).ToRaw());
+            var step = radius > PcbCopper.ArcTolerance ? 2 * Math.Acos(1 - PcbCopper.ArcTolerance / radius) * 180 / Math.PI : 90;
+            var count = Math.Max(2, (int)Math.Ceiling(Math.Abs(sweep) / step));
+            for (var k = 1; k < count; k++) corners.Add(edges[i].Start.RotateAround(center, sweep * k / count));
+        }
+        return corners;
+    }
+
+    IPcbZone IPcbDocument.CreateZone(IReadOnlyList<PcbOutlineEdge> outline, int layer, string? netName, string? name, int pourOrder)
+    {
+        var polygon = new PcbPolygon { Layer = layer, Net = netName, Name = name, PourIndex = pourOrder };
+        polygon.SetOutline(outline);
+        if (netName is not null) GetOrAddNet(netName);
+        AddPolygon(polygon);
+        return polygon;
+    }
+
+    void IPcbDocument.CreateKeepout(IReadOnlyList<CoordPoint> outline, IReadOnlyList<int> layers, bool blocksTracks, bool blocksVias, bool blocksPours)
+    {
+        ArgumentNullException.ThrowIfNull(outline);
+        ArgumentNullException.ThrowIfNull(layers);
+        if (outline.Count < 3) throw new ArgumentException("A keepout needs at least three corners.", nameof(outline));
+        if (!blocksTracks && !blocksVias && !blocksPours) throw new ArgumentException("A keepout must keep something out.");
+        // As Keepouts reads them: the Keep-Out Layer closes every copper layer, and the bits are vias, tracks and pours,
+        // with those of pads (8 and 16) when all is closed.
+        var copper = new PcbRuleIndex(this).CopperLayers;
+        if (layers.FirstOrDefault(l => !copper.Contains(l), -1) is >= 0 and var other) throw new ArgumentException($"Layer {other} is not one of the board's copper layers.", nameof(layers));
+        var bits = blocksTracks && blocksVias && blocksPours ? 31 : (blocksVias ? 1 : 0) | (blocksTracks ? 2 : 0) | (blocksPours ? 4 : 0);
+        foreach (var layer in copper.All(layers.Contains) ? [KeepOutLayer] : layers.Distinct().ToArray())
+        {
+            var region = new PcbRegion { Layer = layer, IsKeepout = true, KeepoutRestrictions = bits };
+            region.SetOutline(outline);
+            AddRegion(region);
+        }
+    }
+
     private ushort NetIndexFor(string? netName) => netName is null ? (ushort)0xFFFF : GetOrAddNet(netName);
 }

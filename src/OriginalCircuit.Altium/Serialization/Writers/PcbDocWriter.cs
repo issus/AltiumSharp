@@ -351,10 +351,7 @@ public sealed class PcbDocWriter
             else
             {
                 var sb = new System.Text.StringBuilder();
-                if (rule.RawParametersOrdered is { Count: > 0 } ordered)
-                    foreach (var kvp in ordered) sb.Append('|').Append(kvp.Key).Append('=').Append(kvp.Value);
-                else
-                    foreach (var kvp in rule.ToParameters()) sb.Append('|').Append(kvp.Key).Append('=').Append(kvp.Value);
+                foreach (var kvp in rule.RawParametersToWrite()) sb.Append('|').Append(kvp.Key).Append('=').Append(kvp.Value);
                 text = sb.ToString();
             }
 

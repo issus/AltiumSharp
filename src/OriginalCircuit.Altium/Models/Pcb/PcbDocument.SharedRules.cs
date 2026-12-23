@@ -1,3 +1,4 @@
+using System.Globalization;
 using OriginalCircuit.Eda.Enums;
 using OriginalCircuit.Eda.Models.Pcb;
 using OriginalCircuit.Eda.Primitives;
@@ -25,6 +26,9 @@ public sealed partial class PcbDocument
     {
         switch (rule)
         {
+            // A distance between parts of one net is not what the shared Clearance is.
+            case PcbClearanceRule when string.Equals(rule.NetScope, "SameNet", StringComparison.OrdinalIgnoreCase):
+                return new PcbRuleConstraint.Other(rule.RuleKind, SettingsOf(rule));
             // The distance to the board's edge is a rule of its own kind with a clearance rule's settings.
             case PcbClearanceRule c when string.Equals(rule.RuleKind, "BoardOutlineClearance", StringComparison.OrdinalIgnoreCase):
                 return new PcbRuleConstraint.EdgeClearance(c.LargestGap);
@@ -39,14 +43,14 @@ public sealed partial class PcbDocument
             case PcbWidthRule w:
                 return new PcbRuleConstraint.TrackWidth(new PcbValueRange(w.MinLimit, w.PreferredWidth, w.MaxLimit))
                 {
-                    ByLayer = ByLayer(w.LayerWidths, "WIDTH", index),
+                    ByLayer = Filled(ByLayer(w.LayerWidths, "WIDTH", index), w.MinLimit, w.PreferredWidth, w.MaxLimit),
                     Impedance = w is { ImpedanceProfileDriven: true, ImpedanceProfileValue: > 0 } ? w.ImpedanceProfileValue : null,
                     Profile = w.ImpedanceProfileDriven ? ProfileName(w.ImpedanceProfileId) : null,
                 };
             case PcbDiffPairsRoutingRule d:
                 return new PcbRuleConstraint.PairGap(new PcbValueRange(d.MinLimit, d.MostFreqGap, d.MaxLimit))
                 {
-                    ByLayer = ByLayer(d.LayerValues, "GAP", index),
+                    ByLayer = Filled(ByLayer(d.LayerValues, "GAP", index), d.MinLimit, d.MostFreqGap, d.MaxLimit),
                     WidthByLayer = ByLayer(d.LayerValues, "WIDTH", index),
                     MaxUncoupledLength = d.HasMaxUncoupledLength ? d.MaxUncoupledLength : null,
                     Impedance = d is { ImpedanceProfileDriven: true, ImpedanceProfileValue: > 0 } ? d.ImpedanceProfileValue : null,
@@ -81,9 +85,169 @@ public sealed partial class PcbDocument
             case PcbUnRoutedNetRule:
                 return new PcbRuleConstraint.FullyRouted();
             default:
-                return new PcbRuleConstraint.Other(rule.RuleKind, rule.ToParameters());
+                return new PcbRuleConstraint.Other(rule.RuleKind, SettingsOf(rule));
         }
     }
+
+    private static Dictionary<string, string> SettingsOf(PcbRule rule)
+    {
+        var settings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in rule.IsModeled ? rule.ParametersToWrite() : rule.RawParametersToWrite()) settings[key] = value;
+        return settings;
+    }
+
+    // Altium leaves out a layer's value where it is the rule's own.
+    private static Dictionary<int, PcbValueRange> Filled(Dictionary<int, PcbValueRange> byLayer, Coord min, Coord preferred, Coord max) =>
+        byLayer.ToDictionary(e => e.Key, e => new PcbValueRange(
+            e.Value.Min > Coord.Zero ? e.Value.Min : min,
+            e.Value.Preferred > Coord.Zero ? e.Value.Preferred : preferred,
+            e.Value.Max > Coord.Zero ? e.Value.Max : max));
+
+    void IPcbDocument.AddDesignRule(PcbDesignRule rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        ArgumentException.ThrowIfNullOrEmpty(rule.Name);
+        if (rule.Name.Contains('|')) throw new NotSupportedException($"Altium cannot have a rule named {rule.Name}.");
+        var index = new PcbRuleIndex(this);
+        var (scope, second) = (PcbScope.QueryOf(rule.Scope, index), PcbScope.QueryOf(rule.SecondScope, index));
+        var altium = RuleFor(rule.Constraint, index);
+        altium.Scope1Expression = scope;
+        altium.Scope2Expression = second;
+        altium.Enabled = rule.Enabled;
+        altium.Priority = Math.Max(1, rule.Priority);
+        altium.UniqueId = AltiumUniqueId.New();
+        altium.Name = FreeRuleName(rule.Name);
+        var sameKind = _rules.Where(r => string.Equals(r.RuleKind, altium.RuleKind, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (sameKind.Exists(r => r.Priority == altium.Priority))
+            foreach (var later in sameKind.Where(r => r.Priority >= altium.Priority)) later.Priority++;
+        _rules.Add(altium);
+    }
+
+    bool IPcbDocument.RemoveDesignRule(string name) => _rules.RemoveAll(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)) > 0;
+
+    // The Altium rule that states a limit, with its kind and settings; ConstraintOf the other way round.
+    private PcbRule RuleFor(PcbRuleConstraint constraint, PcbRuleIndex index)
+    {
+        PcbRule rule = constraint switch
+        {
+            PcbRuleConstraint.Clearance c => new PcbClearanceRule
+            {
+                Gap = c.Gap, GenericClearance = c.Gap, NetScope = "DifferentNets", IgnorePadToPadClearanceInFootprint = c.IgnoresPadsInOneComponent,
+                ObjectClearances = string.Join(';', c.ByKind.SelectMany(k => MatrixKinds(k.First).SelectMany(first => MatrixKinds(k.Second)
+                    .Select(other => $"ClearanceObj_{first}-ClearanceObj_{other}:{k.Gap.ToRaw().ToString(CultureInfo.InvariantCulture)}"))).Distinct()),
+            },
+            PcbRuleConstraint.EdgeClearance e => new PcbClearanceRule { RuleKind = "BoardOutlineClearance", Gap = e.Gap, GenericClearance = e.Gap, NetScope = "DifferentNets" },
+            PcbRuleConstraint.TrackWidth w => WidthRule(w),
+            PcbRuleConstraint.PairGap g => PairRule(g),
+            PcbRuleConstraint.ViaSize { Diameter: var d, Hole: var h } when (Whole(d), Whole(h)) is var (dw, hw) => new PcbRoutingViasRule
+            {
+                MinWidth = dw.Min, Width = dw.Preferred, MaxWidth = dw.Max, MinHoleWidth = hw.Min, HoleWidth = hw.Preferred, MaxHoleWidth = hw.Max,
+            },
+            PcbRuleConstraint.RoutingLayers l => LayersRule(l),
+            PcbRuleConstraint.HoleToHole h => new PcbHoleToHoleClearanceRule { Gap = h.Gap, AllowStackedMicrovias = true },
+            PcbRuleConstraint.HoleSize h => new PcbHoleSizeRule { AbsoluteValues = true, MinLimit = h.Min, MaxLimit = h.Max, MinPercent = 20, MaxPercent = 80 },
+            PcbRuleConstraint.AnnularRing a => new PcbMinimumAnnularRingRule { MinimumRing = a.Width },
+            PcbRuleConstraint.Length l => new PcbLengthRule { MinLimit = l.Min, MaxLimit = l.Max },
+            PcbRuleConstraint.MatchedLength m => new PcbMatchedLengthsRule
+            {
+                Tolerance = m.Tolerance, UseDelayUnits = m.DelayTolerance is not null, DelayTolerance = m.DelayTolerance ?? 0,
+                CheckOthers = m.BetweenNets, CheckNetsInDiffPair = m.WithinPairs, CheckDiffPairVsDiffPair = m.BetweenPairs,
+            },
+            PcbRuleConstraint.ComponentClearance c => new PcbComponentClearanceRule { Gap = c.Gap, VerticalGap = c.VerticalGap ?? c.Gap, CollisionCheckMode = 3 },
+            PcbRuleConstraint.ComponentHeight h => new PcbHeightRule { MinHeight = h.Min, MaxHeight = h.Max, PreferredHeight = h.Max },
+            PcbRuleConstraint.Supply s => new PcbSupplyNetsRule { Voltage = s.Voltage },
+            PcbRuleConstraint.FullyRouted => new PcbUnRoutedNetRule(),
+            // Another kind of Altium rule, with its settings as they were. Altium crashes on a rule of a kind it does not know.
+            PcbRuleConstraint.Other o when PcbRuleLeaders.TryGet(o.Kind, out _) && o.Values.GetValueOrDefault("RULEKIND") == o.Kind => PcbRule.From(o.Kind, o.Values.ToList()),
+            PcbRuleConstraint.Other o => throw new NotSupportedException($"Altium has no rule of the kind {o.Kind}."),
+            _ => throw new NotSupportedException($"Altium has no rule for {constraint}."),
+        };
+        if (rule.RuleKind.Length == 0) rule.RuleKind = KindOf(rule)!;
+        return rule;
+
+        // What a range leaves out is its preferred value, or the nearest it gives.
+        static PcbValueRange Whole(PcbValueRange r)
+        {
+            var preferred = r.Preferred > Coord.Zero ? r.Preferred : r.Min > Coord.Zero ? r.Min : r.Max;
+            return new PcbValueRange(r.Min > Coord.Zero ? r.Min : preferred, preferred, r.Max > Coord.Zero ? r.Max : preferred);
+        }
+
+        void Layers(List<KeyValuePair<string, Coord>> values, IReadOnlyDictionary<int, PcbValueRange> byLayer, string what)
+        {
+            // Altium gives widths and gaps for the signal layers only.
+            foreach (var (layer, range) in byLayer.Where(e => e.Key is >= 1 and <= 32).OrderBy(e => e.Key))
+            {
+                var name = layer == 1 ? "TOPLAYER" : layer == 32 ? "BOTTOMLAYER" : $"MIDLAYER{layer - 1}";
+                var whole = Whole(range);
+                values.Add(new($"{name}_MIN{what}", whole.Min));
+                values.Add(new($"{name}_MAX{what}", whole.Max));
+                values.Add(new($"{name}_PREF{what}", whole.Preferred));
+            }
+        }
+
+        PcbWidthRule WidthRule(PcbRuleConstraint.TrackWidth w)
+        {
+            var whole = Whole(w.Width);
+            var id = ProfileId(w.Profile);
+            var result = new PcbWidthRule
+            {
+                MinLimit = whole.Min, PreferredWidth = whole.Preferred, MaxLimit = whole.Max,
+                HasImpedanceProfile = id is not null, ImpedanceProfileDriven = id is not null, ImpedanceProfileId = id ?? "", ImpedanceProfileValue = w.Impedance ?? 0,
+            };
+            if (id is not null && w.Impedance is { } ohms) (result.HasImpedance, result.MinImpedance, result.MaxImpedance, result.FavoredImpedance) = (true, ohms, ohms, ohms);
+            Layers(result.LayerWidths, w.ByLayer, "WIDTH");
+            return result;
+        }
+
+        PcbDiffPairsRoutingRule PairRule(PcbRuleConstraint.PairGap g)
+        {
+            var whole = Whole(g.Gap);
+            var id = ProfileId(g.Profile);
+            var result = new PcbDiffPairsRoutingRule
+            {
+                MinLimit = whole.Min, MostFreqGap = whole.Preferred, MaxLimit = whole.Max,
+                HasMaxUncoupledLength = g.MaxUncoupledLength is not null, MaxUncoupledLength = g.MaxUncoupledLength ?? Coord.Zero,
+                HasImpedanceProfile = id is not null, ImpedanceProfileDriven = id is not null, ImpedanceProfileId = id ?? "", ImpedanceProfileValue = g.Impedance ?? 0,
+            };
+            Layers(result.LayerValues, g.ByLayer, "GAP");
+            Layers(result.LayerValues, g.WidthByLayer, "WIDTH");
+            return result;
+        }
+
+        // Every signal layer Altium has is named; one this board is without stays open, as Altium's own rule has it.
+        PcbRoutingLayersRule LayersRule(PcbRuleConstraint.RoutingLayers l)
+        {
+            var result = new PcbRoutingLayersRule();
+            for (var layer = 1; layer <= 32; layer++)
+                result.LayerEnabled.Add(new(layer == 1 ? "TOP LAYER" : layer == 32 ? "BOTTOM LAYER" : $"MID LAYER {layer - 1}",
+                    l.Layers.Contains(layer) || !index.CopperLayers.Contains(layer)));
+            return result;
+        }
+    }
+
+    // The board's own id of the impedance profile of a name; null when it has none, and the widths then stand by themselves.
+    private string? ProfileId(string? name)
+    {
+        for (var i = 0; name is not null && Board6($"V9_IMPEDANCEPROFILE{i}_ID") is { } id; i++)
+            if (string.Equals(name, id, StringComparison.OrdinalIgnoreCase) || string.Equals(name, Board6($"V9_IMPEDANCEPROFILE{i}_NAME"), StringComparison.OrdinalIgnoreCase))
+                return id;
+        return null;
+    }
+
+    private static string[] MatrixKinds(PcbScopeTest kind) => kind switch
+    {
+        PcbScopeTest.Track => ["Track"],
+        PcbScopeTest.Arc => ["Arc"],
+        PcbScopeTest.Via => ["Via"],
+        PcbScopeTest.ThroughHolePad => ["THPad"],
+        PcbScopeTest.SmdPad => ["SMDPad"],
+        PcbScopeTest.Pad => ["SMDPad", "THPad"],
+        PcbScopeTest.Fill => ["Fill"],
+        PcbScopeTest.Zone => ["Poly"],
+        PcbScopeTest.Region => ["Region"],
+        PcbScopeTest.Text => ["Text"],
+        _ => throw new NotSupportedException($"Altium's clearance matrix has no {kind}."),
+    };
 
     // The clearance matrix's kinds of object.
     private static PcbScopeTest? KindOf(string matrixKind) => matrixKind.ToUpperInvariant() switch

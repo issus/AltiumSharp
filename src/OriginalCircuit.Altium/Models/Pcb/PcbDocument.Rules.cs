@@ -12,7 +12,7 @@ public sealed partial class PcbDocument
     /// <param name="scope">The scope: <c>All</c>, <c>InNet</c>, <c>InNetClass</c>, <c>InDifferentialPair</c>,
     /// <c>InDifferentialPairClass</c>, <c>InComponent</c>, <c>InComponentClass</c>, <c>HasFootprint</c>, <c>InPadClass</c>,
     /// <c>OnLayer</c>, <c>ExistsOnLayer</c>, <c>IsTrack</c>, <c>IsArc</c>, <c>IsVia</c>, <c>IsPad</c>, <c>IsFill</c>,
-    /// <c>IsRegion</c>, <c>IsPolygon</c>, <c>IsText</c>, <c>IsSMDPad</c>, <c>IsThruPad</c>, <c>InPoly</c>,
+    /// <c>IsRegion</c>, <c>IsPolygon</c>, <c>IsText</c>, <c>IsSMTPin</c>, <c>IsThruPin</c>, <c>InPoly</c>,
     /// <c>InNamedPolygon</c>, <c>IsKeepOut</c> and <c>InAnyComponent</c>, joined by AND, OR, NOT and parentheses.</param>
     /// <param name="primitive">The primitive.</param>
     /// <exception cref="NotSupportedException">The scope uses a query term this library does not evaluate.</exception>
@@ -94,14 +94,20 @@ public sealed partial class PcbDocument
             rule.RuleKind = KindOf(rule) ?? throw new ArgumentException("Set the rule's RuleKind: a plain PcbRule has no kind of its own.", nameof(rule));
         var sameKind = _rules.Where(r => string.Equals(r.RuleKind, rule.RuleKind, StringComparison.OrdinalIgnoreCase)).ToList();
         var stem = string.IsNullOrEmpty(rule.Name) ? rule.RuleKind : rule.Name;
-        var name = stem;
-        for (var n = 1; _rules.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)); n++)
-            name = stem + "_" + n.ToString(CultureInfo.InvariantCulture);
-        rule.Name = name;
+        rule.Name = FreeRuleName(stem);
         if (string.IsNullOrEmpty(rule.UniqueId)) rule.UniqueId = AltiumUniqueId.New();
         foreach (var other in sameKind) other.Priority++;
         rule.Priority = 1;
         _rules.Add(rule);
+    }
+
+    // A name no rule has: the one given, or it with a number after it.
+    private string FreeRuleName(string stem)
+    {
+        var name = stem;
+        for (var n = 1; _rules.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)); n++)
+            name = stem + "_" + n.ToString(CultureInfo.InvariantCulture);
+        return name;
     }
 
     internal static string? KindOf(PcbRule rule) => rule switch
