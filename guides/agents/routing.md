@@ -5,6 +5,10 @@ routing tracks and vias from pad to pad, pouring polygons, and checking the resu
 connections, shorts and clearance errors before Altium Designer opens it. Start the board and place
 its parts as in [Boards](pcb-documents.md) and [Schematic to board](schematic-to-board.md).
 
+To lay out or route more than a few nets, use OriginalCircuit.Eda.Layout, which works on this library's boards: an autorouter,
+length tuning, placement, copying of repeated channels, and `eda-layout`, a command-line tool that checks a board and edits it
+from a list without any code.
+
 ## Design rules
 
 A board's rules (`board.Rules`) say how wide tracks are, what vias look like and how far apart copper
