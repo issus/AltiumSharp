@@ -136,9 +136,32 @@ public class SharedNetlistTests : IDisposable
         INetlist list = ProjectNetlistBuilder.Build(hierarchy);
 
         var component = Assert.Single(hierarchy.Components);
+        var drawn = Assert.Single(list.Parts);
+        Assert.Equal(("IC1", 2), (drawn.Designator, drawn.Pins.Count));
+        Assert.Equal(drawn.SchematicPath, drawn.Pins[0].SchematicPath);
         var pins = Assert.Single(list.Nets).Pins;
         Assert.Equal(2, pins.Count);
         Assert.All(pins, p => Assert.Equal(component.BoardUniqueIdPath, "\\" + string.Join('\\', p.SchematicPath)));
+    }
+
+    [Fact]
+    public void A_Part_Tells_What_The_Schematic_Says_Of_It()
+    {
+        var c1 = Part("C1", ("1", 0, 0), ("2", 500, 0));
+        c1.Comment = "=Capacitance";
+        c1.Description = "CAP CER 10UF 50V";
+        c1.AddParameter(new SchParameter { Name = "Capacitance", Value = "10 µF" });
+        var sheet = Sheet("Main.SchDoc", c1, Part("R1", ("1", 100, 0)), Wire((0, 0), (100, 0)));
+
+        foreach (INetlist list in new INetlist[] { SchematicNetlistBuilder.Build(sheet), ProjectNetlistBuilder.Build(ProjectHierarchy.Build(null, [sheet])) })
+        {
+            Assert.Equal(["C1", "R1"], list.Parts.Select(p => p.Designator).Order());
+            var part = list.Parts.Single(p => p.Designator == "C1");
+            Assert.Equal(("10 µF", "CAP CER 10UF 50V", "10 µF"), (part.Comment, part.Description, part.Parameter("CAPACITANCE")));
+            Assert.Contains("Capacitance", part.ParameterNames);
+            Assert.Null(part.Parameter("Voltage"));
+            Assert.Equal(["1", "2"], part.Pins.Select(p => p.PinDesignator).Order());                        // the one joined to nothing too
+        }
     }
 
     [Fact]

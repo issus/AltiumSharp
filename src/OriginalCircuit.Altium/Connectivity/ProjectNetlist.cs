@@ -1,4 +1,6 @@
+using OriginalCircuit.Altium.Connectivity.Internal;
 using OriginalCircuit.Altium.Diagnostics;
+using OriginalCircuit.Altium.Models.Project;
 using OriginalCircuit.Eda.Models.Nets;
 
 namespace OriginalCircuit.Altium.Connectivity;
@@ -71,14 +73,17 @@ public sealed class ProjectNetlist : INetlist
     private readonly Dictionary<string, SchematicNet> _byPhysicalKey;
     private readonly Dictionary<(int, string), SchematicNet> _byInstancePinKey;
     private readonly Dictionary<string, ProjectSheetInstance> _instanceByUidPath;
+    private readonly Lazy<IReadOnlyList<INetlistPart>> _parts;
 
     internal ProjectNetlist(
         IReadOnlyList<SchematicNet> nets,
         IReadOnlyList<NetPin> unconnectedPins,
         IReadOnlyList<ProjectSheetInstance> sheets,
         NetIdentifierScope scope,
-        IReadOnlyList<AltiumDiagnostic> diagnostics)
+        IReadOnlyList<AltiumDiagnostic> diagnostics,
+        ProjectHierarchy? hierarchy = null)
     {
+        _parts = new Lazy<IReadOnlyList<INetlistPart>>(() => hierarchy is null ? [] : NetlistPart.Of(hierarchy, nets, unconnectedPins));
         Nets = nets;
         UnconnectedPins = unconnectedPins;
         Sheets = sheets;
@@ -145,6 +150,8 @@ public sealed class ProjectNetlist : INetlist
     IReadOnlyList<INet> INetlist.Nets => Nets;
 
     IReadOnlyList<INetPin> INetlist.UnconnectedPins => UnconnectedPins;
+
+    IReadOnlyList<INetlistPart> INetlist.Parts => _parts.Value;
 
     IReadOnlyList<INetlistSheet> INetlist.Sheets => Sheets;
 

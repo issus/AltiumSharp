@@ -137,7 +137,7 @@ public static class ProjectNetlistBuilder
                 i.SymbolUidPath, i.ChannelName, i.ChannelIndex, i.IsRepeated))
             .ToList();
 
-        return new ProjectNetlist(result.Nets, result.Unconnected, publicSheets, scope, diagnostics);
+        return new ProjectNetlist(result.Nets, result.Unconnected, publicSheets, scope, diagnostics, hierarchy);
     }
 
     // Maps the hierarchy's sheet instances (parents first) onto the solver's, keeping the netlist's
