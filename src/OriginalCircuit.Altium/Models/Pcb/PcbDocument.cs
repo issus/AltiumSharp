@@ -144,6 +144,9 @@ public sealed partial class PcbDocument : IPcbDocument
     /// </summary>
     internal bool StoredIndexesUpToDate { get; set; } = true;
 
+    /// <summary>The drill table kept in <see cref="AdditionalStreams"/>, tied to the pads and vias it lists; null when there is none.</summary>
+    internal Serialization.PcbStoredIndexes.DrillTable? DrillTable { get; set; }
+
     /// <summary>The DRC marker storages kept in <see cref="AdditionalStreams"/>, by name, tied to their objects.</summary>
     internal Dictionary<string, Serialization.PcbStoredIndexes.MarkerStream> MarkerStreams { get; } = new(StringComparer.OrdinalIgnoreCase);
 

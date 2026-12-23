@@ -216,6 +216,99 @@ public sealed class PcbDocStoredIndexTests
         Assert.DoesNotContain("TClearanceViolation/Data", saved.AdditionalStreams!.Keys);
     }
 
+    // The drill table's storage: a tool for each size of hole, with the vias it drills.
+    private static byte[] DrillTable(params (string Size, int[] Pads, int[] Vias)[] tools)
+    {
+        var bytes = new List<byte>();
+        void Add(int v) => bytes.AddRange(BitConverter.GetBytes(v));
+        Add(-1);
+        Add(tools.Length);
+        foreach (var (size, pads, vias) in tools)
+        {
+            var text = Encoding.Latin1.GetBytes($"|HOLEMARK=20|OBJECTID={(pads.Length > 0 ? "Pad" : "Via")}|TOOLSIZE={size}\0");
+            Add(text.Length);
+            bytes.AddRange(text);
+            Add(pads.Length);
+            foreach (var i in pads) Add(i);
+            Add(vias.Length);
+            foreach (var i in vias) Add(i);
+        }
+        Add(0);
+        return [.. bytes];
+    }
+
+    [Fact]
+    public void The_drill_table_follows_the_holes()
+    {
+        var board = Board();   // vias 0 to 2 in the parts and 3 loose, all of 0.2 mm
+        var bigger = Via(9, 30, -1, 0.8);
+        bigger.HoleSize = Mm(0.4);
+        board.AddVia(bigger);
+        board.AdditionalStreams!["DrillManager/Header"] = BitConverter.GetBytes(1);
+        board.AdditionalStreams["DrillManager/Data"] = DrillTable(("7.874mil", [], [3, 0, 1, 2]), ("15.748mil", [], [4]));
+
+        // Unchanged, it is written back as it was, its order with it.
+        var read = Read(Write(board));
+        Assert.Equal(board.AdditionalStreams["DrillManager/Data"], read.AdditionalStreams!["DrillManager/Data"]);
+
+        // A part goes with its via, and a via is added.
+        read.RemoveComponent(Part(read, "IC0"));
+        read.AddVia(Via(6, 30, -1, 0.6));
+        Assert.Equal(DrillTable(("7.874mil", [], [2, 0, 1, 4]), ("15.748mil", [], [3])), Read(Write(read)).AdditionalStreams!["DrillManager/Data"]);
+
+        // A hole no tool is for: the table is left for Altium to make.
+        var odd = Via(7, 30, -1, 0.9);
+        odd.HoleSize = Mm(0.5);
+        read.AddVia(odd);
+        Assert.DoesNotContain("DrillManager/Data", Read(Write(read)).AdditionalStreams!.Keys);
+    }
+
+    [Fact]
+    public void A_board_tells_what_of_it_does_not_agree()
+    {
+        var board = Board();
+        Assert.Empty(board.VerifyIntegrity());
+        ((PcbPad)board.Pads[1]).NetIndex = 7;
+        ((PcbVia)board.Vias[0]).ComponentIndex = 9;
+        board.AddNet(new PcbNet { Name = "GND" });
+        board.AddNet(new PcbNet { Name = "GND" });
+        Assert.Equal(["Pads6", "Vias6", "Nets6"], board.VerifyIntegrity().Select(d => d.StreamName));
+
+        // A drill table that lists the wrong vias, as a copy left as read does.
+        board = Board();
+        board.AdditionalStreams!["DrillManager/Header"] = BitConverter.GetBytes(1);
+        board.AdditionalStreams["DrillManager/Data"] = DrillTable(("7.874mil", [], [0, 1, 2, 8]));
+        var file = Write(board);
+        Assert.Equal("DrillManager", Assert.Single(PcbDocument.VerifyFile(new MemoryStream(file))).StreamName);
+        Assert.Empty(PcbDocument.VerifyFile(new MemoryStream(Write(Read(file)))));
+    }
+
+    [Fact]
+    public void A_storage_nobody_knows_is_named_once_the_objects_have_moved()
+    {
+        var board = Board();
+        board.AdditionalStreams!["NewStorage/Data"] = [1, 2, 3, 4];
+        board.AdditionalStreams["LettersGeometry/Data"] = [1, 2, 3, 4];
+        board = Read(Write(board));
+        Assert.Empty(board.VerifyIntegrity());
+        board.AddVia(Via(6, 30, -1));   // the others keep their numbers, but the storage lacks the new one
+        Assert.Equal("NewStorage", Assert.Single(board.VerifyIntegrity()).StreamName);
+    }
+
+    [Fact]
+    public void Two_files_are_compared_stream_by_stream()
+    {
+        var board = Board();
+        var first = Write(board);
+        board.Vias[3].Location = new CoordPoint(Mm(6), Mm(30));
+        board.AdditionalStreams!["Extra/Data"] = [1, 2, 3];
+        var differences = AltiumFileComparison.Compare(new MemoryStream(first), new MemoryStream(Write(board)));
+        Assert.Contains(differences, d => d is { Path: "Vias6/Data", FirstDifference: > 0 } && d.FirstLength == d.SecondLength);
+        Assert.Contains(differences, d => d is { Path: "Extra/Data", FirstLength: null, SecondLength: 3 });
+        Assert.DoesNotContain(differences, d => d.Path.StartsWith("Pads6", StringComparison.Ordinal));
+        Assert.Empty(AltiumFileComparison.Compare(new MemoryStream(first), new MemoryStream(first)));
+    }
+
     [Fact]
     public void Custom_pads_are_listed_by_their_position()
     {
@@ -303,6 +396,8 @@ public sealed class PcbDocStoredIndexTests
         if (hasCopy) AssertInstancesAreTheVias(read);
         if (hasLinks) Assert.Equal(read.Pads.Count + read.Vias.Count, Links(read).Count);
         AssertCopiesAreTheBodies(read);
+        Assert.DoesNotContain(read.VerifyIntegrity(), d => d.Severity != OriginalCircuit.Eda.Enums.DiagnosticSeverity.Info && !board.VerifyIntegrity().Contains(d));
+        Assert.Equal(board.AdditionalStreams?.ContainsKey("DrillManager/Data"), read.AdditionalStreams?.ContainsKey("DrillManager/Data"));
     }
 
     private static class StreamEditor

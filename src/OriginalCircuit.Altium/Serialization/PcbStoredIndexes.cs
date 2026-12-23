@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using OriginalCircuit.Altium.Models.Pcb;
 using OriginalCircuit.Altium.Serialization.Writers;
+using OriginalCircuit.Eda.Primitives;
 
 namespace OriginalCircuit.Altium.Serialization;
 
@@ -16,10 +17,11 @@ namespace OriginalCircuit.Altium.Serialization;
 /// <item><c>PadViaCacheLibraryLinksSection</c>: for every pad, then every via, the index of its template in
 /// <c>PadViaLibraryCache</c>, which is the template whose id is the pad's or via's identity GUID.</item>
 /// <item><c>CustomShapes</c>: the index of each pad whose copper is a region.</item>
+/// <item><c>DrillManager</c>: the drill table's tools, each with the index of every pad and via it drills.</item>
 /// <item>The DRC markers (<c>T...Violation</c> and <c>WaivedViolations</c>): the objects and rule of each.</item>
 /// </list>
 /// The first three are written from the board as it is; one that still describes the board is written back byte
-/// for byte. Markers are tied to their objects by <see cref="Attach"/> after a read and numbered again on a save.
+/// for byte. Drill tools and markers are tied to their objects by <see cref="Attach"/> after a read and numbered again on a save.
 /// The formats are as found in every board of a set of 27 saved by Altium.
 /// </summary>
 internal static class PcbStoredIndexes
@@ -28,6 +30,7 @@ internal static class PcbStoredIndexes
     private const string TemplateLinks = "PadViaCacheLibraryLinksSection";
     private const string CustomShapes = "CustomShapes";
     private const string WaivedViolations = "WaivedViolations";
+    private const string DrillManager = "DrillManager";
 
     // A via record (321 bytes): an instance entry holds its first 21 bytes (header and location), then bytes
     // 31-73; the bytes between and after are those of the group's template.
@@ -46,6 +49,12 @@ internal static class PcbStoredIndexes
     /// <summary>A marker storage as read: its bytes, and its markers.</summary>
     internal sealed record MarkerStream(byte[] Source, List<Marker> Markers);
 
+    /// <summary>A tool of the drill table as read: its parameters, and the pads and vias it drills with the hole each then had.</summary>
+    internal sealed record DrillTool(byte[] Parameters, List<(PcbPad Pad, string Hole)> Pads, List<(PcbVia Via, string Hole)> Vias);
+
+    /// <summary>The drill table's storage as read: its bytes, and its tools; none when they did not describe the board.</summary>
+    internal sealed record DrillTable(byte[] Source, int Version, List<DrillTool>? Tools, byte[] Tail);
+
     private static bool IsMarkerStorage(string name) =>
         name.Length > 10 && name[0] == 'T' && name.EndsWith("Violation", StringComparison.OrdinalIgnoreCase);
 
@@ -60,6 +69,9 @@ internal static class PcbStoredIndexes
     {
         var upToDate = IsUpToDate(document);
         document.StoredIndexesUpToDate = upToDate;
+        document.RecordObjectBaseline();
+        if (document.AdditionalStreams?.TryGetValue(DrillManager + "/Data", out var drills) == true)
+            document.DrillTable = ReadDrillTable(document, drills);
 
         foreach (var (key, data) in document.AdditionalStreams ?? [])
         {
@@ -175,6 +187,13 @@ internal static class PcbStoredIndexes
             streams[TemplateLinks + "/Header"] = BitConverter.GetBytes(links.Length / TemplateLinkLength);
         }
 
+        if (document.DrillTable is { } table && streams.TryGetValue(DrillManager + "/Data", out var drills) && ReferenceEquals(drills, table.Source))
+        {
+            // Without the storage Altium makes the table again, so one that cannot be put right is left out.
+            if (BuildDrillTable(document, table) is { } rebuilt) streams[DrillManager + "/Data"] = rebuilt;
+            else RemoveStorage(streams, DrillManager);
+        }
+
         if (document.MarkerStreams.Count > 0)
         {
             var positions = Positions(document);
@@ -285,6 +304,132 @@ internal static class PcbStoredIndexes
         foreach (var key in streams.Keys.Where(k => k.StartsWith(name + "/", StringComparison.OrdinalIgnoreCase)).ToList())
             streams.Remove(key);
     }
+
+    // ----- DrillManager -----
+
+    private static readonly Regex ToolSize = new(@"\|TOOLSIZE=(?<mils>[\d.]+)mil", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static string HoleOf(PcbPad p) => $"{p.HoleSize.ToRaw()}/{(int)p.HoleType}/{p.HoleSlotLength}/{p.IsPlated}";
+
+    private static string HoleOf(PcbVia v) => $"{v.HoleSize.ToRaw()}/{v.StartLayer}-{v.EndLayer}/{v.IsPlated}";
+
+    // [i32 version][i32 tools], then for each tool [i32 length][parameters][i32 pads][i32 index in Pads6]...[i32 vias]
+    // [i32 index in Vias6]..., then four bytes. Null when the storage is not of that form.
+    private static DrillTable? ReadDrillTable(PcbDocument document, byte[] data)
+    {
+        var at = 0;
+        var fits = true;
+        int Next()
+        {
+            if (at + 4 > data.Length) { fits = false; return 0; }
+            at += 4;
+            return BitConverter.ToInt32(data, at - 4);
+        }
+        var version = Next();
+        var count = Next();
+        var tools = new List<DrillTool>();
+        var right = true;   // every index is of an object with the tool's hole
+        for (var t = 0; t < count && fits; t++)
+        {
+            var length = Next();
+            if (!fits || length < 0 || length > data.Length - at) return null;
+            var parameters = data.AsSpan(at, length).ToArray();
+            at += length;
+            var size = ToolSize.Match(Encoding.Latin1.GetString(parameters)) is { Success: true } m
+                ? double.Parse(m.Groups["mils"].Value, NumberStyles.Float, CultureInfo.InvariantCulture) : -1;
+            bool Fits(Coord hole) => size < 0 || Math.Abs(hole.ToMils() - size) < 0.01;
+            var tool = new DrillTool(parameters, [], []);
+            for (var n = Next(); n > 0 && fits; n--)
+            {
+                var i = Next();
+                if (i >= 0 && i < document.Pads.Count && document.Pads[i] is PcbPad p && Fits(p.HoleSize)) tool.Pads.Add((p, HoleOf(p)));
+                else right = false;
+            }
+            for (var n = Next(); n > 0 && fits; n--)
+            {
+                var i = Next();
+                if (i >= 0 && i < document.Vias.Count && document.Vias[i] is PcbVia v && Fits(v.HoleSize)) tool.Vias.Add((v, HoleOf(v)));
+                else right = false;
+            }
+            tools.Add(tool);
+        }
+        if (!fits) return null;
+        // The table lists every hole of the board, or none when it was never filled in.
+        var listed = tools.Sum(t => t.Pads.Count + t.Vias.Count);
+        right &= listed == 0 || listed == document.Pads.Cast<PcbPad>().Count(HasHole) + document.Vias.Count;
+        return new DrillTable(data, version, right ? tools : null, data[at..]);
+    }
+
+    private static bool HasHole(PcbPad p) => p.HoleSize > Coord.Zero;
+
+    // The drill table for the board as it is: each tool with the holes it had that are still as they were, and those
+    // added or changed with the tool of a hole like them. Null when a hole has no such tool.
+    private static byte[]? BuildDrillTable(PcbDocument document, DrillTable table)
+    {
+        if (table.Tools is not { } tools) return null;
+        if (tools.All(t => t.Pads.Count + t.Vias.Count == 0)) return table.Source;
+        var pads = Assign(document.Pads.Cast<PcbPad>().ToList(), HasHole, HoleOf, t => t.Pads);
+        var vias = Assign(document.Vias.Cast<PcbVia>().ToList(), _ => true, HoleOf, t => t.Vias);
+        if (pads is null || vias is null) return null;
+
+        using var ms = new MemoryStream();
+        void Add(int value) => ms.Write(BitConverter.GetBytes(value));
+        var used = Enumerable.Range(0, tools.Count).Where(t => pads[t].Count + vias[t].Count > 0 || tools[t].Pads.Count + tools[t].Vias.Count == 0).ToList();
+        Add(table.Version);
+        Add(used.Count);
+        foreach (var t in used)
+        {
+            Add(tools[t].Parameters.Length);
+            ms.Write(tools[t].Parameters);
+            Add(pads[t].Count);
+            foreach (var i in pads[t]) Add(i);
+            Add(vias[t].Count);
+            foreach (var i in vias[t]) Add(i);
+        }
+        ms.Write(table.Tail);
+        return ms.ToArray();
+
+        List<int>[]? Assign<T>(List<T> objects, Func<T, bool> drilled, Func<T, string> holeOf, Func<DrillTool, List<(T, string)>> of) where T : class
+        {
+            var positions = new Dictionary<T, int>(ReferenceEqualityComparer.Instance);
+            foreach (var o in objects) positions[o] = positions.Count;
+            var toolOf = new Dictionary<string, int>(StringComparer.Ordinal);
+            var result = tools.Select(_ => new List<int>()).ToArray();
+            var placed = new HashSet<T>(ReferenceEqualityComparer.Instance);
+            for (var t = 0; t < tools.Count; t++)
+                foreach (var (o, hole) in of(tools[t]))
+                {
+                    toolOf.TryAdd(hole, t);
+                    if (!positions.TryGetValue(o, out var i) || holeOf(o) != hole) continue;
+                    result[t].Add(i);
+                    placed.Add(o);
+                }
+            foreach (var o in objects.Where(o => drilled(o) && !placed.Contains(o)))
+            {
+                if (!toolOf.TryGetValue(holeOf(o), out var t)) return null;
+                result[t].Add(positions[o]);
+            }
+            return result;
+        }
+    }
+
+    // ----- What is not known -----
+
+    // Storages kept as read that hold nothing about the board's objects: fonts, glyph outlines, the editor's settings.
+    private static readonly HashSet<string> NoIndexes = new(StringComparer.OrdinalIgnoreCase)
+        { "EmbeddedFonts6", "LettersGeometry", "ConstraintManager", "Texts", "Textures", "ModelsNoEmbed", "Embeddeds6" };
+
+    /// <summary>
+    /// The storages kept as read that are not known to be free of indexes and have something in them: they may name objects
+    /// by their position in a list, which this library then does not keep right.
+    /// </summary>
+    public static IEnumerable<string> UnknownStorages(PcbDocument document) =>
+        (document.AdditionalStreams ?? []).Where(s => s.Value.Length > 0 && !s.Key.EndsWith("/Header", StringComparison.OrdinalIgnoreCase))
+            .Select(s => s.Key.Split('/')[0]).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(name => !NoIndexes.Contains(name) && !name.Equals(ViaInstancing, StringComparison.OrdinalIgnoreCase)
+                && !name.Equals(TemplateLinks, StringComparison.OrdinalIgnoreCase)
+                && !(name.Equals(DrillManager, StringComparison.OrdinalIgnoreCase) && document.DrillTable is not null)
+                && !document.MarkerStreams.ContainsKey(name));
 
     // ----- CustomShapes -----
 

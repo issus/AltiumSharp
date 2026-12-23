@@ -1325,6 +1325,14 @@ var compared = board.CheckCopper().CompareWith(altium);            // Both, Only
 if (report.StoppedAtLimit) Console.WriteLine($"Altium stopped after {report.Limit} violations");
 ```
 
+Check a file after saving it, and see what changed between two:
+
+```csharp
+foreach (var d in PcbDocument.VerifyFile("Board.PcbDoc")) Console.WriteLine(d.Message);   // empty when every list agrees
+foreach (var d in AltiumFileComparison.Compare("Before.PcbDoc", "After.PcbDoc")) Console.WriteLine(d);
+```
+
+
 The board must be the one that was checked, unchanged. Kinds only a report has are `MatchedLength`, `Length`,
 `ComponentClearance` and `Other` (such as solder mask slivers).
 

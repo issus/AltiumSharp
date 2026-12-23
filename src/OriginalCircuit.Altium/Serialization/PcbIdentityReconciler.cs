@@ -54,6 +54,9 @@ internal static class PcbIdentityReconciler
         _ => null,
     };
 
+    /// <summary>How many objects a board has of the kind a PrimitiveGuids entry names; null for a kind not kept here.</summary>
+    internal static int? CountOf(PcbDocument d, uint typeId) => GuidCollection(d, typeId)?.Count;
+
     // UniqueID / Extended PRIMITIVEOBJECTID token -> the collection whose nth element the ordinal addresses.
     internal static IReadOnlyList<object>? ObjectIdCollection(PcbDocument d, string objectId) => objectId switch
     {
