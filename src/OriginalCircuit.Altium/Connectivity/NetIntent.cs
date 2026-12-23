@@ -1,3 +1,7 @@
+using OriginalCircuit.Eda.Enums;
+using OriginalCircuit.Eda.Models.Nets;
+using OriginalCircuit.Eda.Primitives;
+
 namespace OriginalCircuit.Altium.Connectivity;
 
 /// <summary>The classified kind of a <see cref="NetIntent"/>.</summary>
@@ -52,7 +56,7 @@ public enum NetIntentSource
 /// <see cref="NetIntentKind"/> with best-effort parsed values. The raw name and value are always
 /// preserved for fidelity even when the value could not be parsed.
 /// </summary>
-public sealed class NetIntent
+public sealed class NetIntent : INetDirective
 {
     internal NetIntent(
         NetIntentKind kind,
@@ -103,6 +107,32 @@ public sealed class NetIntent
 
     /// <summary>The net-class name, when <see cref="Kind"/> is <see cref="NetIntentKind.NetClass"/>.</summary>
     public string? NetClass { get; internal init; }
+
+    NetDirectiveKind INetDirective.Kind => Kind switch
+    {
+        NetIntentKind.Impedance => NetDirectiveKind.Impedance,
+        NetIntentKind.Frequency => NetDirectiveKind.Frequency,
+        NetIntentKind.Voltage => NetDirectiveKind.Voltage,
+        NetIntentKind.DiffPair => NetDirectiveKind.DifferentialPair,
+        NetIntentKind.NetClass => NetDirectiveKind.NetClass,
+        NetIntentKind.LengthMatch => NetDirectiveKind.LengthMatch,
+        NetIntentKind.PcbRule => NetDirectiveKind.Rule,
+        _ => NetDirectiveKind.Other,
+    };
+
+    string INetDirective.Name => RawName;
+
+    string INetDirective.Value => RawValue;
+
+    double? INetDirective.Impedance => Ohms;
+
+    double? INetDirective.Frequency => Hz;
+
+    double? INetDirective.Voltage => Volts;
+
+    Coord? INetDirective.Length => LengthMm is { } mm ? Coord.FromMm(mm) : null;
+
+    double? INetDirective.Delay => DelaySeconds * 1e12;
 
     /// <inheritdoc />
     public override string ToString() => $"{Kind}: {RawName}={RawValue} ({Source})";

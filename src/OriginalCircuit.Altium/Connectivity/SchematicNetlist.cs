@@ -1,4 +1,5 @@
 using OriginalCircuit.Altium.Diagnostics;
+using OriginalCircuit.Eda.Models.Nets;
 
 namespace OriginalCircuit.Altium.Connectivity;
 
@@ -6,9 +7,10 @@ namespace OriginalCircuit.Altium.Connectivity;
 /// The reconstructed netlist for a single schematic document: the nets, the pins that could not be
 /// placed on any net, and any diagnostics raised while solving.
 /// </summary>
-public sealed class SchematicNetlist
+public sealed class SchematicNetlist : INetlist
 {
     private readonly Dictionary<string, SchematicNet> _byPinKey;
+    private readonly IReadOnlyList<ProjectSheetInstance> _sheets;
 
     internal SchematicNetlist(
         IReadOnlyList<SchematicNet> nets,
@@ -20,6 +22,7 @@ public sealed class SchematicNetlist
         UnconnectedPins = unconnectedPins;
         Diagnostics = diagnostics;
         SheetFileName = sheetFileName;
+        _sheets = [new ProjectSheetInstance(0, sheetFileName ?? string.Empty, null, Path.GetFileNameWithoutExtension(sheetFileName) ?? string.Empty, null, [], null, null, false)];
 
         _byPinKey = new Dictionary<string, SchematicNet>(StringComparer.OrdinalIgnoreCase);
         foreach (var net in nets)
@@ -47,4 +50,12 @@ public sealed class SchematicNetlist
     /// <param name="pinDesignator">The pin designator / number (e.g. <c>"3"</c>).</param>
     public SchematicNet? NetForPin(string componentDesignator, string pinDesignator) =>
         _byPinKey.TryGetValue($"{componentDesignator}.{pinDesignator}", out var net) ? net : null;
+
+    IReadOnlyList<INet> INetlist.Nets => Nets;
+
+    IReadOnlyList<INetPin> INetlist.UnconnectedPins => UnconnectedPins;
+
+    IReadOnlyList<INetlistSheet> INetlist.Sheets => _sheets;
+
+    INet? INetlist.NetOf(string designator, string pin) => NetForPin(designator, pin);
 }

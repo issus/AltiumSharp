@@ -291,6 +291,24 @@ foreach (var net in netlist.Nets.Where(n => n.PhysicalName != n.Name))
 - A single sheet's netlist (`SchematicNetlistBuilder`) has no channels: there `PhysicalName` is
   `Name` and `PhysicalDesignator` is `ComponentDesignator`.
 
+## Find the pins drawn together
+
+`pin.WireGroup` numbers the drawn pieces of the nets: pins with the same number are joined by wires on
+their sheet, or touch. Pins of one net with different numbers are joined by name alone (net labels,
+power ports, ports, harnesses or buses). A decoupling capacitor drawn at a supply pin is in that pin's
+group, and usually belongs beside it on the board.
+
+```csharp
+var supply = netlist.Nets.Single(n => n.PhysicalName == "GND");
+foreach (var drawn in supply.Pins.GroupBy(p => p.WireGroup))
+    Console.WriteLine($"{supply.Name}: {string.Join(" ", drawn.Select(p => p.PhysicalKey))}");
+```
+
+`ProjectNetlist` and `SchematicNetlist` are also an `INetlist` (`OriginalCircuit.Eda.Models.Nets`), for
+code that is not to depend on Altium. Names are those on the board there (`INet.Name` is `PhysicalName`,
+`INetPin.Designator` is `PhysicalDesignator`), and `INetPin.SchematicPath` equals the
+`IPcbComponent.SchematicPath` of the part on the board.
+
 ## Find unconnected pins and single-pin nets
 
 ```csharp

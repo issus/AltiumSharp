@@ -1,4 +1,6 @@
 using OriginalCircuit.Altium.Models.Sch;
+using OriginalCircuit.Eda.Enums;
+using OriginalCircuit.Eda.Models.Nets;
 
 namespace OriginalCircuit.Altium.Connectivity;
 
@@ -28,7 +30,7 @@ public enum NetScope
 /// One reconstructed net: a set of electrically-common pins, the primitives that joined them, the
 /// directives that apply to it, and its name / scope.
 /// </summary>
-public sealed class SchematicNet
+public sealed class SchematicNet : INet
 {
     private readonly List<NetPin> _pins;
     private readonly List<object> _sourcePrimitives;
@@ -51,6 +53,14 @@ public sealed class SchematicNet
         _pins = pins;
         _sourcePrimitives = sourcePrimitives;
         _intents = intents;
+        BoardNaming = scope switch
+        {
+            NetScope.Auto => NetNaming.None,
+            NetScope.Power => NetNaming.PowerSymbol,
+            NetScope.CrossSheetPort => NetNaming.Port,
+            NetScope.Harness => NetNaming.Bundle,
+            _ => NetNaming.Label,
+        };
     }
 
     /// <summary>The net name (explicit identifier, or a stable auto-generated name).</summary>
@@ -81,6 +91,24 @@ public sealed class SchematicNet
     /// <see cref="ProjectNetlist.Sheets"/> (and <c>ProjectHierarchy.Sheets</c>); one sheet for a sheet's own netlist.
     /// </summary>
     public IReadOnlyList<int> SheetInstanceIds { get; }
+
+    // What gives PhysicalName: it can differ from Scope, which is about Name.
+    internal NetNaming BoardNaming { get; set; }
+
+    string INet.Name => PhysicalName;
+
+    string INet.SchematicName => Name;
+
+    NetNaming INet.Naming => BoardNaming;
+
+    bool INet.HasPowerSymbol =>
+        _sourcePrimitives.Any(p => p is SchPowerObject or SchPin { IsHidden: true, HiddenNetName.Length: > 0 });
+
+    IReadOnlyList<INetPin> INet.Pins => _pins;
+
+    IReadOnlyList<int> INet.Sheets => SheetInstanceIds;
+
+    IReadOnlyList<INetDirective> INet.Directives => _intents;
 
     /// <summary>How the net acquired its identity / scope.</summary>
     public NetScope Scope { get; internal set; }

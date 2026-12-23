@@ -299,6 +299,11 @@ internal sealed class SheetGraph
 
         // Rule 3d: collinear overlapping conductor segments connect.
         ApplyCollinearOverlap(uf);
+
+        // What is joined so far is joined by drawing alone; names join more later.
+        foreach (var e in Elements)
+            if (e.NetPin is { } pin)
+                pin.WireGroup = uf.Find(e.Id);
     }
 
     private void ApplyCollinearOverlap(UnionFind uf)

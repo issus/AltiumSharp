@@ -1,9 +1,10 @@
 using OriginalCircuit.Altium.Diagnostics;
+using OriginalCircuit.Eda.Models.Nets;
 
 namespace OriginalCircuit.Altium.Connectivity;
 
 /// <summary>One instantiated sheet in a project's logical hierarchy.</summary>
-public sealed class ProjectSheetInstance
+public sealed class ProjectSheetInstance : INetlistSheet
 {
     internal ProjectSheetInstance(
         int id, string fileName, string? designator, string path, int? parentId,
@@ -52,15 +53,22 @@ public sealed class ProjectSheetInstance
 
     /// <summary>Whether this instance is one of several channels of the same sheet under its parent.</summary>
     public bool IsRepeated { get; }
+
+    int INetlistSheet.Index => Id;
+
+    int? INetlistSheet.Parent => ParentId;
+
+    IReadOnlyList<string> INetlistSheet.SchematicPath => SymbolUidPath;
 }
 
 /// <summary>
 /// The reconstructed netlist across a whole project hierarchy: per-sheet netlists merged through the
 /// port ↔ sheet-entry boundary, global power nets and the project's net-identifier scope.
 /// </summary>
-public sealed class ProjectNetlist
+public sealed class ProjectNetlist : INetlist
 {
     private readonly Dictionary<string, SchematicNet> _byPinKey;
+    private readonly Dictionary<string, SchematicNet> _byPhysicalKey;
     private readonly Dictionary<(int, string), SchematicNet> _byInstancePinKey;
     private readonly Dictionary<string, ProjectSheetInstance> _instanceByUidPath;
 
@@ -79,10 +87,12 @@ public sealed class ProjectNetlist
 
         _byPinKey = new Dictionary<string, SchematicNet>(StringComparer.OrdinalIgnoreCase);
         _byInstancePinKey = new Dictionary<(int, string), SchematicNet>();
+        _byPhysicalKey = new Dictionary<string, SchematicNet>(StringComparer.OrdinalIgnoreCase);
         foreach (var net in nets)
             foreach (var pin in net.Pins)
             {
                 _byPinKey[pin.Key] = net;
+                _byPhysicalKey[pin.PhysicalKey] = net;
                 _byInstancePinKey[(pin.SheetInstanceId, pin.Key)] = net;
             }
 
@@ -131,4 +141,13 @@ public sealed class ProjectNetlist
     /// </summary>
     public ProjectSheetInstance? FindInstanceByUidPath(IEnumerable<string> symbolUidPath) =>
         _instanceByUidPath.TryGetValue(UidKey(symbolUidPath), out var inst) ? inst : null;
+
+    IReadOnlyList<INet> INetlist.Nets => Nets;
+
+    IReadOnlyList<INetPin> INetlist.UnconnectedPins => UnconnectedPins;
+
+    IReadOnlyList<INetlistSheet> INetlist.Sheets => Sheets;
+
+    INet? INetlist.NetOf(string designator, string pin) =>
+        _byPhysicalKey.TryGetValue($"{designator}.{pin}", out var net) ? net : null;
 }

@@ -234,6 +234,13 @@ public sealed class ProjectRecipes : AgentGuideTest
         Assert.All(hierarchy.Sheets, s => Assert.Same(s, hierarchy.Sheets[s.Index]));
         Assert.Contains(netlist.Nets, n => n.Name == "MISO_3V3" && n.PhysicalName == "MISO_3V3_LDAC_SHIFT");
 
+        var supply = netlist.Nets.Single(n => n.PhysicalName == "GND");
+        foreach (var drawn in supply.Pins.GroupBy(p => p.WireGroup))
+            Console.WriteLine($"{supply.Name}: {string.Join(" ", drawn.Select(p => p.PhysicalKey))}");
+
+        Assert.True(supply.Pins.Select(p => p.WireGroup).Distinct().Count() > 1);    // on several sheets
+        Assert.All(supply.Pins.GroupBy(p => p.WireGroup), drawn => Assert.Single(drawn.Select(p => p.SheetInstanceId).Distinct()));
+
         var unconnected = netlist.UnconnectedPins.Where(p => !p.HasNoErc).Select(p => $"{p.PhysicalKey} {p.PinName}").ToList();
         var singlePinNets = netlist.Nets.Where(n => n.Pins.Count == 1 && n.NoErcs.Count == 0)
             .Select(n => $"{n.PhysicalName}: {n.Pins[0].PhysicalKey}").ToList();

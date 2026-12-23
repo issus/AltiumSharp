@@ -1,4 +1,5 @@
 using OriginalCircuit.Altium.Models.Sch;
+using OriginalCircuit.Eda.Models.Nets;
 using OriginalCircuit.Eda.Primitives;
 
 namespace OriginalCircuit.Altium.Connectivity;
@@ -7,7 +8,7 @@ namespace OriginalCircuit.Altium.Connectivity;
 /// One component pin participating in connectivity: the physical terminal identified by its component
 /// reference designator and pin designator, together with its electrical type and absolute location.
 /// </summary>
-public sealed class NetPin : IEquatable<NetPin>
+public sealed class NetPin : INetPin, IEquatable<NetPin>
 {
     internal NetPin(
         string componentDesignator,
@@ -47,7 +48,8 @@ public sealed class NetPin : IEquatable<NetPin>
     /// <summary>
     /// The instance path of the pin's component, such as <c>\TUJYNILL\UJNMFYQH</c>: what a board
     /// component's <c>SourceUniqueId</c> holds, so it finds the part on the board even when the board shows
-    /// logical designators. Filled by <see cref="ProjectNetlistBuilder"/>; <c>null</c> in a single-sheet netlist.
+    /// logical designators. For a component drawn as several parts it is this part's own, where the board
+    /// has <c>PhysicalComponent.BoardUniqueIdPath</c>. Filled by <see cref="ProjectNetlistBuilder"/>; <c>null</c> in a single-sheet netlist.
     /// </summary>
     public string? UniqueIdPath { get; internal set; }
 
@@ -76,6 +78,13 @@ public sealed class NetPin : IEquatable<NetPin>
     public int SheetInstanceId { get; }
 
     /// <summary>
+    /// The drawn piece of its net the pin is on: pins with the same number are joined by wires on their sheet
+    /// instance, or touch; pins of a net with different ones are joined by name alone (net labels, power ports,
+    /// ports, sheet entries, harnesses or buses). Pins drawn together usually belong together on the board.
+    /// </summary>
+    public int WireGroup { get; internal set; }
+
+    /// <summary>
     /// The active No ERC marker placed on the pin's tip, or <c>null</c>. A marked pin is meant to be left
     /// as it is: leave it out of unconnected-pin and single-pin-net findings.
     /// </summary>
@@ -98,6 +107,20 @@ public sealed class NetPin : IEquatable<NetPin>
     /// components this is the package-level key (the part letter is not included).
     /// </summary>
     public string Key => $"{ComponentDesignator}.{PinDesignator}";
+
+    string INetPin.Designator => PhysicalDesignator;
+
+    OriginalCircuit.Eda.Enums.PinElectricalType INetPin.ElectricalType => ((OriginalCircuit.Eda.Models.Sch.ISchPin)Pin).ElectricalType;
+
+    // The path the board has for the pin's component, which for one of several parts is not the part's own.
+    internal string? BoardUniqueIdPath { get; set; }
+
+    IReadOnlyList<string> INetPin.SchematicPath =>
+        (BoardUniqueIdPath ?? UniqueIdPath)?.Split('\\', StringSplitOptions.RemoveEmptyEntries) ?? [];
+
+    int INetPin.Sheet => SheetInstanceId;
+
+    bool INetPin.IsMarkedNoConnect => HasNoErc;
 
     /// <inheritdoc />
     public override string ToString() => Key;

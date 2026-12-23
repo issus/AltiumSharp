@@ -1,6 +1,7 @@
 using System.Globalization;
 using OriginalCircuit.Altium.Models.Project;
 using OriginalCircuit.Altium.Models.Sch;
+using OriginalCircuit.Eda.Enums;
 
 namespace OriginalCircuit.Altium.Connectivity.Internal;
 
@@ -133,6 +134,7 @@ internal static class PhysicalNetNamer
                         .OrderBy(p => options.HigherLevelNamesTakePriority ? Depth(p.SheetInstanceId, sheets) : 0)
                         .ThenBy(p => p.PhysicalKey, NaturalComparer.Instance).First();
                     net.PhysicalName = $"Net{lowest.PhysicalDesignator}_{lowest.PinDesignator}";
+                    net.BoardNaming = NetNaming.None;
                 }
                 continue;
             }
@@ -145,6 +147,13 @@ internal static class PhysicalNetNamer
                 .First();
             var notLocal = exported.Contains((net, chosen.SheetId)) || hierarchical.Contains((net, chosen.Name));
             net.PhysicalName = WithSuffix(net, chosen, Suffix(chosen, sheets, scope, options, notLocal));
+            net.BoardNaming = chosen switch
+            {
+                { IsHarness: true } => NetNaming.Bundle,
+                { Kind: Kind.Label } => NetNaming.Label,
+                { Kind: Kind.Power } => NetNaming.PowerSymbol,
+                _ => NetNaming.Port,
+            };
         }
     }
 

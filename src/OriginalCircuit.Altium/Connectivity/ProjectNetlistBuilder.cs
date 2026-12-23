@@ -201,6 +201,10 @@ public static class ProjectNetlistBuilder
     private static void ApplyPhysicalDesignators(ProjectHierarchy hierarchy, IReadOnlyList<SchematicNet> nets, IReadOnlyList<NetPin> unconnected)
     {
         var sheets = hierarchy.Sheets;
+        var owners = new Dictionary<PhysicalComponentPart, PhysicalComponent>(ReferenceEqualityComparer.Instance);
+        foreach (var component in hierarchy.Components)
+            foreach (var part in component.Parts)
+                owners[part] = component;
         foreach (var pin in nets.SelectMany(n => n.Pins).Concat(unconnected))
         {
             if (pin.SheetInstanceId >= 0 && pin.SheetInstanceId < sheets.Count
@@ -208,6 +212,7 @@ public static class ProjectNetlistBuilder
             {
                 pin.PhysicalDesignator = part.PhysicalDesignator;
                 pin.UniqueIdPath = part.UniqueIdPath;
+                pin.BoardUniqueIdPath = owners.GetValueOrDefault(part)?.BoardUniqueIdPath;
             }
         }
     }
