@@ -427,6 +427,112 @@ public sealed class ProjectFileTests
     }
 
     [Fact]
+    public void AddVariant_IsWrittenAsAltiumWritesOne()
+    {
+        var project = AltiumLibrary.CreateProject();
+        project.AddDocument("A.SchDoc");
+        var male = project.AddVariant("MALE");
+        project.AddVariant("FEMALE");
+        male.SetNotFitted("J4", @"\EPKUPTFF");
+        male.SetNotFitted("J3", @"\WEVBBFYF");
+        project.Design.CurrentVariant = "MALE";
+
+        // After the documents, field for field as in a project Altium Designer saved.
+        Assert.Equal(new[] { "Design", "Preferences", "Document1", "ProjectVariant1", "ProjectVariant2", "Configuration1" },
+            project.Sections.Take(6).Select(s => s.Name));
+        Assert.Matches("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", male.UniqueId);
+        var text = Encoding.UTF8.GetString(new PrjPcbWriter().SerializeToBytes(project));
+        Assert.Contains(
+            $"[ProjectVariant1]\r\nUniqueId={male.UniqueId}\r\nDescription=MALE\r\nAllowFabrication=0\r\nParameterCount=0\r\nVariationCount=2\r\n" +
+            "Variation1=Designator=J4|UniqueId=\\EPKUPTFF|Kind=1|AlternatePart=\r\n" +
+            "Variation2=Designator=J3|UniqueId=\\WEVBBFYF|Kind=1|AlternatePart=\r\nParamVariationCount=0\r\n\r\n", text, StringComparison.Ordinal);
+
+        Assert.Throws<ArgumentException>(() => project.AddVariant("male"));
+        Assert.Throws<ArgumentException>(() => project.AddVariant(" "));
+    }
+
+    [Fact]
+    public void AnAlternatePart_IsWrittenWithItsParametersUnderIt()
+    {
+        var variant = AltiumLibrary.CreateProject().AddVariant("DC Coupled");
+        variant.SetNotFitted("C3", @"\QIBFFANM\AAAAAAAA");
+        var part = new ProjectAlternatePart
+        {
+            LibraryIdentifier = @"C:\lib\Parts.DbLib/Resistors",
+            DesignItemId = "RC0603JR-070RL",
+            SourceLibraryName = "Parts.DbLib",
+            DatabaseTableName = "Resistors",
+            Footprint = "YAGEO RES 0603_1608",
+        };
+        part.Parameters.Add(new("Value", "0 Ohms"));
+        variant.SetAlternate("C4", @"\QIBFFANM\JMNNMMVM", part);
+        variant.SetNotFitted("C5", @"\QIBFFANM\BBBBBBBB");
+        variant.SetParameter("R1", @"\CCCCCCCC", "Value", "10k");
+
+        Assert.Equal(new[]
+        {
+            "VariationCount=4",
+            @"Variation1=Designator=C3|UniqueId=\QIBFFANM\AAAAAAAA|Kind=1|AlternatePart=",
+            @"Variation2=Designator=C4|UniqueId=\QIBFFANM\JMNNMMVM|Kind=2|AlternatePart==Value|AltLibLink_LibIdentifierKind=Library Full Path|AltLibLink_LibraryIdentifier=C:\lib\Parts.DbLib/Resistors|AltLibLink_SymbolReference=|AltLibLink_DesignItemID=RC0603JR-070RL|AltLibLink_UseLibraryName=True|AltLibLink_SourceLibraryName=Parts.DbLib|AltLibLink_UseDBTableName=True|AltLibLink_DatabaseTableName=Resistors|AltLibLink_VaultGUID=|AltLibLink_ItemGUID=|AltLibLink_RevisionGUID=|AltLibLink_Footprint=YAGEO RES 0603_1608|AltLibLink_IsSameFootprint=False",
+            "ParamVariation1=ParameterName=Comment|VariantValue==Value", "ParamDesignator1=C4",
+            "ParamVariation2=ParameterName=Value|VariantValue=0 Ohms", "ParamDesignator2=C4",
+            @"Variation3=Designator=C5|UniqueId=\QIBFFANM\BBBBBBBB|Kind=1|AlternatePart=",
+            @"Variation4=Designator=R1|UniqueId=\CCCCCCCC|Kind=0|AlternatePart=",
+            "ParamVariation3=ParameterName=Value|VariantValue=10k", "ParamDesignator3=R1",
+            "ParamVariationCount=3",
+        }, variant.Section.Entries.Skip(4).Select(e => $"{e.Key}={e.Value}"));
+
+        // Taken out again, everything after is numbered anew.
+        variant.SetNotFitted("C4", @"\QIBFFANM\JMNNMMVM");
+        Assert.Equal(("R1", "Value", "10k"), variant.ParameterVariations.Select(p => (p.Designator, p.ParameterName, p.VariantValue)).Single());
+        variant.SetParameter("R1", @"\CCCCCCCC", "value", null);
+        Assert.True(variant.SetFitted("C3", @"\QIBFFANM\AAAAAAAA"));
+        Assert.False(variant.SetFitted("C3", @"\QIBFFANM\AAAAAAAA"));
+        Assert.Equal(new[] { "C4", "C5" }, variant.Variations.Select(v => v.Designator));
+        Assert.Empty(variant.ParameterVariations);
+        Assert.Throws<ArgumentException>(() => variant.SetParameter("R1", @"\CCCCCCCC", "Value", "a|b"));
+        Assert.Equal(2, variant.Variations.Count);
+    }
+
+    [Fact]
+    public void AVariation_IsFoundByItsPathBeforeItsDesignator()
+    {
+        // The parts were annotated again since: the first is now R2, the second R1.
+        var variant = AltiumLibrary.CreateProject().AddVariant("V");
+        variant.SetNotFitted("R1", @"\AAAAAAAA");
+        variant.SetNotFitted("R2", @"\BBBBBBBB");
+
+        variant.SetParameter("R2", @"\AAAAAAAA", "Value", "1k");
+        Assert.True(variant.SetFitted("R1", @"\BBBBBBBB"));
+
+        var left = Assert.Single(variant.Variations);
+        Assert.Equal((@"\AAAAAAAA", VariationKind.NotFitted), (left.UniqueId, left.Kind));
+        // A part replaced on its sheet has a new path: its variation is found by designator.
+        variant.SetNotFitted("R1", @"\CCCCCCCC");
+        Assert.Equal(@"\CCCCCCCC", Assert.Single(variant.Variations).UniqueId);
+    }
+
+    [Fact]
+    public void RemoveVariant_NumbersTheOthersAgainAndLeavesNoReferenceToIt()
+    {
+        var project = ReadSample();
+        project.AddVariant("FEMALE").AllowFabrication = true;
+        project.Design.CurrentVariant = "MALE";
+        project.Configurations[0].Variant = "MALE";
+        project.OutputGroups[0].Section.Set("OutputVariantName2", "MALE");
+
+        var male = project.Variants[0];
+        Assert.True(project.RemoveVariant(male));
+        Assert.False(project.RemoveVariant(male));
+
+        var female = Assert.Single(project.Variants);
+        Assert.Equal(("ProjectVariant1", "FEMALE", true), (female.Section.Name, female.Description, female.AllowFabrication));
+        Assert.Null(project.Design.CurrentVariant);
+        Assert.Equal("[No Variations]", project.Configurations[0].Variant);
+        Assert.Equal("[No Variations]", project.OutputGroups[0].Section.Get("OutputVariantName2"));
+    }
+
+    [Fact]
     public void EditingThroughTypedView_WritesBackToSection()
     {
         var p = ReadSample();

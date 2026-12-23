@@ -93,6 +93,41 @@ public sealed class ProjectRecipes : AgentGuideTest
     }
 
     [Fact]
+    public async Task Create_a_variant()
+    {
+        await CreateBreakoutProject(Output);
+        var project = await AltiumLibrary.OpenProjectAsync(Output("Board.PrjPcb"));
+        var hierarchy = await ProjectHierarchy.LoadAsync(project);
+
+        var lite = project.AddVariant("Lite");
+        lite.SetNotFitted(hierarchy.FindComponent("IC5_LDAC_SHIFT")!);         // one channel's part, not the other's
+        lite.SetParameter(hierarchy.FindComponent("R1")!, "Value", "4.7 kOhms");
+
+        var other = new ProjectAlternatePart
+        {
+            LibraryIdentifier = @"C:\Libraries\Parts.DbLib/Capacitors",         // a database library's path and table
+            SourceLibraryName = "Parts.DbLib",
+            DatabaseTableName = "Capacitors",
+            DesignItemId = "GRM188R61E106KA73D",                               // the part's key in the table
+            Footprint = "CAP 0603_1608",
+        };
+        other.Parameters.Add(new("Value", "10uF"));
+        lite.SetAlternate(hierarchy.FindComponent("C1")!, other);
+
+        project.Design.CurrentVariant = lite.Description;                      // the one Altium shows
+        await project.SaveAsync(Output("Board-variants.PrjPcb"));
+
+        project = await AltiumLibrary.OpenProjectAsync(Output("Board-variants.PrjPcb"));
+        Assert.Equal(new[] { "No coax", "Lite" }, project.Variants.Select(v => v.Description));
+        var view = (await ProjectHierarchy.LoadAsync(project)).ApplyVariant("Lite");
+        Assert.Empty(view.UnmatchedVariations);
+        Assert.Equal("IC5_LDAC_SHIFT", Assert.Single(view.Hierarchy.Components, c => !view.IsFitted(c)).Designator);
+        Assert.Equal("4.7 kOhms", view.GetParameterValue(view.Hierarchy.FindComponent("R1")!, "Value"));
+        var c1 = view.Hierarchy.FindComponent("C1")!;
+        Assert.Equal((VariationKind.Alternate, "10uF"), (view.GetVariation(c1)!.Kind, view.GetComment(c1)));
+    }
+
+    [Fact]
     public async Task Compile_the_hierarchy_list_components_build_a_bom_and_match_the_board()
     {
         await CreateBreakoutProject(Output);

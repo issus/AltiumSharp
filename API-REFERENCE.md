@@ -1118,6 +1118,24 @@ var bom = variant.FittedComponents.Where(c => c.IsInBom).GroupBy(c => variant.Ge
 string? value = variant.GetParameterValue(hierarchy.FindComponent("R1")!, "Value");
 ```
 
+#### Creating Variants
+
+```csharp
+var lite = project.AddVariant("Lite");                                // [ProjectVariantN], after the documents
+lite.SetNotFitted(hierarchy.FindComponent("J3")!);                    // or ("J3", @"\CWVLSYAN"): designator and instance path
+lite.SetParameter(hierarchy.FindComponent("R1")!, "Value", "4.7k");   // null takes the change out
+lite.SetAlternate(hierarchy.FindComponent("C1")!, ProjectAlternatePart.FromDatabase(dbLibComponent));
+lite.SetFitted(hierarchy.FindComponent("J3")!);                       // as designed again
+project.Design.CurrentVariant = "Lite";
+project.RemoveVariant(project.Variants[0]);                           // and the references to it
+await project.SaveAsync();
+```
+
+The section is written as Altium writes it: each variation followed by the parameter changes of its
+part. A part with only parameter changes is listed as fitted (`Kind=0`). `ProjectAlternatePart`
+holds the alternate's library link, footprint and parameters; set `IsSameFootprint`, or leave it
+null to compare the footprint with the component's own.
+
 ### Updating a Board from its Schematics
 
 `PcbUpdate` compares a board with its project's sheets, as Altium's Design » Update PCB Document

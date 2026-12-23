@@ -34,6 +34,22 @@ public sealed class ProjectDesignSettings
         set => Section.Set("DefaultConfiguration", value);
     }
 
+    /// <summary>
+    /// The name (<see cref="ProjectVariant.Description"/>) of the variant Altium shows, or null when it shows the design
+    /// as drawn: Altium then leaves the setting out.
+    /// </summary>
+    public string? CurrentVariant
+    {
+        get => Section.Get("CurrentVariant");
+        set
+        {
+            if (value is null)
+                Section.Remove("CurrentVariant");
+            else
+                Section.Set("CurrentVariant", value);
+        }
+    }
+
     /// <summary>The managed-project GUID, when the project is managed by a vault/Workspace.</summary>
     public Guid? ManagedProjectGuid => Section.GetGuid("ManagedProjectGUID");
 

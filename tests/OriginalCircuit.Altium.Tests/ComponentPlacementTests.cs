@@ -323,6 +323,18 @@ public sealed class ComponentPlacementTests
     }
 
     [Fact]
+    public void A_database_part_makes_a_variants_alternate_part()
+    {
+        var part = DbLibComponent.FromRow(DbLibFile.Parse(DbLibText, "/libraries/Parts.DbLib"), "Resistors", Row());
+        var alternate = Models.Project.ProjectAlternatePart.FromDatabase(part);
+
+        Assert.Equal("/libraries/Parts.DbLib/Resistors", alternate.LibraryIdentifier);
+        Assert.Equal(("Parts.DbLib", "Resistors", "RC0402FR-0710KL"), (alternate.SourceLibraryName, alternate.DatabaseTableName, alternate.DesignItemId));
+        Assert.Equal(("RESC1005X40N", "=Value"), (alternate.Footprint, alternate.Comment));
+        Assert.Equal(["Part Number", "Value", "Manufacturer", "Minimum Order", "Description"], alternate.Parameters.Select(p => p.Key));
+    }
+
+    [Fact]
     public void A_part_takes_its_key_from_the_first_of_several_key_columns()
     {
         // Many libraries mark parameter columns as keys too; the part is still keyed by the first one.

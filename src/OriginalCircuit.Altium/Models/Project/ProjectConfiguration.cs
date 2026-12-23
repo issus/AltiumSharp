@@ -24,7 +24,11 @@ public sealed class ProjectConfiguration
     }
 
     /// <summary>The design variant this configuration uses (e.g. <c>"[No Variations]"</c>).</summary>
-    public string? Variant => Section.Get("Variant");
+    public string? Variant
+    {
+        get => Section.Get("Variant");
+        set => Section.Set("Variant", value);
+    }
 
     /// <summary>The configuration type (e.g. <c>"Source"</c>).</summary>
     public string? ConfigurationType => Section.Get("ConfigurationType");

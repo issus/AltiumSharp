@@ -193,6 +193,67 @@ public sealed class AltiumProject
         return new ProjectDocument(section);
     }
 
+    /// <summary>
+    /// Adds a variant that fits every component as designed, as Altium's Variant Management does, and returns it: change
+    /// what it fits with <see cref="ProjectVariant.SetNotFitted(PhysicalComponent)"/> and its companions. To make it the
+    /// one Altium shows, set <see cref="ProjectDesignSettings.CurrentVariant"/>.
+    /// </summary>
+    /// <param name="description">The variant's name, which no other variant of the project has.</param>
+    /// <exception cref="ArgumentException">The name is empty or taken.</exception>
+    public ProjectVariant AddVariant(string description)
+    {
+        if (string.IsNullOrWhiteSpace(description) || description.AsSpan().IndexOfAny('\r', '\n') >= 0)
+            throw new ArgumentException("A variant needs a name, on one line.", nameof(description));
+        if (Variants.Any(v => string.Equals(v.Description, description, StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException($"The project already has a variant '{description}'.", nameof(description));
+
+        var section = new ProjectSection($"ProjectVariant{NextIndex("ProjectVariant")}");
+        section.Add("UniqueId", Guid.NewGuid().ToString("D"));
+        section.Add("Description", description);
+        section.Add("AllowFabrication", "0");
+        section.Add("ParameterCount", "0");
+        section.Add("VariationCount", "0");
+        section.Add("ParamVariationCount", "0");
+        // Altium lists the variants after the documents.
+        var after = IndexedSections("ProjectVariant").Any() ? "ProjectVariant" : "Document";
+        InsertSectionAfterLast(section, after, fallbackAfter: new[] { "Preferences", "Design" });
+        return new ProjectVariant(section);
+    }
+
+    /// <summary>
+    /// Removes a variant, numbering those after it again. Where the project uses it (the current variant, the
+    /// configurations and the outputs of the output groups) it uses no variant instead.
+    /// </summary>
+    /// <returns><c>true</c> when the project held the variant.</returns>
+    public bool RemoveVariant(ProjectVariant variant)
+    {
+        ArgumentNullException.ThrowIfNull(variant);
+        if (!IndexedSections("ProjectVariant").Contains(variant.Section))
+            return false;
+        Sections.Remove(variant.Section);
+        var number = 0;
+        foreach (var section in IndexedSections("ProjectVariant").ToList())
+            section.Name = $"ProjectVariant{++number}";
+
+        const string none = "[No Variations]";
+        var name = variant.Description;
+        bool Uses(string? value) => !string.IsNullOrEmpty(name) && string.Equals(value, name, StringComparison.OrdinalIgnoreCase);
+        if (GetSection("Design") is { } design && Uses(design.Get("CurrentVariant")))
+            design.Remove("CurrentVariant");
+        foreach (var configuration in Configurations.Where(c => Uses(c.Variant)))
+            configuration.Variant = none;
+        foreach (var group in OutputGroups)
+        {
+            for (var i = 0; i < group.Section.Entries.Count; i++)
+            {
+                var (key, value) = group.Section.Entries[i];
+                if (key.StartsWith("OutputVariantName", StringComparison.OrdinalIgnoreCase) && Uses(value))
+                    group.Section.Entries[i] = new(key, none);
+            }
+        }
+        return true;
+    }
+
     private int NextIndex(string prefix)
     {
         var max = 0;

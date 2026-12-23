@@ -70,6 +70,42 @@ foreach (var parameter in project.Parameters)
 - `project.Configurations`, `project.OutputGroups` and `project.Design` (the `[Design]` settings)
   are read the same way.
 
+## Create a variant
+
+`AddVariant` adds a variant that fits everything. Take the parts from the compiled hierarchy, so
+that each is named by its designator on the board and its instance path, as Altium names it.
+
+```csharp
+var project = await AltiumLibrary.OpenProjectAsync("Board.PrjPcb");
+var hierarchy = await ProjectHierarchy.LoadAsync(project);
+
+var lite = project.AddVariant("Lite");
+lite.SetNotFitted(hierarchy.FindComponent("IC5_LDAC_SHIFT")!);         // one channel's part, not the other's
+lite.SetParameter(hierarchy.FindComponent("R1")!, "Value", "4.7 kOhms");
+
+var other = new ProjectAlternatePart
+{
+    LibraryIdentifier = @"C:\Libraries\Parts.DbLib/Capacitors",         // a database library's path and table
+    SourceLibraryName = "Parts.DbLib",
+    DatabaseTableName = "Capacitors",
+    DesignItemId = "GRM188R61E106KA73D",                               // the part's key in the table
+    Footprint = "CAP 0603_1608",
+};
+other.Parameters.Add(new("Value", "10uF"));
+lite.SetAlternate(hierarchy.FindComponent("C1")!, other);
+
+project.Design.CurrentVariant = lite.Description;                      // the one Altium shows
+await project.SaveAsync("Board-variants.PrjPcb");
+```
+
+- **`SetNotFitted`, `SetAlternate` and `SetFitted`** replace what the variant did with the part
+  before. `SetFitted` puts it back as designed, parameter changes included.
+- **`SetParameter`** changes one value; `null` takes the change out. `Comment` changes the comment.
+- **Database parts.** `ProjectAlternatePart.FromDatabase(part)` fills in the alternate from a
+  `DbLibComponent` (see [database libraries](database-libraries.md)), all its parameters included.
+- **`project.RemoveVariant(variant)`** removes one, and the references configurations and outputs
+  make to it.
+
 ## Compile the sheet hierarchy
 
 `ProjectHierarchy.LoadAsync` reads the project's schematic sheets from disk and compiles them as
