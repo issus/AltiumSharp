@@ -537,6 +537,31 @@ public sealed class PcbRoutingPriorityRule : PcbRule
     internal override void WriteBody(Action<string, string> add) => add("ROUTINGPRIORITY", RoutingPriorityValue.ToString(System.Globalization.CultureInfo.InvariantCulture));
 }
 
+/// <summary>ReturnPath rule: the copper return currents run in is to go on under the whole of a track.</summary>
+public sealed class PcbReturnPathRule : PcbRule
+{
+    /// <summary>The id of the impedance profile that says which layers return currents run in.</summary>
+    public string ImpedanceProfileId { get; set; } = string.Empty;
+
+    /// <summary>The least distance from the track's edge to that of the copper beneath or above it.</summary>
+    public Coord MinGap { get; set; }
+
+    /// <summary>Whether the openings round the net's own pads and vias are left out of account.</summary>
+    public bool ExcludePadViaVoids { get; set; }
+
+    internal override bool IsModeled => true;
+    internal override bool ModelsKey(string key) => key.Equals("_USEANTIPADS", StringComparison.OrdinalIgnoreCase);
+    internal override void ReadBody(Dictionary<string, string> p)
+    {
+        ImpedanceProfileId = Sv(p, "IMPEDANCEPROFILEID") ?? string.Empty; MinGap = MilV(p, "_GAPLIMIT"); ExcludePadViaVoids = Bv(p, "_USEANTIPADS");
+    }
+    internal override void WriteBody(Action<string, string> add)
+    {
+        add("IMPEDANCEPROFILEID", ImpedanceProfileId); add("_GAPLIMIT", Mil(MinGap));
+        if (ExcludePadViaVoids) add("_USEANTIPADS", Bool(true));
+    }
+}
+
 /// <summary>RoutingTopology rule.</summary>
 public sealed class PcbRoutingTopologyRule : PcbRule
 {

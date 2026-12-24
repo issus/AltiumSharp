@@ -76,9 +76,9 @@ internal sealed record PcbScopeSubject
 }
 
 // A rule scope (Altium's query language, the part design rules use): All, InNet, InNetClass, InComponent,
-// InComponentClass, HasFootprint, InDifferentialPair(Class), InPadClass, OnLayer, ExistsOnLayer, IsTrack and the
-// other object kinds, InPoly, InPolygon/InNamedPolygon, IsKeepOut, InAnyComponent, joined by AND, OR, NOT and
-// parentheses. Anything else is unknown: a scope using it matches nothing, and says why.
+// InComponentClass, HasFootprint, InDifferentialPair(Class), InAnyDifferentialPair, InxSignal(Class), InPadClass,
+// OnLayer, ExistsOnLayer, OnOutside, IsTrack and the other object kinds, InPoly, InPolygon/InNamedPolygon, IsKeepOut,
+// InAnyComponent, joined by AND, OR, NOT and parentheses. Anything else is unknown: a scope using it matches nothing, and says why.
 internal abstract class PcbScope
 {
     private static readonly ConcurrentDictionary<string, PcbScope> Cache = new(StringComparer.Ordinal);
@@ -125,8 +125,10 @@ internal abstract class PcbScope
                 {
                     PcbScopeTest.Net => Call("InNet", t.Name),
                     PcbScopeTest.NetClass => Call("InNetClass", t.Name),
-                    PcbScopeTest.DifferentialPair => Call("InDifferentialPair", t.Name),
+                    PcbScopeTest.DifferentialPair => t.Name is null ? "InAnyDifferentialPair" : Call("InDifferentialPair", t.Name),
                     PcbScopeTest.DifferentialPairClass => Call("InDifferentialPairClass", t.Name),
+                    PcbScopeTest.SignalPath => Call("InxSignal", t.Name),
+                    PcbScopeTest.SignalPathClass => Call("InxSignalClass", t.Name),
                     PcbScopeTest.Component => Call("InComponent", t.Name),
                     PcbScopeTest.ComponentClass => Call("InComponentClass", t.Name),
                     PcbScopeTest.Footprint => Call("HasFootprint", t.Name),
@@ -216,6 +218,10 @@ internal abstract class PcbScope
             "innetclass" => s.Net is not null && i.InClass(PcbRuleIndex.NetClass, argument!, s.Net),
             "indifferentialpair" => s.Net is not null && i.PairOf(s.Net) is { } pair && Is(pair, argument),
             "indifferentialpairclass" => s.Net is not null && i.PairOf(s.Net) is { } pair && i.InClass(PcbRuleIndex.PairClass, argument!, pair),
+            "inanydifferentialpair" => s.Net is not null && i.PairOf(s.Net) is not null,
+            "inxsignal" => s.Net is not null && i.InSignal(argument!, s.Net),
+            "inxsignalclass" => s.Net is not null && i.InSignalClass(argument!, s.Net),
+            "onoutside" => s.Layer is 1 or 32,
             "incomponent" => Is(s.Component?.Designator, argument),
             "incomponentclass" => s.Component?.Designator is { } d && i.InClass(PcbRuleIndex.ComponentClass, argument!, d),
             "hasfootprint" => Is(s.Component?.Pattern, argument),
@@ -243,11 +249,15 @@ internal abstract class PcbScope
         public override PcbRuleScope ToShared(PcbRuleIndex i)
         {
             if (name == "all") return new PcbRuleScope.All();
+            if (name == "onoutside")
+                return new PcbRuleScope.Or(new PcbRuleScope.Test(PcbScopeTest.Layer, PcbLayerNames.Of(1)) { Layers = [1] }, new PcbRuleScope.Test(PcbScopeTest.Layer, PcbLayerNames.Of(32)) { Layers = [32] });
             PcbScopeTest? test = name switch
             {
                 "innet" => PcbScopeTest.Net,
                 "innetclass" => PcbScopeTest.NetClass,
-                "indifferentialpair" => PcbScopeTest.DifferentialPair,
+                "indifferentialpair" or "inanydifferentialpair" => PcbScopeTest.DifferentialPair,
+                "inxsignal" => PcbScopeTest.SignalPath,
+                "inxsignalclass" => PcbScopeTest.SignalPathClass,
                 "indifferentialpairclass" => PcbScopeTest.DifferentialPairClass,
                 "incomponent" => PcbScopeTest.Component,
                 "incomponentclass" => PcbScopeTest.ComponentClass,
@@ -282,12 +292,12 @@ internal abstract class PcbScope
             "all", "innet", "innetclass", "indifferentialpair", "indifferentialpairclass", "incomponent", "incomponentclass",
             "hasfootprint", "inanycomponent", "inpadclass", "onlayer", "existsonlayer", "inpoly", "inpolygon", "innamedpolygon",
             "iskeepout", "istrack", "isarc", "isvia", "ispad", "isfill", "isregion", "ispolygon", "ispoly", "istext", "iscomponent",
-            "issmtpin", "isthrupin", "issmdpad", "isthrupad", "isthruholepad",
+            "issmtpin", "isthrupin", "issmdpad", "isthrupad", "isthruholepad", "inanydifferentialpair", "inxsignal", "inxsignalclass", "onoutside",
         };
         public static readonly HashSet<string> NeedsArgument = new(StringComparer.Ordinal)
         {
             "innet", "innetclass", "indifferentialpair", "indifferentialpairclass", "incomponent", "incomponentclass",
-            "hasfootprint", "inpadclass", "onlayer", "existsonlayer", "innamedpolygon",
+            "hasfootprint", "inpadclass", "onlayer", "existsonlayer", "innamedpolygon", "inxsignal", "inxsignalclass",
         };
     }
 
@@ -472,6 +482,30 @@ internal sealed class PcbRuleIndex
     }
 
     public string? PairOf(string net) => _pairOfNet.GetValueOrDefault(net);
+
+    private Dictionary<string, HashSet<string>>? _netsOfSignal;
+
+    // The nets an xSignal goes over, by its name.
+    private Dictionary<string, HashSet<string>> NetsOfSignal
+    {
+        get
+        {
+            if (_netsOfSignal is not null) return _netsOfSignal;
+            var netOfPad = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in _board.Pads.Cast<PcbPad>())
+                if (p.ComponentIndex >= 0 && p.ComponentIndex < _board.Components.Count && Subject(p).Net is { } net)
+                    netOfPad.TryAdd($"{_board.Components[p.ComponentIndex].Designator}-{p.Designator}", net);
+            _netsOfSignal = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var path in _board.SignalPaths)
+                _netsOfSignal[path.Name] = path.Pads.Select(p => netOfPad.GetValueOrDefault(p)).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return _netsOfSignal;
+        }
+    }
+
+    public bool InSignal(string name, string net) => NetsOfSignal.TryGetValue(name, out var nets) && nets.Contains(net);
+
+    public bool InSignalClass(string name, string net) => _board.SignalClasses.Where(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase))
+        .Any(c => c.SuperClass ? NetsOfSignal.Values.Any(n => n.Contains(net)) : c.Members.Exists(m => InSignal(m, net)));
 
     public bool LayerNamed(string name, int layer) => _layersByName.TryGetValue(PcbLayerNames.Fold(name), out var set) && set.Contains(layer);
 

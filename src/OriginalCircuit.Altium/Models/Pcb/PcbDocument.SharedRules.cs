@@ -18,6 +18,7 @@ public sealed partial class PcbDocument
                 SecondScope = PcbScope.Parse(r.Scope2Expression).ToShared(index),
                 Priority = r.Priority,
                 Enabled = r.Enabled,
+                Comment = r.Comment.Length > 0 ? r.Comment : null,
             }).ToList();
         }
     }
@@ -84,6 +85,12 @@ public sealed partial class PcbDocument
                 return new PcbRuleConstraint.Supply(s.Voltage);
             case PcbUnRoutedNetRule:
                 return new PcbRuleConstraint.FullyRouted();
+            case PcbRoutingTopologyRule { Topology: "Shortest" }:
+                return new PcbRuleConstraint.Topology(PcbTopology.Shortest);
+            case PcbRoutingTopologyRule { Topology: "Daisy_Simple" }:
+                return new PcbRuleConstraint.Topology(PcbTopology.DaisyChain);
+            case PcbReturnPathRule p:
+                return new PcbRuleConstraint.ReturnPath(p.MinGap) { Profile = ProfileName(p.ImpedanceProfileId), IgnoresOwnOpenings = p.ExcludePadViaVoids };
             default:
                 return new PcbRuleConstraint.Other(rule.RuleKind, SettingsOf(rule));
         }
@@ -108,6 +115,7 @@ public sealed partial class PcbDocument
         ArgumentNullException.ThrowIfNull(rule);
         ArgumentException.ThrowIfNullOrEmpty(rule.Name);
         if (rule.Name.Contains('|')) throw new NotSupportedException($"Altium cannot have a rule named {rule.Name}.");
+        if (rule.Comment?.Contains('|') == true) throw new NotSupportedException($"Altium cannot have a bar in what is said of a rule, as in {rule.Name}.");
         var index = new PcbRuleIndex(this);
         var (scope, second) = (PcbScope.QueryOf(rule.Scope, index), PcbScope.QueryOf(rule.SecondScope, index));
         var altium = RuleFor(rule.Constraint, index);
@@ -117,6 +125,7 @@ public sealed partial class PcbDocument
         altium.Priority = Math.Max(1, rule.Priority);
         altium.UniqueId = AltiumUniqueId.New();
         altium.Name = FreeRuleName(rule.Name);
+        altium.Comment = rule.Comment ?? "";
         var sameKind = _rules.Where(r => string.Equals(r.RuleKind, altium.RuleKind, StringComparison.OrdinalIgnoreCase)).ToList();
         if (sameKind.Exists(r => r.Priority == altium.Priority))
             foreach (var later in sameKind.Where(r => r.Priority >= altium.Priority)) later.Priority++;
@@ -176,8 +185,14 @@ public sealed partial class PcbDocument
             PcbRuleConstraint.MatchedLength m => new PcbMatchedLengthsRule
             {
                 Tolerance = m.Tolerance, UseDelayUnits = m.DelayTolerance is not null, DelayTolerance = m.DelayTolerance ?? 0,
-                CheckOthers = m.BetweenNets, CheckNetsInDiffPair = m.WithinPairs, CheckDiffPairVsDiffPair = m.BetweenPairs,
+                CheckOthers = m.BetweenNets, CheckNetsInDiffPair = m.WithinPairs, CheckDiffPairVsDiffPair = m.BetweenPairs, CheckXSignals = m.BetweenNets,
             },
+            PcbRuleConstraint.Topology t => new PcbRoutingTopologyRule { Topology = t.Order == PcbTopology.DaisyChain ? "Daisy_Simple" : "Shortest" },
+            // Altium's rule takes the layers from an impedance profile, and does without none.
+            PcbRuleConstraint.ReturnPath { Profile: { } p } r when ProfileId(p) is { } id => new PcbReturnPathRule { ImpedanceProfileId = id, MinGap = r.Margin, ExcludePadViaVoids = r.IgnoresOwnOpenings },
+            PcbRuleConstraint.ReturnPath r => throw new NotSupportedException(r.Profile is null
+                ? "Altium's return path rule needs an impedance profile, to tell which layers return currents run in."
+                : $"The board has no impedance profile {r.Profile}, which its return path rule needs."),
             PcbRuleConstraint.ComponentClearance c => new PcbComponentClearanceRule { Gap = c.Gap, VerticalGap = c.VerticalGap ?? c.Gap, CollisionCheckMode = 3 },
             PcbRuleConstraint.ComponentHeight h => new PcbHeightRule { MinHeight = h.Min, MaxHeight = h.Max, PreferredHeight = h.Max },
             PcbRuleConstraint.Supply s => new PcbSupplyNetsRule { Voltage = s.Voltage },

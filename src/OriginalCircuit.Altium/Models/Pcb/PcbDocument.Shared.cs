@@ -15,8 +15,8 @@ public sealed partial class PcbDocument
 
     IReadOnlyList<IPcbZone> IPcbDocument.Zones => _polygons.Where(p => !p.IsKeepout).ToList();
 
-    // Altium's other kinds of class (layers, polygons, xSignals) group things the shared board has no classes of. A
-    // superclass, "All ...", has every object of its kind and lists none.
+    // Altium's other kinds of class (layers, polygons) group things the shared board has no classes of. A superclass,
+    // "All ...", has every object of its kind and lists none. Those of xSignals are kept apart from the others.
     IReadOnlyList<PcbClass> IPcbDocument.Classes => _classes.Select(c => c.Kind switch
     {
         PcbRuleIndex.NetClass => new PcbClass(PcbClassKind.Net, c.Name, c.SuperClass ? _nets.Select(n => n.Name).ToList() : c.Members),
@@ -26,7 +26,9 @@ public sealed partial class PcbDocument
             : c.Members),
         PcbRuleIndex.PairClass => new PcbClass(PcbClassKind.DifferentialPair, c.Name, c.SuperClass ? _differentialPairs.Select(p => p.Name).ToList() : c.Members),
         _ => null,
-    }).OfType<PcbClass>().ToList();
+    }).OfType<PcbClass>()
+        .Concat(_signalClasses.Select(c => new PcbClass(PcbClassKind.SignalPath, c.Name, c.SuperClass ? SignalPaths.Select(p => p.Name).ToList() : c.Members)))
+        .ToList();
 
     IReadOnlyList<PcbLayerInfo> IPcbDocument.Layers
     {
@@ -178,20 +180,36 @@ public sealed partial class PcbDocument
     void IPcbDocument.AddClass(PcbClass pcbClass)
     {
         ArgumentNullException.ThrowIfNull(pcbClass);
-        var kind = pcbClass.Kind switch
+        if (pcbClass.Kind == PcbClassKind.SignalPath)
         {
-            PcbClassKind.Net => PcbRuleIndex.NetClass,
-            PcbClassKind.Component => PcbRuleIndex.ComponentClass,
-            PcbClassKind.Pad => PcbRuleIndex.PadClass,
-            PcbClassKind.DifferentialPair => PcbRuleIndex.PairClass,
-            _ => throw new NotSupportedException($"Altium has no class of {pcbClass.Kind}."),
-        };
+            var signals = _signalClasses.Find(c => string.Equals(c.Name, pcbClass.Name, StringComparison.OrdinalIgnoreCase));
+            if (signals is { SuperClass: true }) return;
+            if (signals is null) _signalClasses.Add(signals = new PcbSignalClass { Name = pcbClass.Name, SuperClass = false, UniqueId = AltiumUniqueId.New() });
+            signals.Members.Clear();
+            signals.Members.AddRange(pcbClass.Members);
+            return;
+        }
+        var kind = KindOf(pcbClass.Kind);
         var own = _classes.Find(c => c.Kind == kind && string.Equals(c.Name, pcbClass.Name, StringComparison.OrdinalIgnoreCase));
         if (own is { SuperClass: true }) return;   // "All Nets" and the like have every object as it is
         if (own is null) AddClass(own = new PcbObjectClass { Kind = kind, Name = pcbClass.Name });
         own.Members.Clear();
         own.Members.AddRange(pcbClass.Members);
     }
+
+    // "All Nets" and the like cannot go.
+    bool IPcbDocument.RemoveClass(PcbClassKind kind, string name) => kind == PcbClassKind.SignalPath
+        ? _signalClasses.RemoveAll(c => !c.SuperClass && string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)) > 0
+        : KindOf(kind) is var own && _classes.RemoveAll(c => !c.SuperClass && c.Kind == own && string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)) > 0;
+
+    private static string KindOf(PcbClassKind kind) => kind switch
+    {
+        PcbClassKind.Net => PcbRuleIndex.NetClass,
+        PcbClassKind.Component => PcbRuleIndex.ComponentClass,
+        PcbClassKind.Pad => PcbRuleIndex.PadClass,
+        PcbClassKind.DifferentialPair => PcbRuleIndex.PairClass,
+        _ => throw new NotSupportedException($"Altium has no class of {kind}."),
+    };
 
     void IPcbDocument.SetOutline(PcbOutline outline)
     {

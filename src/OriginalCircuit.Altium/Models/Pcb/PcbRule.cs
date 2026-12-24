@@ -186,6 +186,7 @@ public class PcbRule
         "PlaneClearance" => new PcbPlaneClearanceRule(),
         "PlaneConnect" => new PcbPlaneConnectRule(),
         "PolygonConnect" => new PcbPolygonConnectRule(),
+        "ReturnPath" => new PcbReturnPathRule(),
         "RoutingCorners" => new PcbRoutingCornersRule(),
         "RoutingLayers" => new PcbRoutingLayersRule(),
         "RoutingPriority" => new PcbRoutingPriorityRule(),

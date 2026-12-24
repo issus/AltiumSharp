@@ -136,6 +136,7 @@ public sealed partial class PcbDocument
         PcbPlaneClearanceRule => "PlaneClearance",
         PcbPlaneConnectRule => "PlaneConnect",
         PcbPolygonConnectRule => "PolygonConnect",
+        PcbReturnPathRule => "ReturnPath",
         PcbRoutingCornersRule => "RoutingCorners",
         PcbRoutingLayersRule => "RoutingLayers",
         PcbRoutingPriorityRule => "RoutingPriority",
