@@ -132,6 +132,7 @@ internal static class PcbPourer
 
         var bounds = Clipper.GetBounds(area);
         var maxGap = index.RulesOf<PcbClearanceRule>("Clearance").Cast<PcbClearanceRule>().Select(r => (double)r.LargestGap.ToRaw()).DefaultIfEmpty(0).Max();
+        var holesMatter = index.RulesOf<PcbClearanceRule>("Clearance").Cast<PcbClearanceRule>().Any(r => r.HoleToCopper is not null);
         var reach = maxGap + tolerance + 100000;
         bool Near(CopperShape s) => s.MaxX >= bounds.left - reach && s.MinX <= bounds.right + reach && s.MaxY >= bounds.top - reach && s.MinY <= bounds.bottom + reach;
 
@@ -149,6 +150,8 @@ internal static class PcbPourer
             if (!sameNet)
             {
                 foreign.AddRange(Grow(shape, Gap(index, subject, shape.Source, false) + tolerance, tolerance));
+                if (holesMatter && PcbDocument.ClearanceRuleIn(index, subject, index.Subject(shape.Source))?.HoleGap("Poly") is { } toHole && PcbCopper.HoleShape(board, index, shape) is { } hole)
+                    foreign.AddRange(Grow(hole, toHole.ToRaw() + tolerance, tolerance));
                 continue;
             }
             // Another pour of its net: poured over, but no connection (a piece reaching only that is dead copper).

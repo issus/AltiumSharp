@@ -85,7 +85,7 @@ public sealed class PcbRuleSetTests
             MinTrackWidth = Coord.FromMm(0.127), MinClearance = Coord.FromMm(0.127), MinViaHole = Coord.FromMm(0.3),
             MinAnnularRing = Coord.FromMm(0.13), MinHoleToHole = Coord.FromMm(0.5), MinBoardEdgeClearance = Coord.FromMm(0.3),
             SolderMaskExpansion = Coord.FromMm(0.05), MinSolderMaskSliver = Coord.FromMm(0.1), MinSilkToSolderMask = Coord.FromMm(0.15),
-            MinSilkToSilk = Coord.FromMm(0.15), MaxHole = Coord.FromMm(6.3),
+            MinSilkToSilk = Coord.FromMm(0.15), MaxHole = Coord.FromMm(6.3), MinHoleToCopper = Coord.FromMm(0.2),
         }).TentVias());
 
         var read = SaveAndRead(board);
@@ -95,6 +95,8 @@ public sealed class PcbRuleSetTests
         Assert.Equal(0.13, ring.MinimumRing.ToMm(), 3);
         var vias = (PcbRoutingViasRule)Assert.Single(Of(read, "RoutingVias"));
         Assert.Equal((0.56, 0.3), (Math.Round(vias.MinWidth.ToMm(), 3), Math.Round(vias.MinHoleWidth.ToMm(), 3)));
+        var clearance = (PcbClearanceRule)Assert.Single(Of(read, "Clearance"));
+        Assert.Equal((0.127, 0.2), (Math.Round(clearance.Gap.ToMm(), 3), Math.Round(clearance.HoleToCopper!.Value.ToMm(), 3)));
         var edge = (PcbClearanceRule)Assert.Single(Of(read, "BoardOutlineClearance"));
         Assert.Equal(0.3, edge.Gap.ToMm(), 3);
         var holes = (PcbHoleSizeRule)Assert.Single(Of(read, "HoleSize"));

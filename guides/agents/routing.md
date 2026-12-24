@@ -66,7 +66,7 @@ var fab = new PcbFabCapabilities
     MinClearance = Coord.FromMm(0.127),
     MinViaHole = Coord.FromMm(0.3), MinAnnularRing = Coord.FromMm(0.15),
     PreferredViaDiameter = Coord.FromMm(0.6), PreferredViaHole = Coord.FromMm(0.3),
-    MinHoleToHole = Coord.FromMm(0.5), MinBoardEdgeClearance = Coord.FromMm(0.3),
+    MinHoleToHole = Coord.FromMm(0.5), MinHoleToCopper = Coord.FromMm(0.2), MinBoardEdgeClearance = Coord.FromMm(0.3),
     SolderMaskExpansion = Coord.FromMm(0.05), MinSolderMaskSliver = Coord.FromMm(0.1),
 };
 var house = PcbRuleSet.ForFab(fab)
@@ -89,6 +89,9 @@ board.ApplyRules(house);
 - `ForFab` leaves out what you don't give. A via's smallest diameter is the hole and twice the
   annular ring when not given; tracks route at the preferred width (10 mil or the narrowest, when not
   given) up to 3 mm.
+- `MinHoleToCopper` is the gap from the edge of any drilled hole to copper of another net, which makers
+  want larger than the gap between tracks. It goes into the clearance rule (`PcbClearanceRule.HoleToCopper`);
+  a clearance rule without it keeps copper from bare holes by its plain `Gap` only.
 - `PcbRuleSet.From(templateBoard, rule => ...)` copies a board's rules, such as a house template set
   up in Altium, to apply to new boards. `Include(otherSet)` joins two sets.
 - Altium's per-object PolygonConnect form (its rule editor's Advanced mode) is read and kept:

@@ -59,6 +59,12 @@ public sealed record PcbFabCapabilities
     /// <summary>The smallest gap between the edges of two holes.</summary>
     public Coord? MinHoleToHole { get; init; }
 
+    /// <summary>
+    /// The least distance from the edge of a drilled hole to copper of another net, on every layer. It goes into the
+    /// clearance rule, so it needs <see cref="MinClearance"/> too.
+    /// </summary>
+    public Coord? MinHoleToCopper { get; init; }
+
     /// <summary>The least distance from copper to the board's edge.</summary>
     public Coord? MinBoardEdgeClearance { get; init; }
 
@@ -145,10 +151,11 @@ public sealed class PcbRuleSet
     /// <summary>
     /// The least gap between copper of different nets: between objects <paramref name="scope"/> takes and those
     /// <paramref name="scope2"/> takes. Set <paramref name="ignorePadToPadInFootprint"/> to let pads of one footprint
-    /// be closer.
+    /// be closer. <paramref name="holeToCopper"/> is the gap from the edges of drilled holes, which many fabricators
+    /// want larger (see <see cref="PcbClearanceRule.HoleToCopper"/>).
     /// </summary>
-    public PcbRuleSet Clearance(Coord gap, string scope = "All", string scope2 = "All", string? name = null, bool ignorePadToPadInFootprint = false) =>
-        With(new PcbClearanceRule { Gap = gap, GenericClearance = gap, NetScope = "DifferentNets", IgnorePadToPadClearanceInFootprint = ignorePadToPadInFootprint },
+    public PcbRuleSet Clearance(Coord gap, string scope = "All", string scope2 = "All", string? name = null, bool ignorePadToPadInFootprint = false, Coord? holeToCopper = null) =>
+        With(new PcbClearanceRule { Gap = gap, GenericClearance = gap, NetScope = "DifferentNets", IgnorePadToPadClearanceInFootprint = ignorePadToPadInFootprint, HoleToCopper = holeToCopper },
             "Clearance", scope, scope2, name);
 
     /// <summary>The least distance from copper to the board's edge and cut-outs.</summary>
@@ -273,7 +280,8 @@ public sealed class PcbRuleSet
     {
         ArgumentNullException.ThrowIfNull(fab);
         var set = new PcbRuleSet();
-        if (fab.MinClearance is { } clearance) set.Clearance(clearance);
+        if (fab.MinClearance is { } clearance) set.Clearance(clearance, holeToCopper: fab.MinHoleToCopper);
+        else if (fab.MinHoleToCopper is not null) throw new ArgumentException("MinHoleToCopper is part of the clearance rule: give MinClearance too.", nameof(fab));
         if (fab.MinTrackWidth is { } track)
         {
             var preferred = fab.PreferredTrackWidth ?? (track > Coord.FromMils(10) ? track : Coord.FromMils(10));

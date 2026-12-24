@@ -41,7 +41,7 @@ public sealed class RoutingRecipes : AgentGuideTest
             MinClearance = Coord.FromMm(0.127),
             MinViaHole = Coord.FromMm(0.3), MinAnnularRing = Coord.FromMm(0.15),
             PreferredViaDiameter = Coord.FromMm(0.6), PreferredViaHole = Coord.FromMm(0.3),
-            MinHoleToHole = Coord.FromMm(0.5), MinBoardEdgeClearance = Coord.FromMm(0.3),
+            MinHoleToHole = Coord.FromMm(0.5), MinHoleToCopper = Coord.FromMm(0.2), MinBoardEdgeClearance = Coord.FromMm(0.3),
             SolderMaskExpansion = Coord.FromMm(0.05), MinSolderMaskSliver = Coord.FromMm(0.1),
         };
         var house = PcbRuleSet.ForFab(fab)

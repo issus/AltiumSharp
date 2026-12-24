@@ -286,7 +286,12 @@ public sealed partial class PcbDocument
             var rule = PcbDocument.ClearanceRuleIn(_index, Subject(a.Source), Subject(b.Source));
             if (rule is null) return;
             var required = rule.GapBetween(a.Source, b.Source);
-            if (gap + a.Slack + b.Slack >= required.ToRaw() - Epsilon) return;
+            if (gap + a.Slack + b.Slack >= required.ToRaw() - Epsilon)
+            {
+                HoleToCopper(a, b, rule);
+                HoleToCopper(b, a, rule);
+                return;
+            }
             if (rule.IgnorePadToPadClearanceInFootprint && a.Source is PcbPad && b.Source is PcbPad && a.Component is not null && ReferenceEquals(a.Component, b.Component))
                 return;
             if (!reported.Add(pair) || !reported.Add((b.Source, a.Source))) return;
@@ -296,6 +301,21 @@ public sealed partial class PcbDocument
             {
                 Net = a.Net, OtherNet = b.Net, Layer = a.Layer, Rule = rule,
                 Actual = Coord.FromRaw((int)Math.Round(gap)), Required = required,
+            });
+        }
+
+        // A drill may wander: where the rule has a gap for holes, one keeps it from its edge, whatever copper is round it.
+        private void HoleToCopper(CopperShape drilled, CopperShape other, PcbClearanceRule rule)
+        {
+            if (drilled.Component is not null && ReferenceEquals(drilled.Component, other.Component)) return;
+            if (rule.HoleGap(PcbClearanceRule.ObjectKind(other.Source)) is not { } required || PcbCopper.HoleShape(board, _index, drilled) is not { } hole) return;
+            var (gap, at) = CopperShape.Gap(hole, other, required.ToRaw());
+            if (gap + other.Slack >= required.ToRaw() - Epsilon) return;
+            Add(new PcbCheckFinding(PcbCheckKind.Clearance,
+                $"Clearance {Mm(Math.Max(gap, 0))} < {Mm(required.ToRaw())} ({rule.Name}) on the {PcbLayerNames.Of(drilled.Layer)} between the hole of {Net(drilled.Net)} {Describe(drilled.Source)} and {Net(other.Net)} {Describe(other.Source)} at {At(at)}",
+                drilled.Source, other.Source, at.ToCoordPoint())
+            {
+                Net = drilled.Net, OtherNet = other.Net, Layer = drilled.Layer, Rule = rule, Actual = Coord.FromRaw((int)Math.Round(Math.Max(gap, 0))), Required = required,
             });
         }
 

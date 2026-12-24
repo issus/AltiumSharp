@@ -286,6 +286,7 @@ public sealed partial class PcbDocument
         PcbScopeTest.Zone => ["Poly"],
         PcbScopeTest.Region => ["Region"],
         PcbScopeTest.Text => ["Text"],
+        PcbScopeTest.Hole => ["Hole"],
         _ => throw new NotSupportedException($"Altium's clearance matrix has no {kind}."),
     };
 
@@ -301,6 +302,7 @@ public sealed partial class PcbDocument
         "POLY" => PcbScopeTest.Zone,
         "REGION" => PcbScopeTest.Region,
         "TEXT" => PcbScopeTest.Text,
+        "HOLE" => PcbScopeTest.Hole,
         _ => null,
     };
 

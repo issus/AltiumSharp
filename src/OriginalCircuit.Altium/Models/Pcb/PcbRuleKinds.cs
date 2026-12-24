@@ -38,6 +38,35 @@ public class PcbClearanceRule : PcbRule
         return matrix.TryGetValue((first, second), out var gap) || matrix.TryGetValue((second, first), out gap) ? gap : Gap;
     }
 
+    /// <summary>
+    /// The gap from the edge of a drilled hole, of a pad or a via, to copper of another net: the Hole row of
+    /// <see cref="ObjectClearances"/>. Null when the rule has none, and only holes without copper round them then keep
+    /// <see cref="Gap"/>. Where the row differs from kind to kind it is the largest; setting it gives all kinds the same.
+    /// </summary>
+    public Coord? HoleToCopper
+    {
+        get => HoleGaps().Select(g => (Coord?)g.Gap).Max();
+        set
+        {
+            var others = ObjectClearances.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(e => !e.Contains("ClearanceObj_Hole", StringComparison.OrdinalIgnoreCase));
+            ObjectClearances = string.Join(';', value is { } gap
+                ? others.Concat(CopperKinds.Select(k => $"ClearanceObj_{k}-ClearanceObj_Hole:{gap.ToRaw().ToString(System.Globalization.CultureInfo.InvariantCulture)}"))
+                : others);
+        }
+    }
+
+    private static readonly string[] CopperKinds = ["Track", "Arc", "SMDPad", "THPad", "Via", "Fill", "Poly", "Region", "Text"];
+
+    private IEnumerable<(string Kind, Coord Gap)> HoleGaps() => KindGaps()
+        .Where(g => IsHole(g.First) != IsHole(g.Second)).Select(g => (IsHole(g.First) ? g.Second : g.First, g.Gap));
+
+    private static bool IsHole(string kind) => string.Equals(kind, "Hole", StringComparison.OrdinalIgnoreCase);
+
+    // The gap the matrix gives from holes to a kind of copper; null when it gives none.
+    internal Coord? HoleGap(string kind) => string.IsNullOrEmpty(ObjectClearances) ? null
+        : HoleGaps().Where(g => string.Equals(g.Kind, kind, StringComparison.OrdinalIgnoreCase)).Select(g => (Coord?)g.Gap).FirstOrDefault();
+
     // The kinds of object the matrix gives a gap of their own.
     internal IEnumerable<(string First, string Second, Coord Gap)> KindGaps() =>
         string.IsNullOrEmpty(ObjectClearances) ? [] : Matrix().Select(e => (e.Key.Item1, e.Key.Item2, e.Value));

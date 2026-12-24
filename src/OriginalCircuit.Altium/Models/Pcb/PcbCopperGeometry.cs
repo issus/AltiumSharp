@@ -265,6 +265,21 @@ internal static class PcbCopper
     // Altium's resolution for flattening region and outline arcs: 0.5 mil.
     public const double RegionArcResolution = 5000;
 
+    // The hole through a pad's or via's copper, without that copper; null for what has none.
+    public static CopperShape? HoleShape(PcbDocument board, PcbRuleIndex index, CopperShape copper)
+    {
+        PcbHole? hole = copper.Source switch
+        {
+            PcbVia v when v.HoleSize > Coord.Zero => new PcbHole(v, v.Location, v.Location, v.HoleSize, true, [], copper.Net),
+            PcbPad p when p.HoleSize > Coord.Zero => board.HoleOf(p, index),
+            _ => null,
+        };
+        return hole is null ? null : new CopperShape
+        {
+            Source = copper.Source, Layer = copper.Layer, Net = copper.Net, Component = copper.Component, Lines = [(Pt.Of(hole.Start), Pt.Of(hole.End))], Radius = hole.Diameter.ToRaw() / 2.0,
+        }.Measure();
+    }
+
     public static List<CopperShape> Shapes(PcbDocument board, PcbRuleIndex index)
     {
         var copper = index.CopperLayers;

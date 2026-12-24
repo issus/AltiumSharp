@@ -114,6 +114,15 @@ public sealed class PcbSharedBoardTests
         Assert.Equal((Mm(0.1), "InNet('A')", "by hand", 1, id), (after.Gap, after.Scope1Expression, after.Comment, after.Priority, after.UniqueId));
         Assert.Equal(count, altium.Rules.Count);
         Assert.Throws<ArgumentException>(() => board.ChangeDesignRule("Tight", new PcbRuleConstraint.HoleToHole(Mm(0.2))));
+
+        // The gap for holes comes through the shared rule, and goes back.
+        after = altium.Rules.OfType<PcbClearanceRule>().Single(r => r.Name == "Tight");
+        after.ObjectClearances = "ClearanceObj_Track-ClearanceObj_Hole:100000;ClearanceObj_Track-ClearanceObj_Via:50000";
+        var shared = Assert.IsType<PcbRuleConstraint.Clearance>(board.DesignRules.Single(r => r.Name == "Tight").Constraint);
+        Assert.Contains(new PcbRuleConstraint.KindClearance(PcbScopeTest.Track, PcbScopeTest.Hole, Coord.FromRaw(100000)), shared.ByKind);
+        board.ChangeDesignRule("Tight", shared with { ByKind = [.. shared.ByKind, new PcbRuleConstraint.KindClearance(PcbScopeTest.Zone, PcbScopeTest.Hole, Mm(0.3))] });
+        after = RoundTrip(altium).Rules.OfType<PcbClearanceRule>().Single(r => r.Name == "Tight");
+        Assert.Equal((Mm(0.3), Coord.FromRaw(100000), Coord.FromRaw(50000)), (after.HoleToCopper, after.HoleGap("Track"), after.GapBetween(new PcbTrack(), new PcbVia())));
         Assert.Throws<ArgumentException>(() => board.ChangeDesignRule("None", new PcbRuleConstraint.Clearance(Mm(0.2))));
     }
 

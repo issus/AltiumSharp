@@ -174,6 +174,41 @@ public sealed class PcbCopperCheckTests
     }
 
     [Fact]
+    public void Copper_keeps_the_clearance_rule_s_gap_for_holes_from_every_drilled_hole()
+    {
+        var board = Board();
+        var hole = AddBareHole(board);
+        board.AddVia(new PcbVia { Location = Mm(20, 10), Diameter = Coord.FromMm(0.6), HoleSize = Coord.FromMm(0.3), Net = "GND", NetIndex = board.GetOrAddNet("GND") });
+        board.Route(Mm(9, 11.427), "VIN").To(Mm(15, 11.427));              // its edge 0.3 mm from the bare hole
+        board.Route(Mm(18, 10.727), "VIN").To(Mm(22, 10.727));            // 0.3 mm from the via's copper, 0.45 mm from its hole
+        var rule = (PcbClearanceRule)board.Rules.Single(r => r.RuleKind == "Clearance");
+        Assert.Empty(board.CheckCopper().Of(PcbCheckKind.Clearance));
+
+        rule.HoleToCopper = Coord.FromMm(0.4);
+        var close = Assert.Single(board.CheckCopper().Of(PcbCheckKind.Clearance));
+        Assert.Equal((hole, 0.3), (close.First, Math.Round(close.Actual!.Value.ToMm(), 3)));
+
+        rule.HoleToCopper = Coord.FromMm(0.5);
+        var found = board.CheckCopper().Of(PcbCheckKind.Clearance).ToList();
+        Assert.Equal(2, found.Count);
+        var via = Assert.Single(found, f => f.First is PcbVia);
+        Assert.Equal((0.45, 0.5), (Math.Round(via.Actual!.Value.ToMm(), 3), Math.Round(via.Required!.Value.ToMm(), 3)));
+        Assert.Contains("the hole of GND via", via.Message);
+
+        // A pour makes room for both.
+        foreach (var track in board.Tracks.ToList()) board.RemoveTrack(track);
+        var pour = new PcbPolygon { Layer = 1, Name = "VIN_Top", Net = "VIN" };
+        foreach (var (x, y) in new[] { (1.0, 1.0), (29.0, 1.0), (29.0, 14.0), (1.0, 14.0), (1.0, 1.0) }) pour.AddVertex(Mm(x, y));
+        board.AddPolygon(pour);
+        board.Pour(pour);
+        Assert.NotEmpty(board.Regions);
+        Assert.Empty(board.CheckCopper().Findings.Where(f => f.Kind is PcbCheckKind.Short or PcbCheckKind.Clearance));
+
+        rule.HoleToCopper = null;
+        Assert.Equal("", rule.ObjectClearances);
+    }
+
+    [Fact]
     public void A_pour_keeps_clear_of_a_hole_with_no_copper()
     {
         var board = Board();

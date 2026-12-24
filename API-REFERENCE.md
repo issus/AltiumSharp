@@ -1246,6 +1246,7 @@ string name = PcbLayerNames.Of(2);                                    // "Mid-La
 | `FindRule<TRule>(primitive)` | The rule of a one-object kind (Width, RoutingVias, PolygonConnect, PlaneConnect, ...) that applies; rules with unknown terms are passed over |
 | `FindClearanceRule(a, b)` | The Clearance rule between two primitives |
 | `PcbClearanceRule.GapBetween(a, b)` | The rule's gap for two primitives: its clearance-matrix (`ObjectClearances`) entry for their kinds, or `Gap` |
+| `PcbClearanceRule.HoleToCopper` | The gap from the edges of drilled holes, vias' too, to copper of other nets (the matrix's Hole row); null for none |
 | `AddRuleFirst(rule)` | Adds a rule at priority 1 of its kind (others move down), with its kind, a unique name and a fresh id |
 | `IPcbDocument.DesignRules`, `AddDesignRule(rule)`, `ChangeDesignRule(name, limit)`, `RemoveDesignRule(name)` | The rules in the format-neutral form (`PcbDesignRule`), to read, change, or carry to a board of another format |
 | `ApplyRules(ruleSet)` | Applies a `PcbRuleSet`: replaces the board's rule of the same kind and scopes, or adds one (scoped rules above the board's, `All` rules below) |
@@ -1269,7 +1270,7 @@ var fromTemplate = PcbRuleSet.From(templateBoard, r => r.RuleKind != "RoomDefini
 | `PcbRuleSet` member | Description |
 |---------------------|-------------|
 | `ForFab(capabilities)` | Clearance, Width, RoutingVias, HoleSize, MinimumAnnularRing, HoleToHoleClearance, BoardOutlineClearance, solder mask and silkscreen rules from a `PcbFabCapabilities` (values left null are left out) |
-| `Clearance`, `BoardOutlineClearance`, `Width`, `Vias`, `HoleSize`, `AnnularRing`, `HoleToHoleClearance` | One rule each, with optional `scope` (and `scope2` for two-object rules) and `name` |
+| `Clearance`, `BoardOutlineClearance`, `Width`, `Vias`, `HoleSize`, `AnnularRing`, `HoleToHoleClearance` | One rule each, with optional `scope` (and `scope2` for two-object rules) and `name`; `Clearance` takes `holeToCopper` as well |
 | `SolderMaskExpansion(expansion, scope, tented)`, `TentVias()`, `PasteMaskExpansion`, `MinimumSolderMaskSliver`, `SilkToSolderMaskClearance`, `SilkToSilkClearance` | Mask, paste and silkscreen rules |
 | `PolygonConnect(style, scope, ...)`, `PlaneConnect(style, scope, ...)`, `PlaneClearance` | `PcbConnectStyle.Direct`, `Relief` or `NoConnect`, with relief spokes, air gap and (planes) expansion |
 | `DirectConnectVias()` | PolygonConnect and PlaneConnect rules for `IsVia`, Direct: no thermals on vias |
