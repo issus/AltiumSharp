@@ -536,9 +536,13 @@ public sealed partial class PcbDocument : IPcbDocument
         return true;
     }
 
+    private static bool IsCustomPadOf(PcbRegion region, int componentIndex) => region.ComponentIndex < 0 && region.CustomShapeOf?.ComponentIndex == componentIndex;
+
     // Removes every document-level primitive that names the component at index as its owner.
     private void RemoveOwnedPrimitives(int index)
     {
+        // The copper of its custom pads goes with them.
+        foreach (var region in _regions.Where(r => IsCustomPadOf(r, index)).ToList()) RemoveRegion(region);
         var pads = _pads.Where(p => p.ComponentIndex == index).ToList();
         foreach (var pad in pads) RemovePad(pad);
         _vias.RemoveAll(v => v.ComponentIndex == index);
@@ -1125,6 +1129,13 @@ public sealed partial class PcbDocument : IPcbDocument
         foreach (var r in _regions) if (r.ComponentIndex == componentIndex && seen.Add(r)) yield return r;
         foreach (var b in _componentBodies) if (b.ComponentIndex == componentIndex && seen.Add(b)) yield return b;
         foreach (var r in ShapeBasedRegions) if (r.ComponentIndex == componentIndex && seen.Add(r)) yield return r;
+        // A board may keep the copper of a custom pad apart from the component: only the pad it shapes tells whose it is.
+        foreach (var r in _regions)
+        {
+            if (!IsCustomPadOf(r, componentIndex)) continue;
+            if (seen.Add(r)) yield return r;
+            if (r.ShapeBasedTwin is { } twin && seen.Add(twin)) yield return twin;
+        }
         foreach (var r in ShapeBasedComponentBodies) if (r.ComponentIndex == componentIndex && seen.Add(r)) yield return r;
     }
 

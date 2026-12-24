@@ -195,6 +195,66 @@ public sealed class PcbSharedBoardTests
     }
 
     [Fact]
+    public async Task The_copper_of_a_custom_pad_goes_where_its_component_goes()
+    {
+        var altium = AltiumLibrary.CreateBlankPcbDoc();
+        altium.AddComponent(new PcbComponent { Name = "Q", Designator = "Q1", X = Mm(10), Y = Mm(10), Layer = 1 });
+        altium.AddComponent(new PcbComponent { Name = "Q", Designator = "Q2", X = Mm(30), Y = Mm(10), Layer = 1 });
+        for (var i = 0; i < 2; i++)
+        {
+            var pad = new PcbPad { Designator = "1", Location = P(10 + 20 * i, 10), Layer = 1, SizeTop = P(0.0254, 0.0254), HoleSize = Coord.Zero, ComponentIndex = i };
+            altium.AddPad(pad);
+            var shape = new PcbRegion { Layer = 1, CustomShapeOf = pad };
+            shape.SetOutline([P(9 + 20 * i, 9), P(12 + 20 * i, 9), P(12 + 20 * i, 11), P(9 + 20 * i, 11)]);
+            altium.AddRegion(shape);
+        }
+        // Written and read again, each region has its second form as well, which has to follow.
+        using var stream = new MemoryStream();
+        await altium.SaveAsync(stream);
+        stream.Position = 0;
+        var read = (PcbDocument)await AltiumLibrary.OpenPcbDocAsync(stream);
+        Assert.All(read.Regions, r => Assert.Equal(-1, ((PcbRegion)r).ComponentIndex));
+        var part = (PcbComponent)read.Components[0];
+
+        part.MoveTo(P(20, 20));
+        part.RotateBy(90);
+
+        // 3 mm by 2 mm, now standing up, with its long end above the pad.
+        static (double, double, double, double) Box(IEnumerable<CoordPoint> o) => (Math.Round(o.Min(p => p.X.ToMm()), 3), Math.Round(o.Min(p => p.Y.ToMm()), 3), Math.Round(o.Max(p => p.X.ToMm()), 3), Math.Round(o.Max(p => p.Y.ToMm()), 3));
+        Assert.Equal((19, 19, 21, 22), Box(read.Regions[0].Outline));
+        Assert.Equal((29, 9, 32, 11), Box(read.Regions[1].Outline));
+        using var second = new MemoryStream();
+        await read.SaveAsync(second);
+        second.Position = 0;
+        var again = (PcbDocument)await AltiumLibrary.OpenPcbDocAsync(second);
+        Assert.Equal((19, 19, 21, 22), Box(again.Regions[0].Outline));
+        Assert.Equal((19, 19, 21, 22), Box(again.ShapeBasedRegions[0].Outline.Select(v => new CoordPoint(Coord.FromRaw(v.X), Coord.FromRaw(v.Y)))));
+
+        Assert.True(read.RemoveComponent(part));
+        Assert.Equal((29, 9, 32, 11), Box(Assert.Single(read.Regions).Outline));
+        Assert.Single(read.ShapeBasedRegions);
+        Assert.Same(read.Pads[0], ((PcbRegion)read.Regions[0]).CustomShapeOf);
+    }
+
+    [Fact]
+    public void A_cutout_in_the_polygons_keeps_out_poured_copper_only()
+    {
+        var altium = AltiumLibrary.CreateBlankPcbDoc();
+        var cutout = new PcbRegion { Layer = 1, Kind = 1 };
+        cutout.SetOutline([P(1, 1), P(3, 1), P(3, 3), P(1, 3)]);
+        altium.AddRegion(cutout);
+        var hole = new PcbRegion { Layer = 74, Kind = 1, IsBoardCutout = true };
+        hole.SetOutline([P(5, 5), P(6, 5), P(6, 6), P(5, 6)]);
+        altium.AddRegion(hole);
+
+        var keepout = Assert.Single(((IPcbDocument)altium).Keepouts);
+
+        Assert.Equal((false, false, true), (keepout.BlocksTracks, keepout.BlocksVias, keepout.BlocksPours));
+        Assert.Equal([1], keepout.Layers);
+        Assert.Equal(4, keepout.Outline.Count);
+    }
+
+    [Fact]
     public void Rules_are_typed_with_their_scopes_as_trees()
     {
         var altium = AltiumLibrary.CreateBlankPcbDoc();

@@ -134,6 +134,9 @@ public sealed partial class PcbDocument
             }
             foreach (var r in _regions.Where(r => r.IsBoardCutout != true && r.Outline.Count >= 3))
                 Add([r.Outline], r.Layer, r.IsKeepout, r.KeepoutRestrictions);
+            // A cutout in the polygons of a layer closes it to poured copper only.
+            foreach (var r in _regions.Where(r => r is { Kind: 1, IsKeepout: false } && r.IsBoardCutout != true && r.Outline.Count >= 3))
+                if (r.Layer == MultiLayer || copper.Contains(r.Layer)) keepouts.Add(new Keepout(r.Outline, r.Layer == MultiLayer ? copper : [r.Layer], false, false, true));
             return keepouts;
         }
     }
