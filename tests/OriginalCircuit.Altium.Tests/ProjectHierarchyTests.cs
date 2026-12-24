@@ -226,6 +226,24 @@ public sealed class ProjectHierarchyTests
     }
 
     [Fact]
+    public void FlatAlphaStyle_NamesRoomsByLetters()
+    {
+        var project = Project("Top.SchDoc", "Channel.SchDoc", "Driver.SchDoc");
+        project.Design.Section.Set("ChannelRoomNamingStyle", "1");
+        project.Structure = ProjectStructure.Parse("Record=TopLevelDocument|FileName=Top.SchDoc\r\n");
+        var top = Sheet("Top.SchDoc",
+            Symbol("Repeat(CH,1,2)", "Channel.SchDoc", "SYMCHANL"),
+            Symbol("U_Driver", "Driver.SchDoc", "SYMDRIVA", yMils: 3000),
+            Symbol("U_Driver", "Driver.SchDoc", "SYMDRIVB", yMils: 5000));
+
+        var hierarchy = ProjectHierarchy.Build(project, new[] { top, Sheet("Channel.SchDoc", Part("R1", "RESISTOR")), Sheet("Driver.SchDoc", Part("R2", "RESISTOR")) });
+
+        // A Repeat's index 0 would be A; the first of the symbols that share a name is.
+        Assert.Equal(new[] { "R1_CHB", "R1_CHC", "R2_U_DriverA", "R2_U_DriverB" }, Designators(hierarchy).Order(StringComparer.Ordinal));
+        Assert.Empty(hierarchy.Diagnostics);
+    }
+
+    [Fact]
     public void FormatDesignator_ExpandsComponentAndRoomName_AndKeepsOtherTokens()
     {
         Assert.Equal("R2_CH3", ProjectHierarchy.FormatDesignator("$Component_$RoomName", "R2", "CH3"));

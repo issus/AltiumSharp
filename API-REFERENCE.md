@@ -1095,7 +1095,8 @@ foreach (var group in hierarchy.Diagnostics.Where(d => d.DocumentKey is not null
 Room names follow Altium's "flat numbered" style (`ChannelRoomNamingStyle=0`): a `Repeat`
 channel is its name plus index (`CH3`); any other instance is its symbol designator, numbered
 1..n across the whole design (bottom to top, then left to right) when several instances share
-it. Components on a sheet that is used once keep their logical designators; on a sheet used
+it. With the "flat alpha" style (`1`) the numbers are letters: index 0 of a `Repeat` is A (`CHD` for
+index 3), and so is the first of the symbols that share a designator (`U_DriverA`). Components on a sheet that is used once keep their logical designators; on a sheet used
 more than once they get the project's designator format, with Altium's keywords `$Component`,
 `$ComponentPrefix`, `$ComponentIndex`, `$RoomName`, `$ChannelPrefix`, `$ChannelIndex` and
 `$ChannelAlpha` (a component the format cannot be filled for gets `$Component_$RoomName`).

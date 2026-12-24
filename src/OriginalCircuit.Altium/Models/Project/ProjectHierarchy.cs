@@ -24,7 +24,10 @@ namespace OriginalCircuit.Altium.Models.Project;
 /// <item>Room names: a <c>Repeat</c> channel is the channel name plus its index (<c>CH3</c>); any
 /// other instance is its symbol designator, numbered 1..n across the whole design in depth-first
 /// order when several instances share that designator (<c>U_Driver1</c> .. <c>U_Driver4</c>).
-/// This is the "flat numbered" room naming style (<c>ChannelRoomNamingStyle=0</c>).</item>
+/// This is the "flat numbered" room naming style (<c>ChannelRoomNamingStyle=0</c>). With the "flat
+/// alpha" style (<c>1</c>) the numbers are letters: index 0 of a <c>Repeat</c> is A, 1 is B
+/// (<c>CHD</c> for <c>CH3</c>), and the first of the symbols that share a designator is A
+/// (<c>U_DriverA</c> .. <c>U_DriverD</c>).</item>
 /// <item>A component on a sheet instantiated more than once gets the physical designator
 /// <see cref="DesignatorFormat"/> (Altium's <c>ChannelDesignatorFormatString</c>, by default
 /// <c>$Component_$RoomName</c>, e.g. <c>R2_CH3</c>; see <see cref="FormatDesignator(string, string, string, string?, int?)"/>
@@ -107,7 +110,7 @@ public sealed class ProjectHierarchy
     /// </summary>
     public string DesignatorFormat { get; }
 
-    /// <summary>The project's <c>ChannelRoomNamingStyle</c>, trimmed (<c>"0"</c> when absent or blank). Only style 0 is modelled.</summary>
+    /// <summary>The project's <c>ChannelRoomNamingStyle</c>, trimmed (<c>"0"</c> when absent or blank). Styles 0 (flat numbered) and 1 (flat alpha) are modelled.</summary>
     public string RoomNamingStyle { get; }
 
     /// <summary>
@@ -929,7 +932,7 @@ public sealed class ProjectHierarchy
     {
         _cancellationToken = cancellationToken;
         cancellationToken.ThrowIfCancellationRequested();
-        if (RoomNamingStyle != "0")
+        if (RoomNamingStyle is not ("0" or "1"))
             Report(DiagnosticSeverity.Warning, AltiumDiagnosticCode.UnsupportedRoomNamingStyle,
                 $"Channel room naming style {RoomNamingStyle} is not modelled; rooms are named as for style 0 (flat numbered).");
         _formatTooLong = DesignatorFormat.Length > _options.MaxDesignatorLength;
@@ -1266,7 +1269,10 @@ public sealed class ProjectHierarchy
             {
                 sheet.ChannelIndex = numbered[name] = numbered.GetValueOrDefault(name) + 1;
             }
-            sheet.RoomName = sheet.ChannelIndex is { } index ? name + index.ToString(CultureInfo.InvariantCulture) : name;
+            // In letters a Repeat's index counts from 0 = A, and the symbols that share a designator from the first = A.
+            sheet.RoomName = sheet.ChannelIndex is not { } index ? name
+                : RoomNamingStyle == "1" && (sheet.RepeatIndex is null ? index : index + 1) is > 0 and var letter ? name + Alpha(letter)
+                : name + index.ToString(CultureInfo.InvariantCulture);
         }
 
         foreach (var shared in _sheets.Where(s => s.IsMultiChannel && s.RoomName is not null)
