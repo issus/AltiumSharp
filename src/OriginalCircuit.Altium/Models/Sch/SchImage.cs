@@ -32,14 +32,26 @@ public sealed class SchImage : ISchImage, ISchComponentChild
     public bool EmbedImage { get; set; } = true;
 
     /// <summary>
-    /// External filename if not embedded.
+    /// The image's file name. An embedded image has one too: Altium Designer finds its data in the file by this name,
+    /// so embedded images of the same name share one picture. Saving gives an image a name of its own when another of
+    /// the same name (or none) has a different picture.
     /// </summary>
     public string? Filename { get; set; }
 
     /// <summary>
-    /// Embedded image data (raw bytes).
+    /// Embedded image data (raw bytes), turned by <see cref="Orientation"/> already. Images read from a file that
+    /// share a picture share this array.
     /// </summary>
     public byte[]? ImageData { get; set; }
+
+    /// <summary>
+    /// How far the image is turned, in quarter turns (0 to 3).
+    /// </summary>
+    public int Orientation { get; set; }
+
+    // The name of the image's entry in the file it was read from, when that is not what Filename gives, with the file
+    // name it stands for.
+    internal (string FileName, string EntryName)? StoredName { get; set; }
 
     /// <summary>
     /// Border color (RGB).

@@ -100,7 +100,7 @@ public sealed class SchDocReader
 
         ReadFileHeader(accessor, document, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        ReadStorageImageData(accessor, document, new PayloadBudget(_options, _diagnostics), cancellationToken);
+        ReadStorageImageData(accessor, document, new PayloadBudget(_options, _diagnostics), _diagnostics, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         ReadAdditionalStreams(accessor, document);
         ReadAdditional(accessor, document);
@@ -134,63 +134,34 @@ public sealed class SchDocReader
     }
 
     private static void ReadStorageImageData(CompoundFileAccessor accessor, SchDocument document, PayloadBudget budget,
-        CancellationToken cancellationToken)
+        List<AltiumDiagnostic> diagnostics, CancellationToken cancellationToken)
     {
-        var stream = accessor.TryGetStream("Storage");
-        if (stream == null)
-            return;
+        var images = EmbeddedImages(document);
+        var entries = SchLibReader.ParseStorageImageData(accessor.TryGetStream("Storage")?.GetData() ?? [], diagnostics,
+            budget, cancellationToken);
 
-        var data = stream.GetData();
-        if (data.Length == 0)
-            return;
-
-        var imageDataList = SchLibReader.ParseStorageImageData(data, cancellationToken: cancellationToken, budget: budget);
-        if (imageDataList == null || imageDataList.Count == 0)
-            return;
-
-        // Match embedded image data to SchImage objects in order
-        var embeddedImages = CollectEmbeddedImages(document);
-        for (var i = 0; i < Math.Min(imageDataList.Count, embeddedImages.Count); i++)
+        // The images in the order of their records, the order Altium Designer writes their data in.
+        var inRecords = images;
+        if (document.ReadOrderedRecords is { } records)
         {
-            embeddedImages[i].ImageData = imageDataList[i];
+            var at = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
+            for (var i = 0; i < records.Count; i++)
+                at.TryAdd(records[i].Model, i);
+            inRecords = images.OrderBy(i => at.GetValueOrDefault(i, int.MaxValue)).ToList();
         }
+        SchImageStorage.Assign(inRecords, images, entries, diagnostics);
     }
 
-    private static List<SchImage> CollectEmbeddedImages(SchDocument document)
-    {
-        var result = new List<SchImage>();
-
-        // Template-owned images (e.g. the title-block logo) come first: templates sit near the top of the
-        // record stream, so their embedded blobs lead the Storage stream. Must stay in step with the
-        // writer's collection order so each blob pairs with the right image.
-        foreach (var template in document.Templates)
-        {
-            foreach (var primitive in template.OwnedPrimitives)
-            {
-                if (primitive is SchImage timg && timg.EmbedImage)
-                    result.Add(timg);
-            }
-        }
-
-        // Collect document-level images
-        foreach (var image in document.Images)
-        {
-            if (image is SchImage img && img.EmbedImage)
-                result.Add(img);
-        }
-
-        // Collect component-level images
-        foreach (var component in document.Components)
-        {
-            foreach (var image in component.Images)
-            {
-                if (image is SchImage img && img.EmbedImage)
-                    result.Add(img);
-            }
-        }
-
-        return result;
-    }
+    /// <summary>
+    /// A document's embedded images: those of its sheet templates (the title block's logo), those on the sheet, then
+    /// those in components.
+    /// </summary>
+    internal static List<SchImage> EmbeddedImages(SchDocument document) =>
+        document.Templates.SelectMany(t => t.OwnedPrimitives).OfType<SchImage>()
+            .Concat(document.Images)
+            .Concat(document.Components.OfType<SchComponent>().SelectMany(c => c.Images).OfType<SchImage>())
+            .Where(i => i.EmbedImage)
+            .ToList();
 
     private void ReadFileHeader(CompoundFileAccessor accessor, SchDocument document, CancellationToken cancellationToken = default)
     {
@@ -1269,6 +1240,7 @@ public sealed class SchDocReader
             KeepAspect = dto.KeepAspect,
             EmbedImage = dto.EmbedImage,
             Filename = dto.FileName,
+            Orientation = dto.Orientation & 3,
             BorderColor = dto.Color,
             LineWidth = dto.LineWidth,
             AreaColor = dto.AreaColor,

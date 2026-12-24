@@ -1965,7 +1965,7 @@ catch (AltiumCorruptFileException ex)
 | `SchJunction` | `Location`, `Color`, `Size` | `SchJunction.Create()` |
 | `SchParameter` | `Name`, `Value`, `Location`, `Color`, `FontId`, `IsVisible` | `SchParameter.Create(name)` |
 | `SchTextFrame` | `Corner1`, `Corner2`, `Text`, `FontId`, `ShowBorder`, `IsFilled` | `SchTextFrame.Create(text)` |
-| `SchImage` | `Corner1`, `Corner2`, `ImageData`, `Filename`, `EmbedImage`, `KeepAspect` | `SchImage.Create()` |
+| `SchImage` | `Corner1`, `Corner2`, `ImageData`, `Filename`, `EmbedImage`, `KeepAspect`, `Orientation` | `SchImage.Create()` |
 | `SchPowerObject` | `Text`, `Location`, `Style`, `Color`, `ShowNetName` | `SchPowerObject.Create(netName)` |
 | `SchPort` | `Name`, `Location`, `IoType`, `Style`, `Width`, `Height` | Direct construction |
 | `SchSheetSymbol` | `Location`, `XSize`, `YSize`, `FileName`, `SheetName`, `Entries` | Direct construction |

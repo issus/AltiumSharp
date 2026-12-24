@@ -194,33 +194,10 @@ public sealed class SchLibReader
 
     private void ReadStorageImageData(CompoundFileAccessor accessor, SchLibrary library)
     {
-        var stream = accessor.TryGetStream("Storage");
-        if (stream == null)
-            return;
-
-        var data = stream.GetData();
-        if (data.Length == 0)
-            return;
-
-        var imageDataList = ParseStorageImageData(data, _diagnostics, budget: new PayloadBudget(_options, _diagnostics));
-        if (imageDataList == null || imageDataList.Count == 0)
-            return;
-
-        // Match embedded image data to SchImage objects across all components in order
-        var embeddedImages = new List<SchImage>();
-        foreach (var component in library.Components)
-        {
-            foreach (var image in component.Images)
-            {
-                if (image is SchImage img && img.EmbedImage)
-                    embeddedImages.Add(img);
-            }
-        }
-
-        for (var i = 0; i < Math.Min(imageDataList.Count, embeddedImages.Count); i++)
-        {
-            embeddedImages[i].ImageData = imageDataList[i];
-        }
+        var images = library.Components.SelectMany(c => c.Images).OfType<SchImage>().Where(i => i.EmbedImage).ToList();
+        var entries = ParseStorageImageData(accessor.TryGetStream("Storage")?.GetData() ?? [], _diagnostics,
+            new PayloadBudget(_options, _diagnostics));
+        SchImageStorage.Assign(images, images, entries, _diagnostics);
     }
 
     private void ReadSectionKeys(CompoundFileAccessor accessor, SchLibrary library)
@@ -1305,20 +1282,18 @@ public sealed class SchLibReader
     /// Parses the Storage stream to extract embedded image data.
     /// The Storage stream uses the Altium compressed storage format:
     /// header block (C-string params) + entries (0xD0 tag, name, zlib data).
-    /// Returns a list of raw image byte arrays in order.
+    /// Returns the entries in order, with null for the data of one whose data was left out (skipped, past a limit, or
+    /// damaged). Of a damaged stream it returns the entries before the damage.
     /// </summary>
-    // One entry per embedded image, in order; null for an image whose data was left out (skipped,
-    // past a limit, or damaged), so the images after it still get their own data.
-    internal static List<byte[]?>? ParseStorageImageData(byte[] rawData, List<AltiumDiagnostic>? diagnostics = null,
-        CancellationToken cancellationToken = default, PayloadBudget? budget = null)
+    internal static List<SchImageStorage.Entry> ParseStorageImageData(byte[] rawData, List<AltiumDiagnostic> diagnostics,
+        PayloadBudget budget, CancellationToken cancellationToken = default)
     {
+        var result = new List<SchImageStorage.Entry>();
         if (rawData.Length == 0)
-            return null;
-        budget ??= new PayloadBudget(AltiumReaderOptions.Default, diagnostics);
+            return result;
 
         try
         {
-            var result = new List<byte[]?>();
             using var ms = new MemoryStream(rawData);
             using var reader = new BinaryFormatReader(ms, leaveOpen: true);
 
@@ -1341,17 +1316,19 @@ public sealed class SchLibReader
                 var tag = reader.ReadByte();
                 if (tag != 0xD0) break;
 
-                // Pascal string: entry name/index
+                // Pascal string: entry name (the image's file name)
                 var nameLen = reader.ReadByte();
                 var nameBytes = new byte[nameLen];
                 reader.ReadExact(nameBytes);
+                var name = AltiumEncoding.Windows1252.GetString(nameBytes);
 
                 // Compressed data block: int32 size + zlib data
                 var compressedSize = reader.ReadInt32();
                 if (compressedSize <= 0 || compressedSize > 100_000_000 || compressedSize > reader.Length - reader.Position)
                 {
                     reader.Skip((int)Math.Min(blockSize - (reader.Position - blockStart), reader.Length - reader.Position));
-                    result.Add(null);
+                    result.Add(new(name, null));
+                    diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning, $"Embedded image {entryIndex} ('{name}') has no readable data", "Storage"));
                     entryIndex++;
                     continue;
                 }
@@ -1359,7 +1336,7 @@ public sealed class SchLibReader
                 if (!budget.ReadsPayloads)
                 {
                     reader.Skip(compressedSize);
-                    result.Add(null);
+                    result.Add(new(name, null));
                 }
                 else
                 {
@@ -1369,13 +1346,13 @@ public sealed class SchLibReader
                     // Decompress zlib data → raw image bytes
                     try
                     {
-                        result.Add(budget.Inflate(compressedData, $"Embedded image {entryIndex}", "Storage"));
+                        result.Add(new(name, budget.Inflate(compressedData, $"Embedded image {entryIndex}", "Storage")));
                     }
                     catch (InvalidDataException)
                     {
                         // Corrupted compressed data; skip this entry
-                        result.Add(null);
-                        diagnostics?.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning, $"Corrupted compressed data at entry {entryIndex}", "Storage"));
+                        result.Add(new(name, null));
+                        diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning, $"Corrupted compressed data at entry {entryIndex}", "Storage"));
                     }
                 }
 
@@ -1387,14 +1364,13 @@ public sealed class SchLibReader
                 entryIndex++;
             }
 
-            return result.Count > 0 ? result : null;
         }
         catch (Exception ex) when (ex is EndOfStreamException or InvalidDataException or IOException
             or FormatException or OverflowException or ArgumentOutOfRangeException)
         {
-            diagnostics?.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning, "Failed to parse pin image data", "PinTextData"));
-            return null;
+            diagnostics.Add(new AltiumDiagnostic(DiagnosticSeverity.Warning, "Failed to read all of the embedded images", "Storage"));
         }
+        return result;
     }
 
     /// <summary>
@@ -2044,7 +2020,8 @@ public sealed class SchLibReader
             Corner2 = new CoordPoint(CoordFromDxp(dto.CornerX, dto.CornerXFrac), CoordFromDxp(dto.CornerY, dto.CornerYFrac)),
             KeepAspect = dto.KeepAspect,
             EmbedImage = dto.EmbedImage,
-            Filename = dto.FileName,
+            Filename = DecodeText(parameters, "FileName", dto.FileName),
+            Orientation = dto.Orientation & 3,
             BorderColor = dto.Color,
             LineWidth = dto.LineWidth,
             AreaColor = dto.AreaColor,

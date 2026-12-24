@@ -58,6 +58,7 @@ public sealed class SchLibWriter
         var ids = new IdSource(library.DeterministicSeed);
         var storageNames = AssignStorageNames(library, components);
         GiveIds(library, components, storageNames, ids);
+        SchImageStorage.GiveDistinctNames(EmbeddedImages(components));
 
         // Serialize every component first: the FileHeader's Weight counts the records they hold.
         var payloads = new List<ComponentPayload>(components.Count);
@@ -77,7 +78,7 @@ public sealed class SchLibWriter
         }
 
         WriteAliases(cf, library, components, storageNames, ids);
-        WriteStorage(cf, library);
+        WriteStorageStream(cf.RootStorage, EmbeddedImages(components));
 
         if (ids.IsDeterministic) cf.SetAllStorageTimes(IdSource.FixedTime);
         cf.Save(stream);
@@ -1433,12 +1434,13 @@ public sealed class SchLibWriter
         AddCoordParam(parameters, "Location.Y", image.Corner1.Y);
         AddCoordParam(parameters, "Corner.X", image.Corner2.X);
         AddCoordParam(parameters, "Corner.Y", image.Corner2.Y);
+        AddNonZero(parameters, "Orientation", image.Orientation & 3);
         AddNonZero(parameters, "Color", image.BorderColor);
         AddNonZero(parameters, "LineWidth", image.LineWidth);
         AddBool(parameters, "KeepAspect", image.KeepAspect);
         AddBool(parameters, "EmbedImage", image.EmbedImage);
         if (!string.IsNullOrEmpty(image.Filename))
-            parameters["Filename"] = image.Filename;
+            AddText(parameters, "Filename", image.Filename);
         AddNonZero(parameters, "AreaColor", image.AreaColor);
         AddBool(parameters, "IsSolid", image.IsSolid);
         AddNonZero(parameters, "LineStyle", image.LineStyle);
@@ -1944,24 +1946,15 @@ public sealed class SchLibWriter
         writer.Write(compressed);
     }
 
-    private static void WriteStorage(CompoundFileAccessor cf, SchLibrary library)
-    {
-        // Collect all embedded images across all components
-        var embeddedImages = new List<byte[]>();
-        foreach (var component in library.Components)
-        {
-            foreach (var image in component.Images)
-            {
-                if (image is SchImage img && img.EmbedImage && img.ImageData != null)
-                    embeddedImages.Add(img.ImageData);
-            }
-        }
+    private static IEnumerable<SchImage> EmbeddedImages(IEnumerable<SchComponent> components) =>
+        components.SelectMany(c => c.Images).OfType<SchImage>().Where(i => i.EmbedImage);
 
-        WriteStorageStream(cf.RootStorage, embeddedImages);
-    }
-
-    internal static void WriteStorageStream(CompoundStorage rootStorage, List<byte[]> embeddedImages)
+    /// <summary>
+    /// Writes the Storage stream with the data of the embedded images, given in the order of their records.
+    /// </summary>
+    internal static void WriteStorageStream(CompoundStorage rootStorage, IEnumerable<SchImage> embeddedImages)
     {
+        var entries = SchImageStorage.EntriesFor(embeddedImages);
         var storageStream = rootStorage.AddStream("Storage");
 
         using var ms = new MemoryStream();
@@ -1970,18 +1963,12 @@ public sealed class SchLibWriter
         // Header param block: "|HEADER=Icon storage" with "|Weight=N" only when images are present
         // (Altium omits Weight entirely when the storage is empty; the key is "Weight", not "WEIGHT").
         var parameters = new Dictionary<string, string> { ["HEADER"] = "Icon storage" };
-        if (embeddedImages.Count > 0)
-            parameters["Weight"] = embeddedImages.Count.ToString(CultureInfo.InvariantCulture);
+        if (entries.Count > 0)
+            parameters["Weight"] = entries.Count.ToString(CultureInfo.InvariantCulture);
         writer.WriteCStringParameterBlock(parameters);
 
-        // Write each embedded image as a compressed storage entry
-        for (var i = 0; i < embeddedImages.Count; i++)
-        {
-            WriteCompressedStorage(writer, i.ToString(CultureInfo.InvariantCulture), w =>
-            {
-                w.Write(embeddedImages[i]);
-            });
-        }
+        foreach (var (name, data) in entries)
+            WriteCompressedStorage(writer, name, w => w.Write(data));
 
         writer.Flush();
         storageStream.SetData(ms.ToArray());

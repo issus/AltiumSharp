@@ -74,6 +74,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - `PhysicalComponent.BoardUniqueIdPath`: the instance path Altium records as a board part's `SourceUniqueId`. For a multi-part component it is the sheet path of the first part with the unique id of the last part (by part number), which for parts on several sheets is no part's own path; checked on every part of three boards Altium updated (788 parts, nine multi-part, one over four sheets).
 - `PcbFootprintFinder` finds a part's footprint (the model name of its current PCBLIB link, `FootprintName`) in PCB libraries given as objects, files or folders; libraries are opened when first needed, those whose file name names the footprint first.
 - Component parameters on boards: `PcbDocument.GetComponentParameters(component)` reads the parameters the schematic gave a part (`PcbComponentParameter`: name, value, imported), decoding `=` (stored as `{}`) and Unicode text as Altium stores them, and `SetComponentParameters` replaces them, sorted by name, adding the footprint and system groups Altium keeps for every part. Setting every part's parameters to what was read leaves the MAX5719 board's PrimitiveParameters unchanged.
+- `SchImage.Orientation`: how far an image is turned, in quarter turns.
 
 ### Changed
 
@@ -87,6 +88,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Embedded images in schematic sheets and libraries were lost in Altium Designer. Altium finds an image's data in the file by the image's file name, but the entries were saved as `0`, `1`, `2`…, so it showed "Cannot open …" and threw the picture away the next time it saved. Entries are now named as Altium names them: one for each file name, shared by the images that have it, in the order of the image records, plus one for each way an image is turned. Images are read by name too. A file saved by an earlier version still loads its images, by position, and is saved with the right names. Two images of one name (or none) with different pictures, which one entry cannot hold, are both kept: the later one is renamed, as `logo (2).png`. An image marked as embedded whose data is not in the file, as Altium leaves it after losing the picture, is reported as a warning.
+- `SchImage.Filename` with characters beyond ASCII was garbled when read from or saved to a `.SchLib`.
+- An image turned in a `.SchLib` was saved upright.
 - Netlists joined two harnesses that had nothing in common but their type, and, in a hierarchical project, harnesses of one name on sheets no port connects.
 - A harness entry taken out of a loaded connector's `Entries`, or a type label replaced on one, was written back on the sheet's first harness connector.
 - A component of a board changed in code could show in Altium as a huge box, with vias missing or on the wrong net. Altium takes a board's vias from a second list, `ViaInstancing`, which names each via and its component by position; it was written back as read, so once a part was removed, one part's vias belonged to another. It is now written from the board's vias, as are the other storages that name objects by position: the pad and via template links, the custom pad list, and the DRC markers, which follow their objects and go with them. One that still describes the board is written back byte for byte. A board already saved with a stale list is reported with a warning diagnostic when read and put right when saved, without its DRC markers, which cannot be matched to their objects: run the design rule check again.

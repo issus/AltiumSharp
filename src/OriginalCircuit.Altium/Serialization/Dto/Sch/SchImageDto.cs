@@ -92,6 +92,12 @@ internal sealed partial record SchImageDto
     public int CornerYFrac { get; init; }
 
     /// <summary>
+    /// Gets or sets how far the image is turned, in quarter turns (0 to 3).
+    /// </summary>
+    [AltiumParameter("ORIENTATION")]
+    public int Orientation { get; init; }
+
+    /// <summary>
     /// Gets or sets the border color as a Win32 color value.
     /// </summary>
     [AltiumParameter("COLOR")]

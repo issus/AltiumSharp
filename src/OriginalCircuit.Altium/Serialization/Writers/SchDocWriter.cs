@@ -3,6 +3,7 @@ using OriginalCircuit.Altium.Models;
 using OriginalCircuit.Altium.Models.Sch;
 using OriginalCircuit.Altium.Serialization.Compound;
 using OriginalCircuit.Altium.Serialization.Binary;
+using OriginalCircuit.Altium.Serialization.Readers;
 using OriginalCircuit.Eda.Primitives;
 
 namespace OriginalCircuit.Altium.Serialization.Writers;
@@ -55,20 +56,36 @@ public sealed class SchDocWriter
     {
         using var cf = CompoundFileAccessor.Create();
 
-        var lastIndexInSheet = WriteFileHeader(cf, document, cancellationToken);
-        WriteStorage(cf, document);
+        SchImageStorage.GiveDistinctNames(SchDocReader.EmbeddedImages(document));
+        var (lastIndexInSheet, images) = WriteFileHeader(cf, document, cancellationToken);
+        SchLibWriter.WriteStorageStream(cf.RootStorage, images.Where(i => i.EmbedImage));
         WriteAdditional(cf, document, lastIndexInSheet);
         WriteAdditionalStreams(cf, document);
 
         cf.Save(stream);
     }
 
-    /// <summary>Writes the FileHeader stream, and returns the highest IndexInSheet of the objects on the sheet in it.</summary>
-    private static int WriteFileHeader(CompoundFileAccessor cf, SchDocument document, CancellationToken cancellationToken)
+    /// <summary>
+    /// Writes the FileHeader stream, and returns the highest IndexInSheet of the objects on the sheet in it and the
+    /// images in the order their records were written.
+    /// </summary>
+    private static (int LastIndexInSheet, List<SchImage> Images) WriteFileHeader(CompoundFileAccessor cf,
+        SchDocument document, CancellationToken cancellationToken)
     {
-        var (header, records) = CanWriteAsRead(document)
-            ? WriteAsRead(document, cancellationToken)
-            : new RecordBuilder(document, cancellationToken).Build();
+        List<KeyValuePair<string, string>> header;
+        List<List<KeyValuePair<string, string>>> records;
+        List<SchImage> images;
+        if (CanWriteAsRead(document))
+        {
+            (header, records) = WriteAsRead(document, cancellationToken);
+            images = document.ReadOrderedRecords!.Select(r => r.Model).OfType<SchImage>().ToList();
+        }
+        else
+        {
+            var builder = new RecordBuilder(document, cancellationToken);
+            (header, records) = builder.Build();
+            images = builder.Images;
+        }
 
         WriteStream(cf, "FileHeader", header, records);
 
@@ -78,7 +95,7 @@ public sealed class SchDocWriter
             if (IndexInSheetOnSheet(record) is { } indexInSheet)
                 last = Math.Max(last, indexInSheet);
         }
-        return last;
+        return (last, images);
     }
 
     private static void WriteStream(CompoundFileAccessor cf, string name, List<KeyValuePair<string, string>> header,
@@ -429,6 +446,9 @@ public sealed class SchDocWriter
         // Records read from the file with an owner that is not one of their object's containers (a port's parameters,
         // a harness connector's entries): their OwnerIndex is pointed at where the owner is written now.
         private readonly List<int> _ownedByIndex = new();
+
+        /// <summary>The images written, in the order of their records.</summary>
+        public List<SchImage> Images { get; } = new();
 
         // The next IndexInSheet given to an object placed on the sheet.
         private int _nextIndexInSheet;
@@ -895,6 +915,8 @@ public sealed class SchDocWriter
         /// </summary>
         private int Write(object model, int? ownerIndex, int? indexInSheet)
         {
+            if (model is SchImage image)
+                Images.Add(image);
             if (_read.TryGetValue(model, out var read))
             {
                 var record = Current(read, _document);
@@ -949,39 +971,6 @@ public sealed class SchDocWriter
         string.Equals(key.TrimStart('|'), name, StringComparison.OrdinalIgnoreCase);
 
     private static string Text(int value) => value.ToString(CultureInfo.InvariantCulture);
-
-    private static void WriteStorage(CompoundFileAccessor cf, SchDocument document)
-    {
-        // Collect all embedded images from template-, document- and component-level, in the SAME order the
-        // reader collects them (templates first) so blobs pair with the right image on the next read.
-        var embeddedImages = new List<byte[]>();
-
-        foreach (var template in document.Templates)
-        {
-            foreach (var primitive in template.OwnedPrimitives)
-            {
-                if (primitive is SchImage timg && timg.EmbedImage && timg.ImageData != null)
-                    embeddedImages.Add(timg.ImageData);
-            }
-        }
-
-        foreach (var image in document.Images)
-        {
-            if (image is SchImage img && img.EmbedImage && img.ImageData != null)
-                embeddedImages.Add(img.ImageData);
-        }
-
-        foreach (var component in document.Components)
-        {
-            foreach (var image in component.Images)
-            {
-                if (image is SchImage img && img.EmbedImage && img.ImageData != null)
-                    embeddedImages.Add(img.ImageData);
-            }
-        }
-
-        SchLibWriter.WriteStorageStream(cf.RootStorage, embeddedImages);
-    }
 
     private static void WriteAdditionalStreams(CompoundFileAccessor cf, SchDocument document)
     {
