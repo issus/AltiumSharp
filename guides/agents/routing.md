@@ -7,7 +7,8 @@ its parts as in [Boards](pcb-documents.md) and [Schematic to board](schematic-to
 
 To lay out or route more than a few nets, use OriginalCircuit.Eda.Layout, which works on this library's boards: an autorouter,
 length tuning, placement, copying of repeated channels, and `eda-layout`, a command-line tool that checks a board and edits it
-from a list without any code.
+from a list without any code. Its [guides for agents](https://github.com/issus/OriginalCircuit.Eda.Layout/blob/main/guides/agents/README.md)
+tell how to lay out and route a whole board with it, with every parameter, edit and check.
 
 ## Design rules
 
