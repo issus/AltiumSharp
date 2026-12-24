@@ -261,6 +261,7 @@ public sealed class PcbSharedBoardTests
         Track(0, single, "16777217", "TRUE", "5.9055mil", "5mil", "0.154060");
         Track(1, single, "16777218", "FALSE", "3.5164mil", "5mil", "0.000000");
         Track(2, pair, "16842751", "TRUE", "4.6545mil", "3.937mil", "0.144775");
+        (altium.BoardParameters["V9_TRACEIMPEDANCE0_REF_TOP_V7ID"], altium.BoardParameters["V9_TRACEIMPEDANCE0_REF_BOT_V7ID"]) = ("16973824", "16777218");
         foreach (var r in altium.Rules.ToList()) altium.RemoveRule(r);
         altium.AddRule(new PcbWidthRule { Name = "W", MinLimit = Mm(0.1), PreferredWidth = Mm(0.1), MaxLimit = Mm(0.1), HasImpedanceProfile = true, ImpedanceProfileDriven = true, ImpedanceProfileId = single, ImpedanceProfileValue = 50 });
 
@@ -270,6 +271,7 @@ public sealed class PcbSharedBoardTests
         var (layer, top) = Assert.Single(board.ImpedanceProfiles[0].ByLayer);
         Assert.Equal((1, Coord.FromMils(5.9055), null), (layer, top.Width, top.Gap));
         Assert.Equal(6.0654, top.Delay!.Value, 4);   // as Altium's own report of delays has it
+        Assert.Equal([2], top.References);          // nothing above it, and the next layer below
         Assert.Equal(Coord.FromMils(3.937), board.ImpedanceProfiles[1].ByLayer[32].Gap);
         Assert.Equal("SE-50R", Assert.IsType<PcbRuleConstraint.TrackWidth>(Assert.Single(board.DesignRules).Constraint).Profile);
     }

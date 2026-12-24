@@ -25,6 +25,8 @@ public sealed partial class PcbDocument
                     Impedance = NumberOf(Of("CALC_IMPEDANCE")),
                     // Named a speed, but kept as nanoseconds per inch.
                     Delay = NumberOf(Of("PROPAGATION_SPEED")) * 1000 / 25.4,
+                    References = new[] { "REF_TOP_V7ID", "REF_BOT_V7ID" }
+                        .Select(k => long.TryParse(Of(k), NumberStyles.Integer, CultureInfo.InvariantCulture, out var other) ? PcbStackup.CopperId(other) : null).OfType<int>().ToList(),
                 });
             }
 
