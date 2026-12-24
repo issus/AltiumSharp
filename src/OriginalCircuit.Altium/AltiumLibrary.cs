@@ -273,6 +273,50 @@ public static class AltiumLibrary
     public static ISchDocument CreateSchDoc() => new SchDocument();
 
     /// <summary>
+    /// Creates a new schematic sheet from an Altium template file (<c>.SchDot</c>), as Altium Designer does: the sheet
+    /// has the template's size, zones, grids and fonts, its border, title block and logo (as
+    /// <see cref="SchDocument.Templates"/>, apart from what is drawn on the sheet), and its parameters. The title
+    /// block's fields show the sheet's parameters: set <c>Title</c>, <c>Revision</c> and the others in
+    /// <see cref="SchDocument.Parameters"/> to fill them in. The template file is only read.
+    /// </summary>
+    /// <remarks>
+    /// The sheet records the template's full path, by which Altium Designer finds the template again to update the
+    /// sheet from it. Opening the sheet does not need the file.
+    /// </remarks>
+    /// <param name="templatePath">Path to the template. A <c>.SchDoc</c> can serve as one too.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <exception cref="AltiumCorruptFileException">The file cannot be read, or is not a schematic template.</exception>
+    public static async ValueTask<SchDocument> CreateSchDocFromTemplateAsync(
+        string templatePath,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(templatePath);
+        var template = await new SchDocReader().ReadAsync(templatePath, cancellationToken).ConfigureAwait(false);
+        return SchSheetTemplates.NewSheet(template, Path.GetFullPath(templatePath));
+    }
+
+    /// <summary>
+    /// Creates a new schematic sheet from a stream of an Altium template file (see
+    /// <see cref="CreateSchDocFromTemplateAsync(string, CancellationToken)"/>).
+    /// </summary>
+    /// <remarks>The stream must be seekable. It is only read, never written to (even when writable), and is left open.</remarks>
+    /// <param name="template">The template file's contents.</param>
+    /// <param name="templateFileName">The template's path or file name, recorded in the sheet as given.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <exception cref="AltiumCorruptFileException">The stream cannot be read, or is not a schematic template.</exception>
+    public static ValueTask<SchDocument> CreateSchDocFromTemplateAsync(
+        Stream template,
+        string templateFileName,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentException.ThrowIfNullOrEmpty(templateFileName);
+        cancellationToken.ThrowIfCancellationRequested();
+        return new ValueTask<SchDocument>(
+            SchSheetTemplates.NewSheet(new SchDocReader().Read(template, cancellationToken), templateFileName));
+    }
+
+    /// <summary>
     /// Creates a new empty PCB document.
     /// </summary>
     public static IPcbDocument CreatePcbDoc() => new PcbDocument();

@@ -117,7 +117,7 @@ public sealed partial class AgentGuideSnippetTests
     [GeneratedRegex(@"\b(?:Sample|Output)\(""[^""\n]*""\)")]
     private static partial Regex FileCall();
 
-    [GeneratedRegex(@"[@$]*""[^""\n]*\.(?:PcbDoc|SchDoc|PcbLib|SchLib|PrjPcb|PrjPcbStructure|DbLib|IntLib|png|jpg|jpeg|svg|glb|gltf|csv|html|json|txt|step|xml|db|sqlite|accdb|mdb)""", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"[@$]*""[^""\n]*\.(?:PcbDoc|SchDoc|SchDot|PcbLib|SchLib|PrjPcb|PrjPcbStructure|DbLib|IntLib|png|jpg|jpeg|svg|glb|gltf|csv|html|json|txt|step|xml|db|sqlite|accdb|mdb)""", RegexOptions.IgnoreCase)]
     private static partial Regex FileLiteral();
 
     [GeneratedRegex(@"\s*//.*$")]

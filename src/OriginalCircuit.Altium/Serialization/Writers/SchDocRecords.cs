@@ -73,7 +73,7 @@ internal static class SchDocRecords
     /// Whether Altium Designer stores a value in UTF-8 as well as ANSI: when it has a character beyond '~' other than
     /// U+008E, the stand-in for '|' (StrUtils.HasNonAnsiSymbols).
     /// </summary>
-    private static bool NeedsUtf8(string value)
+    internal static bool NeedsUtf8(string value)
     {
         foreach (var c in value)
         {

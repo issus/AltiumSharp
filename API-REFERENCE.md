@@ -637,6 +637,27 @@ using var fs = File.Create("MySchematic.SchDoc");
 new SchDocWriter().Write(schDoc, fs);
 ```
 
+### Starting a Sheet from a Template
+
+`AltiumLibrary.CreateSchDocFromTemplateAsync` makes a new sheet from an Altium template file
+(`.SchDot`), as Altium Designer does. The sheet takes the template's settings (size, zones, grids,
+fonts) and parameters. The template's border, title block and logo go under a template record, in
+`SchDocument.Templates`, apart from what is drawn on the sheet.
+
+```csharp
+var sheet = await AltiumLibrary.CreateSchDocFromTemplateAsync("Company A3.SchDot");
+sheet.Parameters.Cast<SchParameter>().Single(p => p.Name == "Title").Value = "Power Supply"; // shown by =Title
+await sheet.SaveAsync("Power Supply.SchDoc");
+
+// From a stream, with the template path or name the sheet is to record
+using var stream = File.OpenRead("Company A3.SchDot");
+var other = await AltiumLibrary.CreateSchDocFromTemplateAsync(stream, "Company A3.SchDot");
+```
+
+The sheet records the template's full path (`SchTemplate.FileName`, `SheetInfo.TemplateFileName`),
+by which Altium finds it to update the sheet. A file with no sheet settings, such as a library,
+throws `AltiumCorruptFileException`.
+
 ### Placing Components on a Sheet
 
 `SchDocument.PlaceComponent` places a library symbol on a sheet as Altium Designer does. Every
@@ -2067,6 +2088,7 @@ new PcbDocWriter().Write(pcbDocument, stream);      // PcbDocument
 var pcbLib = AltiumLibrary.CreatePcbLib();     // Empty IPcbLibrary
 var schLib = AltiumLibrary.CreateSchLib();      // Empty ISchLibrary
 var schDoc = AltiumLibrary.CreateSchDoc();      // Empty ISchDocument
+var sheet = await AltiumLibrary.CreateSchDocFromTemplateAsync("Company A3.SchDot"); // SchDocument from a template
 var pcbDoc = AltiumLibrary.CreatePcbDoc();      // Empty IPcbDocument
 ```
 

@@ -38,6 +38,32 @@ var r2 = sheet.PlaceComponent(resistor, new CoordPoint(Coord.FromMils(1000), Coo
 - **Lookups.** `symbols[name]` finds a symbol by its library name and returns null when there is
   none.
 
+## Start from a template
+
+`AltiumLibrary.CreateSchDocFromTemplateAsync` makes a new sheet from an Altium template
+(`.SchDot`): its size, grids, fonts, border, title block, logo and parameters. The title block's
+`=Title` and similar fields show the sheet's parameters, so set those to fill it in. A value the
+template gives (an engineer's name, say) is already there.
+
+```csharp
+var sheet = await AltiumLibrary.CreateSchDocFromTemplateAsync("Company A3.SchDot");
+foreach (var parameter in sheet.Parameters.Cast<SchParameter>())
+{
+    parameter.Value = parameter.Name switch
+    {
+        "Title" => "Power Supply",
+        "Revision" => "A",
+        "SheetNumber" => "1",
+        _ => parameter.Value,
+    };
+}
+await sheet.SaveAsync("Power Supply.SchDoc");
+```
+
+The template's graphics are in `sheet.Templates[0].OwnedPrimitives`, not in `sheet.Labels`,
+`sheet.Lines` and so on. The sheet records the template's full path, which Altium uses to update
+the sheet from it; opening the sheet does not need the template.
+
 ## Place the parts of a multi-part component
 
 Each placed part is its own component: a copy of the whole symbol that shows one part. Altium ties
@@ -187,8 +213,8 @@ with sheets joined by ports and sheet entries, see
   `NetlistOptions.Tolerance` can loosen the check, but Altium will not.
 - **No annotation or ERC.** Designators are whatever you give, and there are no electrical
   rule checks beyond what the netlist reports.
-- **No sheet templates.** A new `SchDocument` is saved with the sheet settings and the empty,
-  hidden sheet parameters (`Title`, `SheetNumber`, ...) Altium gives a new sheet. Nothing fills
-  in a title block for you.
+- **Templates only for new sheets.** `new SchDocument()` is saved with the sheet settings and the
+  empty, hidden sheet parameters (`Title`, `SheetNumber`, ...) Altium gives a new sheet. To use a
+  template, [start from it](#start-from-a-template): nothing applies one to a sheet that exists.
 
 [Back to the index](README.md)

@@ -148,6 +148,35 @@ public sealed class SchematicRecipes : AgentGuideTest
     }
 
     [Fact]
+    public async Task Start_from_a_template()
+    {
+        var template = new SchDocument();
+        template.AddPrimitive(new SchLabel { Text = "=Title", Location = Mils(12000, 500) });
+        template.AddPrimitive(new SchParameter { Name = "Engineer", Value = "J. SMITH", IsVisible = false });
+        await template.SaveAsync(Output("Company A3.SchDot"));
+
+        var sheet = await AltiumLibrary.CreateSchDocFromTemplateAsync(Output("Company A3.SchDot"));
+        foreach (var parameter in sheet.Parameters.Cast<SchParameter>())
+        {
+            parameter.Value = parameter.Name switch
+            {
+                "Title" => "Power Supply",
+                "Revision" => "A",
+                "SheetNumber" => "1",
+                _ => parameter.Value,
+            };
+        }
+        await sheet.SaveAsync(Output("Power Supply.SchDoc"));
+
+        var saved = (SchDocument)await AltiumLibrary.OpenSchDocAsync(Output("Power Supply.SchDoc"));
+        string? Value(string name) => saved.Parameters.Single(p => p.Name == name).Value;
+        Assert.Equal(("Power Supply", "A", "1", "J. SMITH"),
+            (Value("Title"), Value("Revision"), Value("SheetNumber"), Value("Engineer")));
+        Assert.Single(saved.Templates[0].OwnedPrimitives);
+        Assert.Empty(saved.Labels);
+    }
+
+    [Fact]
     public async Task Place_the_parts_of_a_multi_part_component()
     {
         await PassivesLibrary();

@@ -1440,7 +1440,7 @@ public sealed class SchLibWriter
         AddBool(parameters, "KeepAspect", image.KeepAspect);
         AddBool(parameters, "EmbedImage", image.EmbedImage);
         if (!string.IsNullOrEmpty(image.Filename))
-            AddText(parameters, "Filename", image.Filename);
+            AddText(parameters, "FileName", image.Filename);
         AddNonZero(parameters, "AreaColor", image.AreaColor);
         AddBool(parameters, "IsSolid", image.IsSolid);
         AddNonZero(parameters, "LineStyle", image.LineStyle);

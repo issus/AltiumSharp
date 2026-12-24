@@ -408,7 +408,7 @@ public sealed class SchDocWriter
     /// The objects placed on the sheet itself, in the order a document built in code writes them: sheet templates,
     /// document parameters, components, then every other kind of object, each kind in the order it was added.
     /// </summary>
-    private static IEnumerable<object> TopLevelObjects(SchDocument document)
+    internal static IEnumerable<object> TopLevelObjects(SchDocument document)
     {
         IEnumerable<object> all = document.Templates;
         all = all.Concat(document.Parameters).Concat(document.Components);
