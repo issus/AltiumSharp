@@ -218,6 +218,113 @@ public class GltfRenderingTests
         }
     }
 
+    // Altium draws a body's outline round its model, so each part's mesh has to lie on it: as the board was saved, and
+    // after a part is flipped, and turned on either side.
+    [SkippableTheory]
+    [InlineData("VCOCXO Breakout.PcbDoc")]      // its headers are assemblies, each piece placed by the assembly
+    [InlineData("MAX5719 Breakout.PcbDoc")]
+    [InlineData("SPI Isolator.PcbDoc")]
+    public async Task RenderAsync_Models_LieOnTheirBodiesOutlines(string file)
+    {
+        var path = Path.Combine(GetTestDataPath(), file);
+        Skip.IfNot(File.Exists(path), "Test data not available");
+        var doc = (PcbDocument)await AltiumLibrary.OpenPcbDocAsync(path);
+
+        await AssertModelsOnOutlines(doc);
+        foreach (var part in doc.Components.Cast<PcbComponent>()) part.RotateBy(90);
+        await AssertModelsOnOutlines(doc);
+        foreach (var part in doc.Components.Cast<PcbComponent>().ToList()) doc.FlipComponent(part);
+        await AssertModelsOnOutlines(doc);
+        foreach (var part in doc.Components.Cast<PcbComponent>()) part.RotateBy(90);
+        await AssertModelsOnOutlines(doc);
+    }
+
+    // The same on a board with parts that Altium itself flipped and turned.
+    [SkippableFact]
+    public async Task RenderAsync_Models_LieOnTheirBodiesOutlines_WhereAltiumFlippedThem()
+    {
+        var path = Path.Combine(GetTestDataPath(), "..", "PrivateTestData", "Coherent Digitiser.PcbDoc");
+        Skip.IfNot(File.Exists(path), "Coherent Digitiser board not available");
+        await AssertModelsOnOutlines((PcbDocument)await AltiumLibrary.OpenPcbDocAsync(path));
+    }
+
+    private static async Task AssertModelsOnOutlines(PcbDocument doc)
+    {
+        using var ms = new MemoryStream();
+        await new GltfRenderer().RenderAsync(doc, ms);
+        var drawn = ComponentExtents(ms.ToArray());
+        // Parts with one body, which has a model: the mesh is named after the part.
+        var bodies = doc.ComponentBodies.OfType<PcbComponentBody>().Where(b => b.ComponentIndex >= 0 && b.ComponentIndex < doc.Components.Count)
+            .GroupBy(b => ((PcbComponent)doc.Components[b.ComponentIndex]).Designator ?? "")
+            .Where(g => g.Count() == 1 && drawn.ContainsKey(g.Key) && g.Single().ModelType != 0 && g.Single().Outline.Count >= 3).Select(g => (g.Key, Body: g.Single())).ToList();
+        Assert.True(bodies.Count > 5);
+
+        var offsets = bodies.Select(b =>
+        {
+            var (x, y) = (b.Body.Outline.Select(p => p.X.ToMm()).ToList(), b.Body.Outline.Select(p => p.Y.ToMm()).ToList());
+            var (min, max) = drawn[b.Key];
+            return (b.Key, X: ((min.X + max.X) / 2) - ((x.Min() + x.Max()) / 2), Y: ((min.Y + max.Y) / 2) - ((y.Min() + y.Max()) / 2),
+                Width: max.X - min.X - (x.Max() - x.Min()), Height: max.Y - min.Y - (y.Max() - y.Min()));
+        }).ToList();
+        // The scene is centred on the board: the same offset for every part.
+        double cx = offsets.Select(o => o.X).Order().ElementAt(offsets.Count / 2), cy = offsets.Select(o => o.Y).Order().ElementAt(offsets.Count / 2);
+        var off = offsets.Where(o => Math.Abs(o.X - cx) > 0.06 || Math.Abs(o.Y - cy) > 0.06 || Math.Abs(o.Width) > 0.12 || Math.Abs(o.Height) > 0.12).ToList();
+        Assert.True(off.Count == 0, string.Join("\n", off.Select(o => $"{o.Key} is {o.X - cx:F3}, {o.Y - cy:F3} mm off its outline, and {o.Width:F3} by {o.Height:F3} mm larger")));
+    }
+
+    private static Dictionary<string, (System.Numerics.Vector3 Min, System.Numerics.Vector3 Max)> ComponentExtents(byte[] glb)
+    {
+        using var json = System.Text.Json.JsonDocument.Parse(ExtractGlbJson(glb));
+        var root = json.RootElement;
+        var extents = new Dictionary<string, (System.Numerics.Vector3, System.Numerics.Vector3)>();
+        static System.Numerics.Vector3 Vector(System.Text.Json.JsonElement e) => new(e[0].GetSingle(), e[1].GetSingle(), e[2].GetSingle());
+        foreach (var node in root.GetProperty("nodes").EnumerateArray())
+        {
+            if (!node.TryGetProperty("extras", out var extras) || !extras.TryGetProperty("role", out var role) || role.GetString() != "component"
+                || !node.TryGetProperty("mesh", out var mesh)) continue;
+            var position = root.GetProperty("accessors")[root.GetProperty("meshes")[mesh.GetInt32()].GetProperty("primitives")[0]
+                .GetProperty("attributes").GetProperty("POSITION").GetInt32()];
+            extents[node.GetProperty("name").GetString()!] = (Vector(position.GetProperty("min")), Vector(position.GetProperty("max")));
+        }
+        return extents;
+    }
+
+    [SkippableFact]
+    public async Task RenderAsync_ModelInAnotherUnit_IsDrawnInItsSize()
+    {
+        var path = Path.Combine(GetTestDataPath(), "SPI Isolator.PcbDoc");
+        Skip.IfNot(File.Exists(path), "Test data not available");
+        async Task<System.Numerics.Vector3> Size(Func<string, string> change)
+        {
+            var doc = (PcbDocument)await AltiumLibrary.OpenPcbDocAsync(path);
+            foreach (var model in doc.Models) model.StepData = change(model.StepData);
+            using var ms = new MemoryStream();
+            await new GltfRenderer().RenderAsync(doc, ms);
+            var (min, max) = ComponentExtents(ms.ToArray())["R10"];
+            return max - min;
+        }
+
+        // The same numbers, said to be in centimetres and in inches.
+        const string millimetre = "( LENGTH_UNIT ( ) NAMED_UNIT ( * ) SI_UNIT ( .MILLI., .METRE. ) )";
+        string InInches(string step)
+        {
+            int end = step.LastIndexOf("ENDSEC", StringComparison.Ordinal);
+            return step[..end].Replace(millimetre, "( CONVERSION_BASED_UNIT ( 'INCH', #9000001 ) LENGTH_UNIT ( ) NAMED_UNIT ( #9000003 ) )")
+                + $"#9000001 = LENGTH_MEASURE_WITH_UNIT ( LENGTH_MEASURE ( 25.4 ), #9000002 ) ;\n#9000002 = {millimetre} ;\n"
+                + "#9000003 = DIMENSIONAL_EXPONENTS ( 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 ) ;\n" + step[end..];
+        }
+        var inMillimetres = await Size(s => s);
+        var inCentimetres = await Size(s => s.Replace(".MILLI.", ".CENTI."));
+        var inInches = await Size(InInches);
+        Assert.Equal(1.0, Math.Max(inMillimetres.X, inMillimetres.Y), 0.01);       // an 0402
+        foreach (var (size, by) in new[] { (inCentimetres, 10f), (inInches, 25.4f) })
+        {
+            Assert.Equal(inMillimetres.X * by, size.X, 0.02);
+            Assert.Equal(inMillimetres.Y * by, size.Y, 0.02);
+            Assert.Equal(inMillimetres.Z * by, size.Z, 0.02);
+        }
+    }
+
     [SkippableFact]
     public async Task RenderAsync_BareBoard_OmitsComponents()
     {

@@ -13,7 +13,7 @@ internal static class PcbRotation
     public static double Normalize360(double degrees)
     {
         var a = degrees % 360.0;
-        return a < 0 ? a + 360.0 : a;
+        return a < 0 ? a + 360.0 : Math.Abs(a);     // 0, never -0
     }
 
     /// <summary>The cosine and sine of an angle given in degrees.</summary>

@@ -181,6 +181,55 @@ public sealed class PcbPlacementTests
             (flippedBody.Layer, flippedBody.BodyProjection, flippedBody.Model3DRotZ));
     }
 
+    // Altium saves one angle for a body's model, in its 3D rotation about Z. It runs the other way on the bottom, where
+    // Altium takes the 2D rotation away from it.
+    [SkippableTheory]
+    [InlineData(90)]
+    [InlineData(270)]
+    public void A_turned_part_s_model_flips_as_Altium_flips_it(double turn)
+    {
+        var path = Path.Combine(Root, "PrivateTestData", "Coherent Digitiser.PcbDoc");
+        Skip.IfNot(File.Exists(path), "Coherent Digitiser board not available");
+        var board = new PcbDocReader().Read(File.OpenRead(path));
+        var parts = board.Components.Cast<PcbComponent>().ToList();
+        var top = parts.Single(c => c.Designator == "R110");
+
+        top.RotateBy(turn);
+        board.FlipComponent(top);
+        top.RotateBy(180);
+
+        // A part of the same footprint that Altium has at that angle on the bottom.
+        var bottom = parts.First(c => c != top && c.Name == top.Name && c.Layer == 32 && c.Rotation == top.Rotation);
+        static double Angle(PcbComponent c)
+        {
+            var body = c.Children.OfType<PcbComponentBody>().Single();
+            return (((body.Model3DRotZ - body.Model2DRotation) % 360) + 360) % 360;
+        }
+        Assert.Equal(Angle(bottom), Angle(top), 3);
+    }
+
+    [Theory]
+    [InlineData(0, 180)]
+    [InlineData(90, 270)]
+    [InlineData(225, 45)]
+    public void A_flipped_body_s_model_is_half_a_turn_on(double before, double after)
+    {
+        var board = AltiumLibrary.CreateBlankPcbDoc();
+        var footprint = new PcbComponent { Name = "PART" };
+        footprint.AddPad(new PcbPad { Designator = "1", Location = Mm(0, 0), SizeTop = Mm(1, 1), SizeMiddle = Mm(1, 1), SizeBottom = Mm(1, 1), Layer = 1 });
+        var body = new PcbComponentBody { OverallHeight = Coord.FromMm(1), Layer = 57 };
+        foreach (var p in new[] { Mm(-1, -1), Mm(1, -1), Mm(1, 1), Mm(-1, 1) }) body.AddPoint(p);
+        footprint.AddComponentBody(body);
+        var part = board.PlaceFootprint(footprint, "U1", Mm(10, 10));
+        PcbComponentBody Placed() => part.Children.OfType<PcbComponentBody>().Single();
+        Placed().Model3DRotZ = before;
+
+        board.FlipComponent(part);
+        Assert.Equal((after, 0.0, 1), (Placed().Model3DRotZ, Placed().Model2DRotation, Placed().BodyProjection));
+        board.FlipComponent(part);
+        Assert.Equal((before, 0.0, 0), (Placed().Model3DRotZ, Placed().Model2DRotation, Placed().BodyProjection));
+    }
+
     [SkippableFact]
     public void A_board_lists_its_mechanical_layers_and_pairs()
     {

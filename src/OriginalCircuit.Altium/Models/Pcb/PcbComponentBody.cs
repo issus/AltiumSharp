@@ -107,7 +107,9 @@ public sealed class PcbComponentBody : IPcbComponentBody
     public CoordPoint Model2DLocation { get; set; }
 
     /// <summary>
-    /// 2D rotation for model placement.
+    /// The angle the model is turned by on the board, in degrees counter-clockwise as seen from the top, on either
+    /// side of the board. Altium adds it to <see cref="Model3DRotZ"/> on the top side and takes it away on the bottom,
+    /// where that angle runs the other way, and saves 0 here.
     /// </summary>
     public double Model2DRotation { get; set; }
 
@@ -122,7 +124,8 @@ public sealed class PcbComponentBody : IPcbComponentBody
     public double Model3DRotY { get; set; }
 
     /// <summary>
-    /// 3D rotation around Z axis.
+    /// 3D rotation around Z axis: counter-clockwise as seen from the side of the board the part is on, so clockwise from
+    /// the top for a part on the bottom.
     /// </summary>
     public double Model3DRotZ { get; set; }
 
@@ -459,14 +462,15 @@ public sealed class PcbComponentBody : IPcbComponentBody
     }
 
     // Mirrors left-right about the vertical line x = axis (a component flip; see PcbComponent.Flip).
-    // A body on the other side: projected from the bottom, its model turned as Altium turns a flipped part's.
+    // A body on the other side: projected from the bottom, its model turned as Altium turns a flipped part's. A mirror
+    // image left to right is the part turned over about the X axis and then by half a turn, whatever its angle.
     internal void MirrorX(Coord axis)
     {
         for (var i = 0; i < _outline.Count; i++)
             _outline[i] = new CoordPoint(axis + axis - _outline[i].X, _outline[i].Y);
         Model2DLocation = new CoordPoint(axis + axis - Model2DLocation.X, Model2DLocation.Y);
         Model2DRotation = PcbRotation.Normalize360(-Model2DRotation);
-        Model3DRotZ = PcbRotation.Normalize360(180 - Model3DRotZ);
+        Model3DRotZ = PcbRotation.Normalize360(180 + Model3DRotZ);
         BodyProjection = BodyProjection == 0 ? 1 : 0;
     }
 
@@ -477,7 +481,7 @@ public sealed class PcbComponentBody : IPcbComponentBody
     /// 3D model stay aligned with the rest of the footprint.
     /// </summary>
     /// <remarks>
-    /// The renderer's in-plane model rotation is the sum <c>Model3DRotZ + Model2DRotation</c>, so only
+    /// The renderer's in-plane model rotation is <see cref="Model2DRotation"/> on top of <see cref="Model3DRotZ"/>, so only
     /// <see cref="Model2DRotation"/> is advanced here. <see cref="Model3DRotX"/>/<see cref="Model3DRotY"/>/
     /// <see cref="Model3DRotZ"/> are the model's intrinsic mounting orientation (how the raw STEP sits on
     /// the footprint) and must NOT change when the placed component is rotated — bumping <c>Model3DRotZ</c>

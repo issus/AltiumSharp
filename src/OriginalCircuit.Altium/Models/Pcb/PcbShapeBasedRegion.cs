@@ -202,7 +202,7 @@ public sealed class PcbShapeBasedRegion : IPrimitive
         if (ix >= 0 && Properties[ix].Value is { } vx && Coord.TryParse(vx, out var x))
             Properties[ix] = new(Properties[ix].Key, FormatMil(axis + axis - x));
         SetAngleProperty("MODEL.2D.ROTATION", a => -a, "0.######");
-        SetAngleProperty("MODEL.3D.ROTZ", a => 180 - a, "0.000");
+        SetAngleProperty("MODEL.3D.ROTZ", a => 180 + a, "0.000");   // see PcbComponentBody.MirrorX
         var ip = FindProperty("BODYPROJECTION");
         if (ip >= 0) Properties[ip] = new(Properties[ip].Key, Properties[ip].Value == "1" ? "0" : "1");
     }
@@ -235,7 +235,7 @@ public sealed class PcbShapeBasedRegion : IPrimitive
     /// 3D-model placement — the <c>MODEL.2D.X</c>/<c>MODEL.2D.Y</c> point is rotated and the
     /// <c>MODEL.2D.ROTATION</c> placement angle is spun (when present). The intrinsic model mounting
     /// (<c>MODEL.3D.ROTX/Y/Z</c>) is left untouched — the renderer's in-plane rotation is
-    /// <c>MODEL.3D.ROTZ + MODEL.2D.ROTATION</c>, so advancing both would rotate the body twice.
+    /// <c>MODEL.2D.ROTATION</c> on top of <c>MODEL.3D.ROTZ</c>, so advancing both would rotate the body twice.
     /// </summary>
     /// <param name="degrees">The rotation angle in degrees (counter-clockwise).</param>
     /// <param name="pivot">The point to rotate about.</param>

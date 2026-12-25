@@ -8,6 +8,7 @@ using OriginalCircuit.Mech.STEP.Geometry;
 using OriginalCircuit.Mech.STEP.Schema;
 using OriginalCircuit.Mech.STEP.Tessellation;
 using OriginalCircuit.Mech.STEP.Topology;
+using Vec2 = OriginalCircuit.Altium.Rendering.Gltf.Geometry.Vec2;
 
 namespace OriginalCircuit.Altium.Rendering.Gltf;
 
@@ -91,11 +92,12 @@ internal sealed class GltfComponentPlacer(
         bool bottom = IsBottomSide(body);
 
         // Footprint + 3D placement rotations (degrees), applied after the model's canonical pose.
-        // A bottom-side body stores the angle of its footprint mirrored in X. The part itself is turned
-        // over, not mirrored: rotate by the negated angle, then turn it over about the X axis (y and z
-        // negated). Mirroring z alone gives the part's mirror image, with pegs and pin 1 on the wrong side.
-        double rx = body.Model3DRotX, ry = body.Model3DRotY, rz = body.Model3DRotZ + body.Model2DRotation;
-        if (bottom) rz = -rz;
+        // A bottom-side part is turned by its 3D rotation, then over about the X axis (y and z negated),
+        // then by its 2D rotation, which is counter-clockwise from the top on either side: once the part
+        // is turned over, that is the 3D angle less the 2D one. Mirroring z alone gives the part's mirror
+        // image, with pegs and pin 1 on the wrong side.
+        double rx = body.Model3DRotX, ry = body.Model3DRotY;
+        double rz = bottom ? body.Model3DRotZ - body.Model2DRotation : body.Model3DRotZ + body.Model2DRotation;
         double tx = body.Model2DLocation.X.ToMm() - centerXMm;
         double ty = body.Model2DLocation.Y.ToMm() - centerYMm;
         // Altium seats an embedded model by its Dz and rotations alone, with z=0 at the board face. The
@@ -226,14 +228,21 @@ internal sealed class GltfComponentPlacer(
         try
         {
             var stepModel = StepModel.Parse(model.StepData);
-            var options = new TessellationOptions { ChordTolerance = settings.ComponentChordToleranceMm };
+            double mm = StepLengthUnit.MillimetresPerUnit(stepModel);
+            // The tessellator takes its grid on B-spline faces from the tolerance as if that were in mm, and a fine grid
+            // costs minutes. So a model in a larger unit keeps the number, and gets its round edges by their segments.
+            var options = new TessellationOptions
+            {
+                ChordTolerance = settings.ComponentChordToleranceMm / Math.Min(mm, 1),
+                MinCurveSegments = mm > 1 ? 24 : TessellationOptions.Default.MinCurveSegments,
+            };
             var tess = new Tessellator(stepModel, options);
 
             var positions = new List<Vector3>();
             var normals = new List<Vector3>();
             var groups = new Dictionary<string, CanonicalGroup>();
 
-            // The cached mesh is the raw tessellated STEP geometry (in the model's native frame). The
+            // The cached mesh is the raw tessellated STEP geometry (in the model's native frame, in mm). The
             // body's Model3DRot — applied per placement in EmitBody — is the absolute orientation and
             // already includes any axis correction, so PcbModel.RotationX/Y/Z/Dz (the model's stored
             // default) must NOT be applied here too, or rotated parts get double-rotated onto their side.
@@ -243,7 +252,7 @@ internal sealed class GltfComponentPlacer(
                 for (int i = 0; i < tri.Positions.Count; i++)
                 {
                     Vec3 wp = transform.TransformPoint(tri.Positions[i]);
-                    positions.Add(new Vector3((float)wp.X, (float)wp.Y, (float)wp.Z));
+                    positions.Add(new Vector3((float)(wp.X * mm), (float)(wp.Y * mm), (float)(wp.Z * mm)));
 
                     Vec3 wn = i < tri.Normals.Count ? transform.TransformDirection(tri.Normals[i]) : new Vec3(0, 0, 1);
                     var nv = new Vector3((float)wn.X, (float)wn.Y, (float)wn.Z);
