@@ -82,6 +82,8 @@ board.ApplyRules(house);
   priority and id unless you name it), or adds one. Added rules with a scope go above the board's
   rules of their kind, in the order you gave them, so they win; added rules for `All` go below, as
   catch-alls. Each board gets its own copies, so one set serves many boards.
+- `TentVias` and `SolderMaskExpansion` hold for new vias. Call `board.ApplyMaskRules()` afterwards to bring the
+  board's vias in line.
 - Rules: `Clearance`, `BoardOutlineClearance`, `Width`, `Vias`, `HoleSize`, `AnnularRing`,
   `HoleToHoleClearance`, `SolderMaskExpansion` (with `tented`), `TentVias`, `PasteMaskExpansion`,
   `MinimumSolderMaskSliver`, `SilkToSolderMaskClearance`, `SilkToSilkClearance`, `PolygonConnect`,

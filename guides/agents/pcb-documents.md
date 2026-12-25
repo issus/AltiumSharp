@@ -164,8 +164,12 @@ board.AddVia(new PcbVia
     HoleSize = Coord.FromMm(0.3),                  // top (1) to bottom (32) unless StartLayer/EndLayer say otherwise
     NetIndex = vcc,
 });
+board.ApplyMaskRules();                            // solder mask on new vias, by the board's rules
 ```
 
+- A `new PcbVia` is open on both sides whatever the rules say. `ApplyMaskRules()` covers the vias whose
+  SolderMaskExpansion rule is tented and opens the others by that rule's expansion, as Altium does; vias
+  with a mask set by hand stay. Call it after a change of those rules too. `board.Route(...)` does it for its own vias.
 - Arcs run counter-clockwise from `StartAngle` to `EndAngle` (degrees from +X).
 - Connection is by geometry: a track joins a pad or via only if its end lies on it. To route from
   pad to pad on the pad's net, with the design rules' widths and via sizes, use

@@ -1250,6 +1250,7 @@ string name = PcbLayerNames.Of(2);                                    // "Mid-La
 | `AddRuleFirst(rule)` | Adds a rule at priority 1 of its kind (others move down), with its kind, a unique name and a fresh id |
 | `IPcbDocument.DesignRules`, `AddDesignRule(rule)`, `ChangeDesignRule(name, limit)`, `RemoveDesignRule(name)` | The rules in the format-neutral form (`PcbDesignRule`), to read, change, or carry to a board of another format |
 | `ApplyRules(ruleSet)` | Applies a `PcbRuleSet`: replaces the board's rule of the same kind and scopes, or adds one (scoped rules above the board's, `All` rules below) |
+| `ApplyMaskRules(vias)` | Covers vias with solder mask, or opens them, as their SolderMaskExpansion rule says; all the board's vias when none are given. Vias with a mask set by hand stay. Returns how many changed |
 | `PcbRule.Copy()` | A copy of a rule, not on any board, every value and unmodeled key kept |
 
 #### Rule Sets: Fab and House Rules

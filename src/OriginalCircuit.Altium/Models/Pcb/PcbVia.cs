@@ -45,8 +45,12 @@ public sealed class PcbVia : IPcbVia
 
     string? IPcbVia.NetName { get => Net; set => Net = value; }
 
+    bool IPcbVia.IsTentedTop { get => IsTented || IsTentingTop; set => Tent(value, IsTented || IsTentingBottom); }
+    bool IPcbVia.IsTentedBottom { get => IsTented || IsTentingBottom; set => Tent(IsTented || IsTentingTop, value); }
+
     /// <summary>
-    /// Whether this via is tented (covered with solder mask).
+    /// Whether this via is tented (covered with solder mask) on both sides, for drawing it. A file does not hold this: what is saved and
+    /// read is <see cref="IsTentingTop"/> and <see cref="IsTentingBottom"/>.
     /// </summary>
     public bool IsTented { get; set; }
 
@@ -385,6 +389,37 @@ public sealed class PcbVia : IPcbVia
         copy._diameters = Mode == 0 ? new Coord[32] : (Coord[])_diameters.Clone();   // one diameter for all layers, or each its own
         return copy;
     }
+
+    /// <summary>Covers the via with solder mask by hand, or uncovers it, so that the board's rules no longer decide it.</summary>
+    internal void Tent(bool top, bool bottom)
+    {
+        if ((top, bottom) == (IsTentingTop, IsTentingBottom) && (!IsTented || top && bottom)) return;
+        (IsTented, IsTentingTop, IsTentingBottom) = (false, top, bottom);
+        (SolderMaskExpansionMode, SolderMaskExpansionManual) = (2, true);
+        if (SolderMaskExpansion < Coord.Zero) SolderMaskExpansion = Coord.Zero;   // what a rule that covers it left: it would stay closed
+    }
+
+    /// <summary>
+    /// Gives the via the mask a rule asks for, as Altium saves it: covered on both sides, with an expansion that closes the opening, or
+    /// open by the rule's expansion.
+    /// </summary>
+    /// <returns>Whether that changed anything.</returns>
+    internal bool MaskBy(PcbSolderMaskExpansionRule rule)
+    {
+        var was = (IsTentingTop, IsTentingBottom, SolderMaskExpansion);
+        (IsTented, IsTentingTop, IsTentingBottom) = (false, rule.IsTentingTop, rule.IsTentingTop);
+        SolderMaskExpansion = rule.IsTentingTop ? -Diameter : rule.Expansion;
+        return was != (IsTentingTop, IsTentingBottom, SolderMaskExpansion);
+    }
+
+    /// <summary>Gives the via the mask of another.</summary>
+    internal void MaskLike(PcbVia other)
+    {
+        (IsTented, IsTentingTop, IsTentingBottom) = (false, other.IsTentingTop, other.IsTentingBottom);
+        (SolderMaskExpansionMode, SolderMaskExpansionManual) = (other.SolderMaskExpansionMode, other.SolderMaskExpansionManual);
+        SolderMaskExpansion = other.SolderMaskExpansion < Coord.Zero ? -Diameter : other.SolderMaskExpansion;
+        SolderMaskExpansionFromHoleEdge = other.SolderMaskExpansionFromHoleEdge;
+    }
 }
 
 /// <summary>
@@ -465,10 +500,11 @@ public sealed class ViaBuilder
     }
 
     /// <summary>
-    /// Sets whether the via is tented.
+    /// Sets whether solder mask covers the via, on both sides.
     /// </summary>
     public ViaBuilder Tented(bool tented = true)
     {
+        _via.Tent(tented, tented);
         _via.IsTented = tented;
         return this;
     }

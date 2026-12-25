@@ -104,7 +104,8 @@ public sealed class PcbRoute
 
     /// <summary>
     /// Puts a via where the route is and goes on on another copper layer. The via's size and hole come from the
-    /// board's RoutingVias rule for the net; it runs from the top copper layer to the bottom.
+    /// board's RoutingVias rule for the net, and its solder mask from the SolderMaskExpansion rule; it runs from the
+    /// top copper layer to the bottom.
     /// </summary>
     /// <param name="toLayer">The copper layer to go on with.</param>
     /// <returns>This route.</returns>
@@ -120,6 +121,7 @@ public sealed class PcbRoute
         via.StartLayer = copper[0];
         via.EndLayer = copper[^1];
         _board.AddVia(via);
+        _board.MaskNew(via);
         _vias.Add(via);
         Layer = toLayer;
         return this;

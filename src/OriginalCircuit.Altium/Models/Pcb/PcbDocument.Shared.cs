@@ -165,6 +165,7 @@ public sealed partial class PcbDocument
         (via.Location, via.Diameter, via.HoleSize, via.StartLayer, via.EndLayer) = (location, diameter, holeSize, startLayer, endLayer);
         (via.Net, via.NetIndex) = (netName, NetIndexFor(netName));
         AddVia(via);
+        if (like is null) MaskNew(via);
         return via;
     }
 

@@ -179,6 +179,7 @@ public sealed class PcbDocumentRecipes : AgentGuideTest
             HoleSize = Coord.FromMm(0.3),                  // top (1) to bottom (32) unless StartLayer/EndLayer say otherwise
             NetIndex = vcc,
         });
+        board.ApplyMaskRules();                            // solder mask on new vias, by the board's rules
 
         var read = await SaveAndRead(board);
         var track = (PcbTrack)Assert.Single(read.Tracks);
