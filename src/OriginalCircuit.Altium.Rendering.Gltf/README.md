@@ -47,7 +47,9 @@ Each board feature is emitted as a separate, named glTF node so a viewer (three.
 Blender, …) can toggle it independently:
 
 - `Substrate` — the FR4 laminate, extruded to the true stack thickness, with unplated mounting
-  holes and board cut-outs subtracted as see-through openings
+  holes, board cut-outs and routed slots subtracted as see-through openings. A slot is what is drawn on a
+  mechanical layer of the kind `RouteToolPath`, as wide as it is drawn; `CutRoutedSlots = false` leaves
+  them out
 - `Copper.Top Layer`, `Copper.Bottom Layer`, `Copper.<inner>` … — one node per copper layer; tracks,
   arcs, fills, regions, pads (with through-hole annuli) and via rings
 - `SolderMask.Top` / `SolderMask.Bottom` — a translucent **inverse** layer: the board outline minus the

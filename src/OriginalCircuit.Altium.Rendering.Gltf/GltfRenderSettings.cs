@@ -69,6 +69,14 @@ public sealed class GltfRenderSettings
     public bool ClipToBoardOutline { get; set; }
 
     /// <summary>
+    /// Cut slots through the board where a router's path is drawn: the tracks, arcs, fills and regions on
+    /// mechanical layers of the kind <c>RouteToolPath</c>, each as wide as it is drawn. On a panel these part
+    /// its boards. Board cut-outs are cut whatever this says. Turn it off for a board on which such a layer
+    /// shows something else. Default <see langword="true"/>.
+    /// </summary>
+    public bool CutRoutedSlots { get; set; } = true;
+
+    /// <summary>
     /// Optional explicit set of copper layer IDs (1-32) to include. When <see langword="null"/>,
     /// every copper layer present in the board's layer stack is included.
     /// </summary>

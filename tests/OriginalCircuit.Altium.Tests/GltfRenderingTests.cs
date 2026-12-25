@@ -325,6 +325,136 @@ public class GltfRenderingTests
         }
     }
 
+    // Altium turns a mirrored text's box over about the text's location: it stores the box's centre as the snap point,
+    // which lies to the left of the location. PcbText.Bounds has it so, and the ink has to fill it.
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, 90)]
+    [InlineData(true, 90)]
+    [InlineData(true, 30)]
+    public async Task RenderAsync_InvertedText_FillsItsBounds(bool isMirrored, double rotation)
+    {
+        var doc = AltiumLibrary.CreateBlankPcbDoc();
+        doc.SetBoardOutline(new CoordRect(Coord.Zero, Coord.Zero, Coord.FromMm(60), Coord.FromMm(60)));
+        int layer = isMirrored ? 34 : 33;
+        var text = new PcbText
+        {
+            Text = "FEED", Location = new CoordPoint(Coord.FromMm(30), Coord.FromMm(30)), Rotation = rotation, Layer = layer,
+            Height = Coord.FromMm(3), TextKind = PcbTextKind.TrueType, IsTrueType = true, FontName = "Arial", IsMirrored = isMirrored,
+            IsInverted = true, UseInvertedRectangle = true, InvertedRectWidth = Coord.FromMm(14), InvertedRectHeight = Coord.FromMm(5),
+        };
+        doc.AddText(text);
+
+        var ink = (await FlatMeshes(doc))[isMirrored ? "Silkscreen.Bottom" : "Silkscreen.Top"].SelectMany(t => new[] { t.A, t.B, t.C }).ToList();
+
+        Assert.Equal(text.Bounds.Min.X.ToMm(), ink.Min(p => p.X), 0.01);
+        Assert.Equal(text.Bounds.Max.X.ToMm(), ink.Max(p => p.X), 0.01);
+        Assert.Equal(text.Bounds.Min.Y.ToMm(), ink.Min(p => p.Y), 0.01);
+        Assert.Equal(text.Bounds.Max.Y.ToMm(), ink.Max(p => p.Y), 0.01);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RenderAsync_RoutedSlots_AreCutThroughTheBoard(bool isCut)
+    {
+        var doc = BoardWithRouting(
+            (10, 10, 20, 10, 2),        // within the board
+            (40, 15, 50, 15, 2),        // open at the right edge
+            (0, 20, 40, 20, 2));        // right across: the board falls into two
+        doc.AddFill(new PcbFill { Corner1 = new CoordPoint(Coord.FromMm(5), Coord.FromMm(5)), Corner2 = new CoordPoint(Coord.FromMm(35), Coord.FromMm(25)), Layer = 1 });
+
+        var meshes = await FlatMeshes(doc, new GltfRenderSettings { CutRoutedSlots = isCut });
+
+        foreach (var name in new[] { "Substrate", "SolderMask.Top", "Copper.Top Layer" })
+        {
+            bool IsThere(double x, double y) => Covers(meshes[name], x, y);
+            Assert.Equal(!isCut, IsThere(15, 10));
+            Assert.Equal(!isCut, IsThere(20.7, 10));            // the slot's round end
+            Assert.Equal(!isCut, IsThere(30, 20.9));
+            Assert.True(IsThere(15, 11.2) && IsThere(21.2, 10) && IsThere(30, 21.2) && IsThere(30, 18.8));
+        }
+        Assert.Equal(!isCut, Covers(meshes["Substrate"], 39.5, 15));
+        Assert.True(Covers(meshes["Substrate"], 38.8, 15));
+        Assert.True(Covers(meshes["Substrate"], 20, 28));       // what is cut off is still there
+    }
+
+    // The tool's path round a board, half its width outside the edge, takes nothing off it.
+    [Fact]
+    public async Task RenderAsync_RoutingRoundTheBoard_LeavesItWhole()
+    {
+        var doc = BoardWithRouting((-1, -1, 41, -1, 2), (41, -1, 41, 31, 2), (41, 31, -1, 31, 2), (-1, 31, -1, -1, 2));
+
+        var meshes = await FlatMeshes(doc);
+
+        foreach (var name in new[] { "Substrate", "SolderMask.Top" })
+            foreach (var (x, y) in new[] { (0.02, 15), (39.98, 15), (20, 0.02), (20, 29.98), (20.0, 15.0) })
+                Assert.True(Covers(meshes[name], x, y), $"{name} at {x}, {y}");
+    }
+
+    // 40 by 30 mm, with what a router cuts on a mechanical layer of its own.
+    private static PcbDocument BoardWithRouting(params (double X0, double Y0, double X1, double Y1, double Width)[] strokes)
+    {
+        var doc = AltiumLibrary.CreateBlankPcbDoc();
+        doc.SetBoardOutline(new CoordRect(Coord.Zero, Coord.Zero, Coord.FromMm(40), Coord.FromMm(30)));
+        doc.BoardParameters!["LAYER67MECHKIND"] = "RouteToolPath";
+        // Something for the solder mask to be open over.
+        doc.AddPad(new PcbPad { Location = new CoordPoint(Coord.FromMm(3), Coord.FromMm(3)), SizeTop = new CoordPoint(Coord.FromMm(1), Coord.FromMm(1)), Layer = 1 });
+        foreach (var (x0, y0, x1, y1, width) in strokes)
+            doc.AddTrack(new PcbTrack { Start = new CoordPoint(Coord.FromMm(x0), Coord.FromMm(y0)), End = new CoordPoint(Coord.FromMm(x1), Coord.FromMm(y1)), Width = Coord.FromMm(width), Layer = 67 });
+        return doc;
+    }
+
+    // The triangles of each feature seen from above, in the board's millimetres.
+    private static async Task<Dictionary<string, List<(System.Numerics.Vector2 A, System.Numerics.Vector2 B, System.Numerics.Vector2 C)>>> FlatMeshes(PcbDocument doc, GltfRenderSettings? settings = null)
+    {
+        using var ms = new MemoryStream();
+        await new GltfRenderer().RenderAsync(doc, ms, settings);
+        var glb = ms.ToArray();
+        using var json = System.Text.Json.JsonDocument.Parse(ExtractGlbJson(glb));
+        var root = json.RootElement;
+        int bin = 20 + BitConverter.ToInt32(glb, 12) + 8;
+        // The scene is centred on the board.
+        var outline = doc.GetBoardOutline();
+        var centre = new System.Numerics.Vector2((float)(outline.Min(p => p.X.ToMm()) + outline.Max(p => p.X.ToMm())) / 2, (float)(outline.Min(p => p.Y.ToMm()) + outline.Max(p => p.Y.ToMm())) / 2);
+        (int Offset, int Count, bool IsWide) Data(int index)
+        {
+            var accessor = root.GetProperty("accessors")[index];
+            var view = root.GetProperty("bufferViews")[accessor.GetProperty("bufferView").GetInt32()];
+            int At(System.Text.Json.JsonElement e) => e.TryGetProperty("byteOffset", out var o) ? o.GetInt32() : 0;
+            return (bin + At(view) + At(accessor), accessor.GetProperty("count").GetInt32(), accessor.GetProperty("componentType").GetInt32() == 5125);
+        }
+        var meshes = new Dictionary<string, List<(System.Numerics.Vector2, System.Numerics.Vector2, System.Numerics.Vector2)>>();
+        foreach (var node in root.GetProperty("nodes").EnumerateArray())
+        {
+            if (!node.TryGetProperty("mesh", out var mesh)) continue;
+            var primitive = root.GetProperty("meshes")[mesh.GetInt32()].GetProperty("primitives")[0];
+            var (points, _, _) = Data(primitive.GetProperty("attributes").GetProperty("POSITION").GetInt32());
+            var (indices, count, isWide) = Data(primitive.GetProperty("indices").GetInt32());
+            System.Numerics.Vector2 Corner(int i)
+            {
+                int at = points + (12 * (isWide ? BitConverter.ToInt32(glb, indices + (4 * i)) : BitConverter.ToUInt16(glb, indices + (2 * i))));
+                return new System.Numerics.Vector2(BitConverter.ToSingle(glb, at), BitConverter.ToSingle(glb, at + 4)) + centre;
+            }
+            meshes[node.GetProperty("name").GetString()!] = Enumerable.Range(0, count / 3).Select(i => (Corner(3 * i), Corner((3 * i) + 1), Corner((3 * i) + 2))).ToList();
+        }
+        return meshes;
+    }
+
+    private static bool Covers(List<(System.Numerics.Vector2 A, System.Numerics.Vector2 B, System.Numerics.Vector2 C)> mesh, double x, double y)
+    {
+        var p = new System.Numerics.Vector2((float)x, (float)y);
+        static float Side(System.Numerics.Vector2 a, System.Numerics.Vector2 b, System.Numerics.Vector2 p) => ((b.X - a.X) * (p.Y - a.Y)) - ((b.Y - a.Y) * (p.X - a.X));
+        return mesh.Any(t =>
+        {
+            // Walls are seen edge on and cover nothing.
+            if (Math.Abs(Side(t.A, t.B, t.C)) < 1e-6f) return false;
+            var (a, b, c) = (Side(t.A, t.B, p), Side(t.B, t.C, p), Side(t.C, t.A, p));
+            return (a >= 0 && b >= 0 && c >= 0) || (a <= 0 && b <= 0 && c <= 0);
+        });
+    }
+
     [SkippableFact]
     public async Task RenderAsync_BareBoard_OmitsComponents()
     {

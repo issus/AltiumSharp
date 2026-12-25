@@ -95,7 +95,7 @@ internal sealed class GltfSceneBuilder
         // simple — one merged 9-board mask polygon (hundreds of holes) overruns the ear-clip's robustness —
         // while the laminate, whose only holes are the routed slots, stays a single clean piece.
         bool composites = _settings.EmbeddedBoardResolver is not null && _doc.EmbeddedBoards.Count > 0;
-        if (composites) CollectFramePlacements(); else CollectOwnCuts();
+        if (composites) CollectFramePlacements(); else CollectOwnCuts(OutlineRing(bounds));
 
         PrepareBoardHoles(bounds);
         ResolveClipRing(bounds);
@@ -152,11 +152,14 @@ internal sealed class GltfSceneBuilder
         // sub-board outlines are NOT subtracted (the boards are not separate pieces); V-cut scoring is not
         // subtracted either (it does not cut through).
         //
-        // Two passes: first resolve the rout strokes into clean, non-overlapping slot contours, discarding
+        // A plain board's own slots go in one difference with the rest: they may be open at the board's edge, and
+        // may cut it into several pieces.
+        //
+        // A panel takes two passes: first resolve the rout strokes into clean, non-overlapping slot contours, discarding
         // any that spuriously ring a whole board (a board ringed by its rout but held by tabs must stay
         // solid — the union of the overlapping strokes can otherwise wind a closed loop around it). Then
         // subtract those slots together with the drills and cut-outs in one robust difference.
-        var slots = ResolveRoutSlots(ring);
+        var slots = _boardOutlines.Count > 0 ? ResolveRoutSlots(ring) : _routs;
         var openings = new List<IReadOnlyList<Vec2>>(slots);
         openings.AddRange(_cutouts);
         openings.AddRange(_boardHoles);
@@ -173,10 +176,9 @@ internal sealed class GltfSceneBuilder
 
     // Resolves the overlapping rout strokes into clean, non-overlapping slot contours by subtracting them
     // from the board outline and keeping the resulting holes — except any hole that encloses a placed
-    // board's centre. The rout rings each board with only thin tabs joining it; the boolean union of those
+    // board's centre. Only for panels. The rout rings each board with only thin tabs joining it; the boolean union of those
     // strokes can wind a closed loop around a board, which would cut the whole board out. A real slot never
-    // contains a board centre, so dropping such holes keeps the tabbed boards solid. (Plain boards have no
-    // rout, so this returns empty and the laminate is just its outline.)
+    // contains a board centre, so dropping such holes keeps the tabbed boards solid.
     private List<IReadOnlyList<Vec2>> ResolveRoutSlots(IReadOnlyList<Vec2> ring)
     {
         if (_routs.Count == 0) return [];
@@ -612,10 +614,12 @@ internal sealed class GltfSceneBuilder
         double cos = Math.Cos(rad), sin = Math.Sin(rad);
         var loc = P(text.Location);
 
-        // Local frame space: x right (0..w), y up (0..h), bottom-left at the location; mirrored text flips x.
+        // Local frame space: x right (0..w), y up (0..h), bottom-left at the location. Mirrored text turns over with its
+        // box about the location, so that the box lies to the left of it, as PcbText.Bounds has it: Altium stores the
+        // centre of a mirrored box as the snap point, half its width to the left.
         Vec2 L(double lx, double ly)
         {
-            if (text.IsMirrored) lx = w - lx;
+            if (text.IsMirrored) lx = -lx;
             return new Vec2(loc.X + (lx * cos) - (ly * sin), loc.Y + (lx * sin) + (ly * cos));
         }
 
@@ -759,6 +763,7 @@ internal sealed class GltfSceneBuilder
         // are included in the drill-bounds used by AddCopperSheet to punch copper that runs over a drill.
         var drilled = new List<IReadOnlyList<Vec2>>(_boardHoles);
         drilled.AddRange(_placedBoardHoles);
+        drilled.AddRange(_routs); // nor is there copper where the board is routed away
         _drillBounds = drilled.ConvertAll(h =>
         {
             double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
@@ -824,15 +829,37 @@ internal sealed class GltfSceneBuilder
     // The board's own milled cut-outs: RouteToolPath/milling geometry and board-cutout regions, in
     // panel-centred mm. For a plain board (or an embedded sub-board rendered standalone) this is its own
     // routing/cutouts; a panel collects each placed sub-board's instead (CollectFramePlacements).
-    private void CollectOwnCuts()
+    // Of the routing only what reaches into the board counts: the tool's path round the outside of it takes
+    // nothing off it, and lying along its edge would only upset the boolean. Of a sub-board's that is what lies
+    // wholly within it, as the rest is the panel's concern.
+    private void CollectOwnCuts(IReadOnlyList<Vec2> ring, bool isSubBoard = false)
     {
         _routs.Clear();
         _cutouts.Clear();
         _boardOutlines.Clear();
         _vcuts.Clear();
         _placedBoardHoles.Clear();
-        CollectBoardCutouts(_cutouts); // only INTERNAL cut-outs — the surrounding rout is the frame's concern
+        CollectBoardCutouts(_cutouts);
+        CollectMilling(_routs);
+        _routs.RemoveAll(rout => isSubBoard ? rout.Any(p => !PointInPolygon(ring, p)) : !ReachesInto(rout, ring));
         CollectVCuts(_vcuts);
+    }
+
+    // Whether a routed stroke takes more off a board than a hair along its edge.
+    private static bool ReachesInto(IReadOnlyList<Vec2> rout, IReadOnlyList<Vec2> ring)
+    {
+        const double hairMm = 0.02;
+        double round = 0;
+        for (int i = 0, j = rout.Count - 1; i < rout.Count; j = i++) round += (rout[i] - rout[j]).Length;
+        double taken = SkiaPolyTools.Intersect(rout, ring).Sum(g => Area(g.Outer) - g.Holes.Sum(Area));
+        return taken > hairMm * round / 2;
+    }
+
+    private static double Area(IReadOnlyList<Vec2> poly)
+    {
+        double a = 0;
+        for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++) a += (poly[j].X * poly[i].Y) - (poly[i].X * poly[j].Y);
+        return Math.Abs(a) / 2;
     }
 
     // For a panel: each placed sub-board's outline and milled channel, in panel-centred mm, so the frame
@@ -884,11 +911,12 @@ internal sealed class GltfSceneBuilder
         ResetSource();
     }
 
-    // Milling / routing geometry (RouteToolPath etc.) on the current source — the rout that separates the
-    // array boards. Routed clean through the laminate at its real tool width, so the slots read as
+    // Milling / routing geometry (RouteToolPath etc.) on the current source — slots in a board, and the rout that
+    // separates the boards of an array. Routed clean through the laminate at its real tool width, so the slots read as
     // see-through gaps with the rout's tabs left joining the boards to the panel.
     private void CollectMilling(List<IReadOnlyList<Vec2>> cuts)
     {
+        if (!_settings.CutRoutedSlots) return;
         var milling = MillingLayers(_src);
         if (milling.Count == 0) return;
         foreach (var t in Tracks)
@@ -1055,8 +1083,8 @@ internal sealed class GltfSceneBuilder
         _cy = centreY;
         _capture = [];
 
-        CollectOwnCuts(); // the sub-board's internal cut-outs (its surrounding rout is outside its outline)
         var bounds = ComputeBoundsMm();
+        CollectOwnCuts(OutlineRing(bounds), isSubBoard: true); // its internal cut-outs and slots
         AddMaterials();
         PrepareBoardHoles(bounds);
         ResolveClipRing(bounds);

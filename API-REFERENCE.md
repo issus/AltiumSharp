@@ -1559,7 +1559,8 @@ Presets: `GreenEnig` (default), `GreenHasl`, `BlackEnig`, `BlueHasl`, `RedHasl`,
 `OriginalCircuit.Altium.Rendering.Gltf` exports the board as a glTF 2.0 scene. The scene holds the
 layer stack (copper, laminate at its stack-up thickness, solder mask, silkscreen and drills) and
 each placed component's 3D body (embedded STEP models are tessellated). Every feature is a named
-node that a viewer can toggle.
+node that a viewer can toggle. Board cut-outs are cut through it, and so are the slots drawn on a
+mechanical layer of the kind `RouteToolPath`, unless `CutRoutedSlots` is false.
 
 ```csharp
 using OriginalCircuit.Altium.Rendering.Gltf;

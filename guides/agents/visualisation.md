@@ -193,6 +193,8 @@ byte[] model = glb.ToArray();
 - Nodes are named: `Substrate`, `Copper.Top Layer`, `SolderMask.Top`, `Silkscreen.Top`, `Drills`,
   and under `Components` one node per 3D body, named by its part's designator
   (an extruded body is drawn as a prism).
+- Slots are cut through the board where tracks, arcs, fills or regions lie on a mechanical layer of the kind
+  `RouteToolPath`, each as wide as it is drawn. Set `CutRoutedSlots = false` if that layer shows something else.
 - Component bodies come from the STEP models embedded in the board (`board.Models`); a body that
   names a model the board does not embed is left out.
 - Embedded STEP models are tessellated on each render: about 1.5 s for a 4-layer board with 30
