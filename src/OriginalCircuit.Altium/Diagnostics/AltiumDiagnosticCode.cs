@@ -173,4 +173,19 @@ public enum AltiumDiagnosticCode
     /// <c>ProjectHierarchyOptions.MaxRoomNameLength</c>; its sheet was left out.
     /// </summary>
     MaxRoomNameLengthExceeded,
+
+    /// <summary>
+    /// A bus lies directly on a <c>Repeat(CS)</c> sheet entry of <see cref="AltiumDiagnostic.SheetSymbol"/>, with no wire
+    /// between them, so the project netlist leaves the entry's channels unconnected, as Altium does ("Mismatched
+    /// bus/wire object on wire/bus"). A wire from the entry to the bus, labelled with the bus's name without its range
+    /// (<c>CS</c> for <c>CS[0..3]</c>), connects them. Reported once per sheet entry.
+    /// </summary>
+    BusOnRepeatSheetEntry,
+
+    /// <summary>
+    /// A <c>Repeat(CS)</c> sheet entry of <see cref="AltiumDiagnostic.SheetSymbol"/> has nothing on it, so the project
+    /// netlist leaves its channels unconnected. Not reported where a No ERC marker is on the entry, and otherwise once
+    /// per sheet entry.
+    /// </summary>
+    UnconnectedRepeatSheetEntry,
 }

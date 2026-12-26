@@ -336,7 +336,7 @@ internal sealed class SheetGraph
     }
 
     // The active No ERC marker on a point, if any.
-    private SchNoErc? NoErcAt(CoordPoint point)
+    public SchNoErc? NoErcAt(CoordPoint point)
     {
         foreach (var marker in Doc.NoErcs)
             if (marker.IsActive && marker.Location == point)

@@ -102,7 +102,7 @@ public static class ProjectNetlistBuilder
         var labelsGlobal = scope is NetIdentifierScope.Flat or NetIdentifierScope.Global;
         var portsGlobal = scope is NetIdentifierScope.Flat or NetIdentifierScope.Global;
         var busMembers = options.ExpandBuses                                 // bus members
-            ? BusResolver.Resolve(graphs, boundaries, labelReps, uf, tolRaw, portsGlobal, diagnostics)
+            ? BusResolver.Resolve(graphs, hierarchy.Sheets, boundaries, labelReps, uf, tolRaw, portsGlobal, diagnostics)
             : BusMembers.None;
 
         if (options.ResolveHarnesses)

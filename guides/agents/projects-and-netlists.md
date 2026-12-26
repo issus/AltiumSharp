@@ -247,8 +247,12 @@ var dacOutput = netlist.NetForPin("IC1", "2");
   reaches a connector on the parent that only says `SPI`. Their entries join by name. The type alone
   joins nothing, so two `SPI` harnesses stay apart.
 - A `Repeat(CS)` sheet entry on a `Repeat(...)` sheet symbol joins each channel's port `CS` to one
-  member of the bus it is wired to on the parent, the first channel to the first member. The bus
-  can also be named by a plain wire label: `CLKA` for the bus `CLKA[0..3]`.
+  member of the bus it is wired to on the parent, the first channel to the first member. Draw a
+  **wire** from the entry to the bus and label it with the bus's name without its range: `CLKA` for
+  the bus `CLKA[0..3]`. The label is enough if the wire doesn't reach the bus.
+- **A bus drawn directly onto a `Repeat(CS)` entry connects nothing**, in Altium or here: every
+  channel's net is open. `netlist.Diagnostics` has an error for it (`BusOnRepeatSheetEntry`), and a
+  warning for a `Repeat` entry with nothing on it (`UnconnectedRepeatSheetEntry`).
 
 ## Use physical designators for pins in repeated sheets
 

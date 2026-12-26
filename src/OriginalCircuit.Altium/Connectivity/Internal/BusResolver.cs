@@ -1,6 +1,8 @@
 using System.Globalization;
 using OriginalCircuit.Altium.Diagnostics;
+using OriginalCircuit.Altium.Models.Project;
 using OriginalCircuit.Altium.Models.Sch;
+using OriginalCircuit.Eda.Primitives;
 
 namespace OriginalCircuit.Altium.Connectivity.Internal;
 
@@ -18,7 +20,9 @@ internal sealed record BusMembers(IReadOnlyList<(int Net, string Name, int Sheet
 /// the sheets above and below. Two ends of a bus that name its members differently (label <c>ADDR0A[0..3]</c>, sheet
 /// entry <c>ADDR[0..3]</c>) are joined member by member in order; ends that share member names, by name. A
 /// <c>Repeat(CS)</c> entry of a repeated sheet symbol gives each channel's port <c>CS</c> the member at the channel's
-/// place in the bus it meets, or in the bus named as the wire it meets is labelled (wire <c>CS</c>, bus <c>CS[1..20]</c>).
+/// place in the bus its wire meets, or in the bus named as its wire is labelled (wire <c>CS</c>, bus <c>CS[1..20]</c>).
+/// The wire is what connects it: a bus drawn onto the entry itself is not joined to it, nor is a bus of its name
+/// elsewhere on the sheet. Altium reports the first ("Mismatched bus/wire object") and leaves the channels open.
 /// Member nets are ids of the main union-find: a member no label names gets one of its own.
 /// </summary>
 internal sealed class BusResolver
@@ -27,6 +31,7 @@ internal sealed class BusResolver
     private const int MaxMembers = 1_000_000;
 
     private readonly IReadOnlyList<SheetGraph> _sheets;
+    private readonly IReadOnlyList<HierarchySheetInstance> _instances;
     private readonly UnionFind _uf;
     private readonly long _tolRaw;
     private readonly List<AltiumDiagnostic> _diagnostics;
@@ -35,6 +40,7 @@ internal sealed class BusResolver
     private readonly Dictionary<SchSheetSymbol, int> _channels = new(ReferenceEqualityComparer.Instance);
     private readonly List<(int Net, string Name, int SheetId)> _names = new();
     private readonly List<(int Net, int SheetId)> _hierarchical = new();
+    private readonly HashSet<SchSheetEntry> _reported = new(ReferenceEqualityComparer.Instance);
     private int _expanded;
 
     /// <summary>A bus's members in order: their nets, and their names on the sheet when the end that lists them names them.</summary>
@@ -42,22 +48,24 @@ internal sealed class BusResolver
 
     private sealed record Terminal(Element Element, string Name, string? Repeated, SchSheetSymbol? Symbol);
 
-    private BusResolver(IReadOnlyList<SheetGraph> sheets, UnionFind uf, long tolRaw, List<AltiumDiagnostic> diagnostics)
+    private BusResolver(IReadOnlyList<SheetGraph> sheets, IReadOnlyList<HierarchySheetInstance> instances, UnionFind uf, long tolRaw, List<AltiumDiagnostic> diagnostics)
     {
         _sheets = sheets;
+        _instances = instances;
         _uf = uf;
         _tolRaw = tolRaw;
         _diagnostics = diagnostics;
     }
 
-    /// <summary>Joins the bus members of all sheets.</summary>
+    /// <summary>Joins the bus members of all sheets. A sheet's id is its place in <paramref name="instances"/>.</summary>
     public static BusMembers Resolve(
         IReadOnlyList<SheetGraph> sheets,
+        IReadOnlyList<HierarchySheetInstance> instances,
         IReadOnlyList<Boundary> boundaries,
         IReadOnlyList<(SchNetLabel Label, int Rep, int SheetId)> labelReps,
         UnionFind uf, long tolRaw, bool portsGlobal, List<AltiumDiagnostic> diagnostics)
     {
-        var resolver = new BusResolver(sheets, uf, tolRaw, diagnostics);
+        var resolver = new BusResolver(sheets, instances, uf, tolRaw, diagnostics);
         foreach (var (label, rep, sheetId) in labelReps)
         {
             if (resolver._members.TryGetValue((sheetId, label.Text), out var first))
@@ -100,15 +108,20 @@ internal sealed class BusResolver
         foreach (var (symbol, entry, element) in sheet.SheetEntries)
         {
             if (RepeatedEntryName(entry.Name) is { } repeated)
-                terminals.Add(new Terminal(element, repeated, repeated, symbol));
+            {
+                if (IsWired(sheet, element))
+                    terminals.Add(new Terminal(element, repeated, repeated, symbol));
+                else
+                    ReportUnwired(sheet, symbol, entry, element.Points[0]);
+            }
             else if (BusRange.IsRanged(entry.Name))
                 terminals.Add(new Terminal(element, entry.Name!.Trim(), null, null));
         }
         if (terminals.Count == 0)
             return;     // members on one sheet are joined by their labels
 
-        // Nodes: the sheet's buses, then the terminals. A terminal is on a bus it touches, itself or by its wire, and
-        // with the terminals it touches or shares a wire with.
+        // Nodes: the sheet's buses, then the terminals. A terminal is on a bus its wire touches (a ranged one also on
+        // a bus it touches itself), and with the terminals it touches or shares a wire with.
         var busCount = sheet.Buses.Count;
         var nodes = new UnionFind(busCount + terminals.Count);
         var buses = new SegmentIndex(_tolRaw);
@@ -123,9 +136,10 @@ internal sealed class BusResolver
         for (var t = 0; t < terminals.Count; t++)
         {
             var node = busCount + t;
-            foreach (var point in terminals[t].Element.Points)
-                foreach (var bus in buses.ElementsAt(point, interiorOnly: false))
-                    nodes.Union(node, bus);
+            if (terminals[t].Repeated is null)
+                foreach (var point in terminals[t].Element.Points)
+                    foreach (var bus in buses.ElementsAt(point, interiorOnly: false))
+                        nodes.Union(node, bus);
             if (!nodeOfNet.TryAdd(_uf.Find(terminals[t].Element.Id), node))
                 nodes.Union(node, nodeOfNet[_uf.Find(terminals[t].Element.Id)]);
         }
@@ -189,6 +203,33 @@ internal sealed class BusResolver
                 ResolveUnlabelled(sheet, ends, ranged.Values, buses, nodes, group.Key, labels);
             }
         }
+    }
+
+    // Whether a wire, or anything else but a bus, is on a sheet entry.
+    private static bool IsWired(SheetGraph sheet, Element entry) =>
+        entry.Points.Any(point => sheet.Points.Query(point).Any(id => id != entry.Id)
+            || sheet.Segments.ElementsAt(point, interiorOnly: false).Any());
+
+    // Reports a Repeat entry that no wire connects, once however many times its sheet is placed: an error when a bus
+    // lies on it, a warning when nothing does (none where a No ERC marker says that is meant), as Altium has them.
+    private void ReportUnwired(SheetGraph sheet, SchSheetSymbol symbol, SchSheetEntry entry, CoordPoint at)
+    {
+        var onBus = sheet.Buses.Any(bus => bus.Elem.Segments.Any(s => ConnectivityGeometry.PointOnSegment(at, s.A, s.B, _tolRaw)));
+        if ((!onBus && sheet.NoErcAt(at) is not null) || !_reported.Add(entry))
+            return;
+        var instance = sheet.SheetId >= 0 && sheet.SheetId < _instances.Count ? _instances[sheet.SheetId] : null;
+        var where = string.Create(CultureInfo.InvariantCulture,
+            $"Sheet entry '{entry.Name}' of sheet symbol '{symbol.SheetName}' on '{sheet.FileName}' at ({at.X.ToMils():0.###}, {at.Y.ToMils():0.###}) mil");
+        _diagnostics.Add(new AltiumDiagnostic(onBus ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning, where + (onBus
+            ? " lies directly on a bus, which does not connect it, so its channels are not connected. Join it to the bus with a wire labelled with the bus's name without its range (CS for the bus CS[0..3])."
+            : " has no wire on it, so its channels are not connected."))
+        {
+            Code = onBus ? AltiumDiagnosticCode.BusOnRepeatSheetEntry : AltiumDiagnosticCode.UnconnectedRepeatSheetEntry,
+            DocumentName = sheet.FileName,
+            DocumentKey = instance?.DocumentKey,
+            SheetInstance = instance,
+            SheetSymbol = symbol,
+        });
     }
 
     // A bus with no label is named by its ports and sheet entries, when they agree on a name. When they do not, their

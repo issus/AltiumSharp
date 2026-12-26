@@ -1,5 +1,6 @@
 using OriginalCircuit.Altium;
 using OriginalCircuit.Altium.Connectivity;
+using OriginalCircuit.Altium.Diagnostics;
 using OriginalCircuit.Altium.Models.Sch;
 using OriginalCircuit.Altium.Models.Project;
 using OriginalCircuit.Eda.Primitives;
@@ -455,7 +456,10 @@ public class ProjectNetlistTests : IDisposable
             };
             symbol.AddEntry(new SchSheetEntry { Side = 1, DistanceFromTop = Coord.FromMils(100), Name = "Repeat(CS)" });
             doc.AddPrimitive(symbol);
-            doc.AddPrimitive(new SchNetLabel { Text = "CS[1..3]", Location = At(1700, 1900) });
+            doc.AddPrimitive(Wire(1500, 1900, 1700, 1900));
+            doc.AddPrimitive(new SchNetLabel { Text = "CS", Location = At(1600, 1900) });
+            doc.AddPrimitive(Bus(1700, 1900, 1700, 3700));
+            doc.AddPrimitive(new SchNetLabel { Text = "CS[1..3]", Location = At(1700, 2500) });
             for (var k = 1; k <= 3; k++)
             {
                 var y = 3000 + k * 200;
@@ -596,34 +600,27 @@ public class ProjectNetlistTests : IDisposable
         Assert.Single(netlist.NetForPin("P0", "1")!.Pins);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_Repeat_Entry_Takes_The_Bus_Its_Wire_Or_Bus_Is_Labelled_With(bool wire)
+    // A sheet with a part on its port, for each channel of a repeated sheet symbol.
+    private Task ChannelSheet(string file, string port) => WriteDoc(file, doc =>
     {
-        // Each channel's port CLKIN takes its member of CLKA[4..6], met as that bus or as a wire labelled CLKA.
-        await WriteDoc("rchild.SchDoc", doc =>
-        {
-            doc.AddPrimitive(new SchPort { Name = "CLKIN", Location = At(500, 500), Width = Coord.FromMils(200), ConnectedEnd = 1 });
-            doc.AddPrimitive(Wire(500, 500, 1000, 500));
-            doc.AddComponent(Comp("X1", "1", 1000, 500));
-        });
+        doc.AddPrimitive(new SchPort { Name = port, Location = At(500, 500), Width = Coord.FromMils(200), ConnectedEnd = 1 });
+        doc.AddPrimitive(Wire(500, 500, 1000, 500));
+        doc.AddComponent(Comp("X1", "1", 1000, 500));
+    });
+
+    [Fact]
+    public async Task A_Repeat_Entry_Takes_The_Bus_Its_Wire_Is_Labelled_With()
+    {
+        // Each channel's port CLKIN takes its member of CLKA[4..6], which the wire on the entry names but does not meet.
+        await ChannelSheet("rchild.SchDoc", "CLKIN");
         await WriteDoc("rparent.SchDoc", doc =>
         {
             doc.AddPrimitive(new SchParameter { Name = "SheetNumber", Value = "1" });
             doc.AddPrimitive(Symbol("rchild.SchDoc", "Repeat(OUT,0,2)", 1000, 2000, "Repeat(CLKIN)"));
-            if (wire)
-            {
-                doc.AddPrimitive(Wire(1500, 1900, 2000, 1900));
-                doc.AddPrimitive(new SchNetLabel { Text = "CLKA", Location = At(1600, 1900) });
-                doc.AddPrimitive(Bus(3500, 2500, 3500, 3500));
-                doc.AddPrimitive(new SchNetLabel { Text = "CLKA[4..6]", Location = At(3500, 2600) });
-            }
-            else
-            {
-                doc.AddPrimitive(Bus(1500, 1900, 2000, 1900));
-                doc.AddPrimitive(new SchNetLabel { Text = "CLKA[4..6]", Location = At(1600, 1900) });
-            }
+            doc.AddPrimitive(Wire(1500, 1900, 2000, 1900));
+            doc.AddPrimitive(new SchNetLabel { Text = "CLKA", Location = At(1600, 1900) });
+            doc.AddPrimitive(Bus(3500, 2500, 3500, 3500));
+            doc.AddPrimitive(new SchNetLabel { Text = "CLKA[4..6]", Location = At(3500, 2600) });
             Members(doc, "P", 3000, "CLKA4", "CLKA5", "CLKA6");
         });
 
@@ -639,6 +636,125 @@ public class ProjectNetlistTests : IDisposable
             Assert.Equal(netlist.NetForPin(channels[k].Id, "X1", "1"), net);
             Assert.Equal((2, $"CLKA{4 + k}"), (net!.Pins.Count, net.PhysicalName));
         }
+        Assert.DoesNotContain(netlist.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+    }
+
+    // A parent with REPEAT(BLOCK,0,3), its entry REPEAT(RF_RX) on one side and the bus RF_RX[0..3] on that side; what is
+    // drawn on the entry's point, (x, 1900), is the test's.
+    private async Task<(ProjectNetlist Netlist, HierarchySheetInstance Top)> RepeatedEntry(
+        int side, Action<SchDocument, int, int> draw, bool mirrored = false)
+    {
+        await ChannelSheet("channel.SchDoc", "RF_RX");
+        await WriteDoc("top.SchDoc", doc =>
+        {
+            var symbol = Symbol("channel.SchDoc", "REPEAT(BLOCK,0,3)", 1000, 2000);
+            symbol.IsMirrored = mirrored;
+            symbol.AddEntry(new SchSheetEntry { Side = side, DistanceFromTop = Coord.FromMils(100), Name = "REPEAT(RF_RX)" });
+            doc.AddPrimitive(symbol);
+            var right = (side == 1) != mirrored;
+            draw(doc, right ? 1500 : 1000, right ? 1 : -1);
+            Members(doc, "P", 3000, "RF_RX0", "RF_RX1", "RF_RX2", "RF_RX3");
+        });
+        var hierarchy = await ProjectHierarchy.LoadAsync(await Project("top.SchDoc", "channel.SchDoc"));
+        return (ProjectNetlistBuilder.Build(hierarchy), hierarchy.Roots.Single());
+    }
+
+    private static void AssertChannels(ProjectNetlist netlist, bool connected)
+    {
+        var channels = netlist.Sheets.Where(s => s.FileName == "channel.SchDoc").OrderBy(s => s.ChannelIndex).ToList();
+        Assert.Equal(4, channels.Count);
+        for (var k = 0; k < 4; k++)
+        {
+            var above = netlist.NetForPin($"P{k}", "1")!;
+            var below = netlist.NetForPin(channels[k].Id, "X1", "1")!;
+            Assert.Equal(connected, ReferenceEquals(above, below));
+            Assert.Equal(connected ? 2 : 1, above.Pins.Count);
+            Assert.Equal(connected ? 2 : 1, below.Pins.Count);
+            Assert.Equal($"RF_RX{k}", above.PhysicalName);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public async Task A_Bus_Drawn_Onto_A_Repeat_Entry_Leaves_Its_Channels_Unconnected(int side, bool mirrored)
+    {
+        // Altium: "Wire Sheet Entry ... placed on a bus" and "Unconnected Sheet Entry", and every channel's net open.
+        var (netlist, top) = await RepeatedEntry(side, (doc, x, away) =>
+        {
+            doc.AddPrimitive(Bus(x, 1900, x + 500 * away, 1900));
+            doc.AddPrimitive(new SchNetLabel { Text = "RF_RX[0..3]", Location = At(x + 200 * away, 1900) });
+        }, mirrored);
+
+        AssertChannels(netlist, connected: false);
+        var diagnostic = Assert.Single(netlist.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+        Assert.Equal((AltiumDiagnosticCode.BusOnRepeatSheetEntry, DiagnosticSeverity.Error), (diagnostic.Code, diagnostic.Severity));
+        Assert.Contains("REPEAT(RF_RX)", diagnostic.Message);
+        Assert.Contains($"({((side == 1) != mirrored ? 1500 : 1000)}, 1900) mil", diagnostic.Message);
+        Assert.Equal("top.SchDoc", diagnostic.DocumentName);
+        Assert.Same(top.Document.SheetSymbols.Single(), diagnostic.SheetSymbol);
+        Assert.Same(top, diagnostic.SheetInstance);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public async Task A_Labelled_Wire_From_A_Repeat_Entry_To_The_Bus_Connects_Its_Channels(int side, bool mirrored)
+    {
+        var (netlist, _) = await RepeatedEntry(side, (doc, x, away) =>
+        {
+            doc.AddPrimitive(Wire(x, 1900, x + 300 * away, 1900));
+            doc.AddPrimitive(new SchNetLabel { Text = "RF_RX", Location = At(x + 100 * away, 1900) });
+            doc.AddPrimitive(Bus(x + 300 * away, 1900, x + 800 * away, 1900));
+            doc.AddPrimitive(new SchNetLabel { Text = "RF_RX[0..3]", Location = At(x + 500 * away, 1900) });
+        }, mirrored);
+
+        AssertChannels(netlist, connected: true);
+        Assert.DoesNotContain(netlist.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_Repeat_Entry_With_Nothing_On_It_Joins_No_Bus_Of_Its_Name(bool noErc)
+    {
+        var (netlist, top) = await RepeatedEntry(1, (doc, x, _) =>
+        {
+            doc.AddPrimitive(Bus(3000, 1900, 3500, 1900));
+            doc.AddPrimitive(new SchNetLabel { Text = "RF_RX[0..3]", Location = At(3200, 1900) });
+            if (noErc)
+                doc.AddPrimitive(new SchNoErc { Location = At(x, 1900), IsActive = true });
+        });
+
+        AssertChannels(netlist, connected: false);
+        var reported = netlist.Diagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning).ToList();
+        if (noErc)
+            Assert.Empty(reported);
+        else
+            Assert.Equal((AltiumDiagnosticCode.UnconnectedRepeatSheetEntry, DiagnosticSeverity.Warning, top.Document.SheetSymbols.Single()),
+                (Assert.Single(reported).Code, reported[0].Severity, reported[0].SheetSymbol));
+    }
+
+    [Fact]
+    public async Task A_Bus_On_A_Repeat_Entry_Is_Reported_Once_However_Often_Its_Sheet_Is_Placed()
+    {
+        await ChannelSheet("leaf.SchDoc", "CS");
+        await WriteDoc("middle.SchDoc", doc =>
+        {
+            doc.AddPrimitive(Symbol("leaf.SchDoc", "Repeat(CH,1,2)", 1000, 2000, "Repeat(CS)"));
+            doc.AddPrimitive(Bus(1500, 1900, 2000, 1900));
+            doc.AddPrimitive(new SchNetLabel { Text = "CS[1..2]", Location = At(1700, 1900) });
+        });
+        await WriteDoc("root.SchDoc", doc => doc.AddPrimitive(Symbol("middle.SchDoc", "Repeat(M,1,2)", 1000, 2000)));
+
+        var netlist = await ProjectNetlistBuilder.BuildAsync(await Project("root.SchDoc", "middle.SchDoc", "leaf.SchDoc"));
+
+        Assert.Equal(4, netlist.Sheets.Count(s => s.FileName == "leaf.SchDoc"));
+        Assert.Single(netlist.Diagnostics, d => d.Code == AltiumDiagnosticCode.BusOnRepeatSheetEntry);
     }
 
     [Fact]

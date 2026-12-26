@@ -59,7 +59,8 @@ under Altium's implicit rules:
   (net labels scoped per the project's net-identifier setting; power is global).
 - **Hierarchy** — ports merge with matching sheet entries across boundaries.
 - **Buses** — ranged labels (`D[0..7]`) expand to members; a bus is a visual
-  bundle and never shorts its members.
+  bundle and never shorts its members. A `Repeat(CS)` sheet entry takes its bus by a
+  wire labelled `CS`; a bus drawn directly onto the entry connects nothing.
 - **Harnesses** — bundle members reconnect by their qualified `bundle.member`
   name across the project.
 - **Multi-channel** — a sheet reused by several sheet symbols (or a `Repeat()`

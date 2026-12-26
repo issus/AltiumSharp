@@ -76,7 +76,10 @@ public sealed class NetlistOptions
     /// When <see langword="true"/> (the default), <see cref="ProjectNetlistBuilder"/> follows buses through ports
     /// and sheet entries and joins their members (<c>D0</c> to <c>D7</c> of <c>D[0..7]</c>): by name where both ends
     /// share the names, else in order. That includes the bus member each channel of a repeated sheet takes through a
-    /// <c>Repeat(CS)</c> sheet entry. Members on one sheet are joined by their net labels either way.
+    /// <c>Repeat(CS)</c> sheet entry, by the wire on that entry: a wire labelled <c>CS</c> for the bus <c>CS[0..3]</c>. As in
+    /// Altium, a bus drawn onto the entry itself connects nothing, and is reported as
+    /// <see cref="OriginalCircuit.Altium.Diagnostics.AltiumDiagnosticCode.BusOnRepeatSheetEntry"/>. Members on one sheet
+    /// are joined by their net labels either way.
     /// </summary>
     public bool ExpandBuses { get; set; } = true;
 

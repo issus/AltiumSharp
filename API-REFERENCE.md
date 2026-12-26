@@ -1125,8 +1125,11 @@ Records with one designator merge into one component only as its parts (U1A, U1B
 part numbers from the same library symbol.
 `ProjectNetlistBuilder.Build(hierarchy)` builds a netlist from the same in-memory hierarchy. It
 follows buses through ports and sheet entries, joining the members of ends named differently
-(`ADR[0..2]` and `A[4..6]`) in order, and gives each channel its member of the bus on a
-`Repeat(CS)` entry. Harnesses are followed likewise, whatever each sheet calls them, and their
+(`ADR[0..2]` and `A[4..6]`) in order, and gives each channel its member of the bus that a
+`Repeat(CS)` entry is wired to. That takes a wire on the entry, labelled `CS` for the bus
+`CS[0..3]`: as in Altium, a bus drawn directly onto the entry leaves every channel unconnected.
+`ProjectNetlist.Diagnostics` reports that as an error (`AltiumDiagnosticCode.BusOnRepeatSheetEntry`),
+and a `Repeat` entry with nothing on it as a warning (`UnconnectedRepeatSheetEntry`). Harnesses are followed likewise, whatever each sheet calls them, and their
 entries join by name.
 Its nets carry the names Altium gives them on the board (`SchematicNet.PhysicalName`). They follow
 the project's net-naming options: room names on repeated sheets (`MISO_3V3_SPI_SHIFT`), sheet
