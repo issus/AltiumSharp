@@ -1,12 +1,12 @@
 [submodule "shared/OriginalCircuit.Eda.Abstractions"]
 	path = shared/OriginalCircuit.Eda.Abstractions
-	url = ssh://git@192.168.1.209:2222/OriginalCircuitLimited/OriginalCircuit.Eda.Abstractions.git
+	url = ../OriginalCircuit.Eda.Abstractions.git
 [submodule "shared/OriginalCircuit.Eda.Rendering"]
 	path = shared/OriginalCircuit.Eda.Rendering
-	url = ssh://git@192.168.1.209:2222/OriginalCircuitLimited/OriginalCircuit.Eda.Rendering.git
+	url = ../OriginalCircuit.Eda.Rendering.git
 [submodule "shared/OriginalCircuit.Mech.STEP"]
 	path = shared/OriginalCircuit.Mech.STEP
-	url = ssh://git@192.168.1.209:2222/OriginalCircuitLimited/OriginalCircuit.Mech.STEP.git
+	url = ../OriginalCircuit.Mech.STEP.git
 [submodule "shared/OriginalCircuit.Mech.GLTF"]
 	path = shared/OriginalCircuit.Mech.GLTF
-	url = ssh://git@192.168.1.209:2222/OriginalCircuitLimited/OriginalCircuit.Mech.GLTF.git
+	url = ../OriginalCircuit.Mech.GLTF.git
