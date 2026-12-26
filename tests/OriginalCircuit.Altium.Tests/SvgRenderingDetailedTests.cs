@@ -1623,6 +1623,76 @@ public sealed class SvgRenderingDetailedTests
         Assert.Equal("rgb(255,0,0)", line.Attribute("stroke")!.Value);
     }
 
+    // ── Parameter sets (directives) ──────────────────────────────────
+
+    private static async Task<XDocument> RenderSheetWith(params SchParameterSet[] sets)
+    {
+        var document = new SchDocument();
+        foreach (var set in sets)
+            document.AddPrimitive(set);
+        using var ms = new MemoryStream();
+        await new SvgRenderer().RenderAsync(document, ms, new RenderOptions { Width = 1600, Height = 1200 });
+        ms.Position = 0;
+        return XDocument.Load(ms);
+    }
+
+    private static SchParameterSet Directive(string name, int orientation, string parameter, string value)
+    {
+        var set = new SchParameterSet
+        {
+            Name = name, Orientation = orientation, Color = 0x0000FF,
+            Location = new CoordPoint(Coord.FromMils(5000), Coord.FromMils(4000)),
+        };
+        set.AddParameter(new SchParameter { Name = parameter, Value = value, IsVisible = false });
+        return set;
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task SchParameterSet_NetClass_IsDrawnFromItsConnectionPoint(int orientation)
+    {
+        var blank = await RenderSheetWith();
+        var drawn = await RenderSheetWith(Directive("RF50R", orientation, "ClassName", "HiddenClass"));
+
+        Assert.Equal(CountElements(blank, "line") + 1, CountElements(drawn, "line"));
+        Assert.Equal(CountElements(blank, "ellipse") + 1, CountElements(drawn, "ellipse"));
+        var texts = drawn.Descendants(Ns + "text").Select(t => t.Value).ToList();
+        Assert.Contains("RF50R", texts);
+        Assert.Contains("i", texts);
+        Assert.DoesNotContain("HiddenClass", texts);
+
+        // The circle is in the direction the directive is turned; the stem joins it to the connection point.
+        double Number(XElement element, string name) => double.Parse(element.Attribute(name)!.Value, System.Globalization.CultureInfo.InvariantCulture);
+        var circle = drawn.Descendants(Ns + "ellipse").Last();
+        var stem = drawn.Descendants(Ns + "line").Last();
+        var (dx, dy) = (Number(circle, "cx") - Number(stem, "x1"), Number(circle, "cy") - Number(stem, "y1"));
+        var (ex, ey) = orientation switch { 0 => (1, 0), 1 => (0, -1), 2 => (-1, 0), _ => (0, 1) };
+        Assert.Equal((ex, ey), (Math.Sign(Math.Round(dx, 3)), Math.Sign(Math.Round(dy, 3))));
+    }
+
+    [Fact]
+    public async Task SchParameterSet_DifferentialPair_IsDrawnAsTwoCurves()
+    {
+        var blank = await RenderSheetWith();
+        var drawn = await RenderSheetWith(Directive("DIFFPAIR", 0, "DifferentialPair", "True"));
+
+        Assert.Equal(CountElements(blank, "path") + 2, CountElements(drawn, "path"));
+        Assert.Equal(CountElements(blank, "ellipse"), CountElements(drawn, "ellipse"));
+        Assert.DoesNotContain("DIFFPAIR", drawn.Descendants(Ns + "text").Select(t => t.Value));
+    }
+
+    [Fact]
+    public async Task SchParameterSet_VisibleParameter_IsDrawn()
+    {
+        var set = Directive("CLASS", 1, "ClassName", "Hidden");
+        set.AddParameter(new SchParameter { Name = "Note", Value = "Shown", IsVisible = true, Location = set.Location });
+
+        Assert.Contains("Shown", (await RenderSheetWith(set)).Descendants(Ns + "text").Select(t => t.Value));
+    }
+
     // ── Sheet template graphics (record 39 owned primitives) ─────────
 
     /// <summary>

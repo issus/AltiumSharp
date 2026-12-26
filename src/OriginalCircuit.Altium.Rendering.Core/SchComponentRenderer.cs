@@ -1342,6 +1342,7 @@ public sealed class SchComponentRenderer
         // Connection points
         foreach (var junction in document.Junctions.Cast<SchJunction>()) RenderJunction(context, junction);
         foreach (var noErc in document.NoErcs.Cast<SchNoErc>()) RenderNoErc(context, noErc);
+        foreach (var parameterSet in document.ParameterSets) RenderParameterSet(context, parameterSet);
 
         // Text, labels, ports on top
         foreach (var port in document.Ports) RenderPort(context, port);
@@ -1683,6 +1684,70 @@ public sealed class SchComponentRenderer
         var w = Math.Max(1.0, _transform.ScaleValue(Coord.FromMils(4)));
         context.DrawLine(sx - s, sy - s, sx + s, sy + s, color, w);
         context.DrawLine(sx - s, sy + s, sx + s, sy - s, color, w);
+    }
+
+    // ── Parameter set (directive) ───────────────────────────────────
+
+    /// <summary>
+    /// Renders a parameter set (a net class, rule or differential pair directive) from its connection point, in the
+    /// direction it is turned: an "i" in a circle on a stem with the set's name beyond it, or, for a set with a
+    /// <c>DifferentialPair=True</c> parameter, two crossing curves without the name. Its visible parameters are drawn
+    /// where they are placed.
+    /// </summary>
+    public void RenderParameterSet(IRenderContext context, SchParameterSet parameterSet)
+    {
+        var color = GetArgbColor(parameterSet.Color);
+        var lineWidth = Math.Max(1.0, _transform.ScaleValue(Coord.FromMils(10)));
+        var orientation = parameterSet.Orientation & 3;
+        var (cos, sin) = orientation switch { 0 => (1, 0), 1 => (0, 1), 2 => (-1, 0), _ => (0, -1) };
+
+        // A point so far along the symbol's direction and to its left, in mils from the connection point.
+        (double X, double Y) At(double along, double left) => _transform.WorldToScreen(
+            parameterSet.Location.X + Coord.FromMils(along * cos - left * sin),
+            parameterSet.Location.Y + Coord.FromMils(along * sin + left * cos));
+
+        void Line((double X, double Y) a, (double X, double Y) b) => context.DrawLine(a.X, a.Y, b.X, b.Y, color, lineWidth);
+
+        void Curve((double X, double Y) a, (double X, double Y) b, (double X, double Y) c, (double X, double Y) d) =>
+            context.DrawBezier(a.X, a.Y, b.X, b.Y, c.X, c.Y, d.X, d.Y, color, lineWidth);
+
+        if (parameterSet.Parameters.Any(p => string.Equals(p.Name, "DifferentialPair", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(p.Value, "True", StringComparison.OrdinalIgnoreCase)))
+        {
+            Line(At(0, 0), At(40, 15));
+            Curve(At(40, 15), At(90, 115), At(190, 115), At(240, 15));
+            Curve(At(40, 90), At(90, -10), At(190, -10), At(240, 90));
+        }
+        else
+        {
+            Line(At(0, 0), At(60, 0));
+            var (cx, cy) = At(120, 0);
+            var radius = _transform.ScaleValue(Coord.FromMils(60));
+            context.DrawEllipse(cx, cy, radius, radius, color, lineWidth);
+            context.DrawText("i", cx, cy, Math.Max(1.0, _transform.ScaleValue(Coord.FromMils(90))), color, new TextRenderOptions
+            {
+                FontFamily = "Times New Roman",
+                HorizontalAlignment = TextHAlign.Center,
+                VerticalAlignment = TextVAlign.Middle,
+            });
+
+            if (!string.IsNullOrEmpty(parameterSet.Name))
+            {
+                var font = GetFont(0);
+                var (tx, ty) = At(200, 0);
+                context.DrawText(parameterSet.Name, tx, ty, GetFontSize(0), color, new TextRenderOptions
+                {
+                    FontFamily = font.FontName,
+                    Bold = font.Bold,
+                    Italic = font.Italic,
+                    HorizontalAlignment = orientation switch { 0 => TextHAlign.Left, 2 => TextHAlign.Right, _ => TextHAlign.Center },
+                    VerticalAlignment = orientation switch { 1 => TextVAlign.Bottom, 3 => TextVAlign.Top, _ => TextVAlign.Middle },
+                });
+            }
+        }
+
+        foreach (var parameter in parameterSet.Parameters)
+            RenderParameter(context, parameter);
     }
 
     // ── Port ────────────────────────────────────────────────────────
